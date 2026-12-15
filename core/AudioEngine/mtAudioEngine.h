@@ -10,6 +10,7 @@
 #include "MixerAndFxs.h"
 #include "Platform.h"
 #include "SdStream.h"
+#include "SynthStepCapture.h"
 #include "SynthVoice.h"
 #include "padToBeatNoteConverter.h"
 #include <bitset>
@@ -55,6 +56,7 @@ class audioEngine
     void connectSynthToMixer(MixerAndFxs<kVoices>* mixerAndFxs, SynthVoice* synth);
     void connectSynthToExportQueue(SynthVoice* synth, ExportQueues* exportQueues);
     void connectSynthToOutput(SynthVoice* synth, AudioOutput* output);
+    void connectSynthToStepMeter(SynthVoice* synth, SynthStepMeter* meter);
 #endif
     void connectSpecialInputsToOutput(AudioOutput* output);
     void connectVoiceToExportQueue(AudioVoice* voice, ExportQueues* exportQueues, int idx);
@@ -237,6 +239,8 @@ class audioEngine
 
 #ifdef FEATURE_SYNTH
     SynthVoice synthVoice;
+    // Declared after synthVoice so update_all() runs it after the synth, on the same block.
+    SynthStepMeter synthStepMeter;
     std::optional<float> synthParams[kSynthParts][SynthParam::kSynthParamsCount]
                                     [SynthValuesSource::kSynthValuesSourceCount] = {};
     std::bitset<SynthParam::kSynthParamsCount>

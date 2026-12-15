@@ -1322,7 +1322,14 @@ void cTracker::strips()
     for (uint8_t r = 0; r < rowCount && r < strTrackerPattern::kStripRows; r++)
     {
         const strTrackerPattern::strStripRow& row = tracks->strip[r];
-        uint32_t want = (r == playRow) ? colors[14] : colors[16];
+        // Predicted sample levels use the step number colour; levels captured from a synth use the
+        // FX2 colour, dimmed when another track shares the synth part.
+        uint32_t base = colors[16];
+        if (row.flags & strTrackerPattern::kStripFlagCaptured)
+        {
+            base = tracks->stripShared ? colors[9] : colors[5];
+        }
+        uint32_t want = (r == playRow) ? colors[14] : base;
         int16_t top = posY + r * stepHight;
 
         for (uint8_t q = 0; q < 4; q++)
@@ -1357,6 +1364,21 @@ void cTracker::strips()
                 API_VERTEX2F(center + 3, yw);
                 API_VERTEX2F(center + halfWidth + 2, yw);
             }
+        }
+
+        if ((row.flags & strTrackerPattern::kStripFlagNotPlayed) && row.level[0] == 0 &&
+            row.level[1] == 0 && row.level[2] == 0 && row.level[3] == 0)
+        {
+            // A synth note this row that hasn't played since capture began: a short tick, so the
+            // row doesn't read as silence.
+            if (current != colors[9])
+            {
+                current = colors[9];
+                API_COLOR(current);
+            }
+            int16_t ym = top + stepHight / 2;
+            API_VERTEX2F(center - 2, ym);
+            API_VERTEX2F(center + 2, ym);
         }
 
         if (row.flags & strTrackerPattern::kStripFlagNoteStart)

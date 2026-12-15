@@ -64,12 +64,17 @@ struct strTrackerPattern
     static constexpr uint8_t kStripRows = 15;
     static constexpr uint8_t kStripFlagNoteStart = 0x01;
     static constexpr uint8_t kStripFlagWrapShift = 1; // bits 1..4: the loop wrapped in quarter 0..3
+    // Tracker+ and Mini: a synth note sounds in this row. Captured means its levels came from the
+    // synth's output on an earlier pass; NotPlayed means the row hasn't played since capture began.
+    static constexpr uint8_t kStripFlagCaptured = 0x20;
+    static constexpr uint8_t kStripFlagNotPlayed = 0x40;
     struct strStripRow
     {
         uint8_t level[4]; // 0..255 per quarter-row, 0 = nothing drawn
         uint8_t flags;
     };
     bool showStrips;
+    bool stripShared; // another track plays the same synth part, so captured rows include it
     int8_t stripColumn; // visible column (0..kStripColumns-1) the strip sits in, -1 when none
     strStripRow strip[kStripRows];
 
@@ -116,6 +121,7 @@ struct strTrackerPattern
         showTrackNames = false;
         showStrips = false;
         stripColumn = -1;
+        stripShared = false;
         for (uint8_t r = 0; r < kStripRows; r++)
         {
             strip[r] = strStripRow{};

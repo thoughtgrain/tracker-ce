@@ -70,6 +70,10 @@ class cPatternEditor : public ModuleBase
     // the cursor moves to another track.
     int8_t stripTrack = -1;
     int8_t stripFirstVisibleTrack = -1;
+    // The strip has synth notes, whose captured levels fill in while the pattern plays, so update()
+    // redraws it every few refreshes during playback (Tracker+ and Mini).
+    bool stripHasSynth = false;
+    uint8_t stripCaptureRefresh = 0;
     // refreshPatternFromOutsideModule is reached from MIDI handlers, which run in the audio
     // interrupt, so on that path the strips are only marked stale and update() computes them.
     volatile bool deferSampleStrips = false;

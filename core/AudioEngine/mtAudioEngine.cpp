@@ -141,6 +141,7 @@ audioEngine::audioEngine()
     connectSynthToMixer(&mixerAndFxs, &synthVoice);
     connectSynthToExportQueue(&synthVoice, &exportQueues);
     connectSynthToOutput(&synthVoice, &output);
+    connectSynthToStepMeter(&synthVoice, &synthStepMeter);
 #endif
 
     connectInputToOutput(&input, &output);
@@ -651,6 +652,25 @@ void audioEngine::connectSynthToOutput(SynthVoice* synth, AudioOutput* output)
           0,
           output->getUsbStream(),
           rightSynthUsbIdx));
+    }
+}
+
+// The sample strip's synth capture (SynthStepCapture.h) reads the same post-fader part outputs as
+// the limiter sidechain.
+void audioEngine::connectSynthToStepMeter(SynthVoice* synth, SynthStepMeter* meter)
+{
+    for (int synthPartIdx = 0; synthPartIdx < kSynthParts; synthPartIdx++)
+    {
+        connections.push_back(new AudioConnection(synth->getPolySynth(),
+                                                  SynthVoice::kPostFaderLeftChannelOffset +
+                                                    synthPartIdx,
+                                                  meter,
+                                                  2 * synthPartIdx));
+        connections.push_back(new AudioConnection(synth->getPolySynth(),
+                                                  SynthVoice::kPostFaderRightChannelOffset +
+                                                    synthPartIdx,
+                                                  meter,
+                                                  2 * synthPartIdx + 1));
     }
 }
 

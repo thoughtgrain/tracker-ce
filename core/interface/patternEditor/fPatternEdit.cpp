@@ -228,6 +228,13 @@ void cPatternEditor::update()
         // Moving between tracks only redraws the pattern, so the strip follows the cursor here.
         sampleStripsDeferred = true;
     }
+    else if (stripHasSynth && trackerPattern.showStrips && sequencer.isPlay() &&
+             ++stripCaptureRefresh >= 5)
+    {
+        // About every 100 ms, so captured synth levels show up as they're played.
+        stripCaptureRefresh = 0;
+        sampleStripsDeferred = true;
+    }
 
     if (sampleStripsDeferred)
     {
