@@ -13,7 +13,7 @@ How I add a Sample Editor effect as a `.ptfx` plugin: a separate binary on the S
 2. **Parameters.** Declare up to 12 with the parameter macros: float, int, list, or a file (`PTFX_PARAM_FILE` to pick an input such as a second `.wav`, `PTFX_PARAM_SAVE_FILE` for an output path). A file parameter opens the global file browser and then calls `plugin_set_param()`; read the result with the host's `get_selected_file_path`, `get_secondary_sample` or `read_file`.
 3. **State.** Reset DSP state in `plugin_init()`, and compute coefficients in `plugin_set_param()`. The firmware calls both again before every Preview and Apply.
 4. **Processing.** Write `plugin_process_block()`: `int16_t` in, `int16_t` out, return the number of samples written.
-5. **Build.** Run `make ptfx` from the repo root, or `editor-fx-sdk/ptfx_builder.py` for one file. Copy the `.ptfx` into `/Effects/` on the SD card.
+5. **Build.** Run `make ptfx` from the repo root, or `editor-fx-sdk/ptfx_builder.py` for one file. Copy the `.ptfx` into `/System/Effects/` on the SD card (`/Effects/` on firmware older than v1.1.0).
 
 ## Pitfalls
 
