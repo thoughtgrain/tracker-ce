@@ -216,6 +216,23 @@ void cPatternEditor::update()
 
     patternRefreshTimer = 0;
 
+    if (showTrackStrip && (trackerPattern.actualTrack != stripTrack ||
+                           trackerPattern.firstVisibleTrack != stripFirstVisibleTrack))
+    {
+        // Moving between tracks only redraws the pattern, so the strip follows the cursor here.
+        sampleStripsDeferred = true;
+    }
+
+    if (sampleStripsDeferred)
+    {
+        sampleStripsDeferred = false;
+        refreshSampleStrips(sampleStripsPosition);
+        if (!mtMenuPopup.isPopupVisible())
+        {
+            display.refreshControl(patternControl);
+        }
+    }
+
     if (refreshAfterReleaseFx == true)
     {
         refreshAfterReleaseFx = false;
@@ -478,6 +495,14 @@ void cPatternEditor::setSwitchModuleFunct()
 
 //==============================================================================================================
 // odswiezanie paternu do uzywania w zewnetrznych modulach typu midi
+void cPatternEditor::toggleTrackStrip()
+{
+    showTrackStrip = !showTrackStrip;
+    // refreshPattern() picks the row the view is centred on (the playhead while following it) and
+    // redraws.
+    refreshPattern();
+}
+
 void cPatternEditor::refreshPatternFromOutsideModule()
 {
     if (!moduleRefresh)
@@ -486,7 +511,9 @@ void cPatternEditor::refreshPatternFromOutsideModule()
     if (sequencer.isRec())
         return;
 
+    deferSampleStrips = true;
     refreshPattern();
+    deferSampleStrips = false;
 }
 
 //==============================================================================================================
@@ -866,6 +893,16 @@ void cPatternEditor::refreshPattern()
                 }
             }
         }
+    }
+
+    if (deferSampleStrips)
+    {
+        sampleStripsPosition = patternPosition;
+        sampleStripsDeferred = true;
+    }
+    else
+    {
+        refreshSampleStrips(patternPosition);
     }
 
     if (mtMenuPopup.isPopupVisible())
@@ -2715,6 +2752,15 @@ static void functNote(uint8_t state)
 //-----------------------------------------------------------------------------------
 static void functInstrument(uint8_t state)
 {
+    if (state == buttonPress && PTE->buttons->isButtonPressed(interfaceButtonShift) &&
+        PTE->fillState == 0)
+    {
+        // Shift + Instr shows or hides the sample strip on the cursor's track. The cursor stays
+        // in its column, so the strip can be checked while editing anything.
+        PTE->toggleTrackStrip();
+        return;
+    }
+
     if (mtPopups.isNoteKeyboardPopupActive())
     {
         mtPopups.toggleNoteKeyboardPopup();

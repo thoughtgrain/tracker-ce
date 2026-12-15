@@ -60,6 +60,21 @@ class cPatternEditor : public ModuleBase
     void refreshPatternFromOutsideModule();
     void refreshPattern();
     void onMaxTracksChanged(uint8_t maxTracks);
+    // The sample strip beside the cursor's track (patternStrips.cpp). Main loop only.
+    void refreshSampleStrips(int16_t patternPosition);
+    void toggleTrackStrip();
+    // Shift + Instr toggles it. Kept in RAM only, so it's off after a restart and mtConfig's
+    // layout doesn't change.
+    bool showTrackStrip = false;
+    // The track and scroll position the strip was last computed for; update() recomputes it when
+    // the cursor moves to another track.
+    int8_t stripTrack = -1;
+    int8_t stripFirstVisibleTrack = -1;
+    // refreshPatternFromOutsideModule is reached from MIDI handlers, which run in the audio
+    // interrupt, so on that path the strips are only marked stale and update() computes them.
+    volatile bool deferSampleStrips = false;
+    volatile bool sampleStripsDeferred = false;
+    volatile int16_t sampleStripsPosition = 0;
     void readPatternState();
     void setPlayheadRangeFromSelection();
 
