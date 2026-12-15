@@ -124,7 +124,7 @@
       "path": "docs",
       "purpose": "User guides and developer documentation (top-level *.md is synced to the GitHub wiki).",
       "key_files": [
-        { "path": "docs/developer_guide.md", "symbol": "## 1. Memory Budget", "why": "Memory regions, budgets and platform guards." }
+        { "path": "docs/memory_map.md", "symbol": "## 1. Hardware Memory Regions & Linker Headroom", "why": "Memory regions, linker headroom and budgets." }
       ]
     }
   ]

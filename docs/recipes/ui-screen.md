@@ -4,7 +4,7 @@ How I add a new screen: a module the hardware buttons (and the Tracker Mini's me
 
 ## Before you start
 
-- Read `core/libs/NewDisplay/AGENTS.md` (frame budget, graphics memory) and the developer guide's [§6](../developer_guide.md#6-ui-ft812-display-config--bootloader-gotchas) on module slots.
+- Read `core/libs/NewDisplay/AGENTS.md` (frame budget, graphics memory) and the developer guide's [§4](../developer_guide.md#4-ui-ft812-display-config--bootloader-gotchas) on module slots.
 - **Discuss first.** A new screen changes how people move around the instrument, so it needs a GitHub Discussion or Backstage topic before code (root `AGENTS.md`, section 7).
 - The closest small example is the master screen: `core/interface/masterParams/` with `masterParams.h`, `gMasterParams.cpp` (drawing) and `fMasterParams.cpp` (input).
 
