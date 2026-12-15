@@ -178,12 +178,13 @@ void cPatternEditor::refreshSampleStrips(int16_t patternPosition)
     stripTrack = trackerPattern.actualTrack;
     stripFirstVisibleTrack = trackerPattern.firstVisibleTrack;
 
-    // Shift + Instr shows a strip beside the cursor's track. Only the vertical 4-track view has
-    // room for it; the 8-track view and the horizontal arrangement draw nothing and move nothing.
+    // Shift + Instr shows the strip in the FX2 field of the cursor's track, so it needs FX2 on
+    // screen (patternViewMode 0 shows every field; otherwise bit 3 is FX2). The horizontal
+    // arrangement is drawn by another control and shows no strip.
     int trackIdx = trackerPattern.actualTrack;
     int column = trackIdx - trackerPattern.firstVisibleTrack;
     trackerPattern.showStrips =
-      showTrackStrip && (patternViewMode == 0) &&
+      showTrackStrip && (patternViewMode == 0 || (patternViewMode & (1 << EditFx2))) &&
       (mtConfig.general.patternArrangement != PatternArrangement::kHorizontal) && column >= 0 &&
       column < strTrackerPattern::kStripColumns && trackIdx < kSampleTracks &&
       isSampleTrack(trackIdx); // MIDI tracks have no audio to show

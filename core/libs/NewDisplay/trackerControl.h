@@ -58,9 +58,9 @@ struct strTrackerPattern
     bool showTrackNames;
     const char* tracksNames[kTrackCount];
 
-    // The sample strip beside the cursor's track (Shift + Instr), in the 4-track view only. The
-    // pattern editor fills it from core/source/sampleStrip.cpp; cTracker draws it.
-    static constexpr uint8_t kStripColumns = 4;
+    // The sample strip in the FX2 field of the cursor's track (Shift + Instr), in any view that
+    // shows FX2. The pattern editor fills it from core/source/sampleStrip.cpp; cTracker draws it.
+    static constexpr uint8_t kStripColumns = 8; // the most visible tracks (8-track view)
     static constexpr uint8_t kStripRows = 15;
     static constexpr uint8_t kStripFlagNoteStart = 0x01;
     static constexpr uint8_t kStripFlagWrapShift = 1; // bits 1..4: the loop wrapped in quarter 0..3
@@ -165,9 +165,6 @@ class cTracker : public cDisplayControl
     void notes();
     void instruments();
     void strips();
-    // How far a field in a 4-track column moves left to make room for the sample strip: only the
-    // strip's own column moves, and nothing moves when the strip is off.
-    int16_t stripShift(uint8_t param, int16_t column) const;
     bool stripsActive = false;
     void fxes1();
     void fxes2();

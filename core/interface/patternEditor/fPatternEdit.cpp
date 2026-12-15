@@ -216,8 +216,14 @@ void cPatternEditor::update()
 
     patternRefreshTimer = 0;
 
-    if (showTrackStrip && (trackerPattern.actualTrack != stripTrack ||
-                           trackerPattern.firstVisibleTrack != stripFirstVisibleTrack))
+    if (showTrackStrip && editParam == EditFx2)
+    {
+        // The cursor reached FX2 (the FX button or the arrows), so its values come back.
+        showTrackStrip = false;
+        refreshPattern();
+    }
+    else if (showTrackStrip && (trackerPattern.actualTrack != stripTrack ||
+                                trackerPattern.firstVisibleTrack != stripFirstVisibleTrack))
     {
         // Moving between tracks only redraws the pattern, so the strip follows the cursor here.
         sampleStripsDeferred = true;
@@ -498,6 +504,34 @@ void cPatternEditor::setSwitchModuleFunct()
 void cPatternEditor::toggleTrackStrip()
 {
     showTrackStrip = !showTrackStrip;
+
+    if (showTrackStrip && editParam == EditFx2)
+    {
+        // The strip takes the FX2 field, so the cursor moves off it: to FX1 in the 4-track view, or
+        // to the other field an 8-track view shows. With FX2 the only field there's nowhere to go.
+        int8_t target = EditFx1;
+        if (patternViewMode != 0)
+        {
+            target = -1;
+            for (int8_t p = EditNote; p < EditFx2; p++)
+            {
+                if (patternViewMode & (1 << p))
+                {
+                    target = p;
+                }
+            }
+        }
+        if (target < 0)
+        {
+            showTrackStrip = false;
+            return;
+        }
+        previousEditParam = editParam;
+        editParam = target;
+        trackerPattern.selectedParam = target;
+        showActualParamOnBar();
+    }
+
     // refreshPattern() picks the row the view is centred on (the playhead while following it) and
     // redraws.
     refreshPattern();

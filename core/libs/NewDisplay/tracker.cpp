@@ -14,12 +14,9 @@ static void Number2HexBitmaps(int16_t x, int16_t y, uint8_t font_x, uint8_t font
 
 static constexpr uint8_t text_font = 1;
 
-// The sample strip (Shift + Instr). In the 4-track view, the note, instrument and FX fields of the
-// cursor's column move left by these amounts (gaps of 14 px become 8 px), which frees kStripWidth
-// px at the right of that column for the strip. Other columns, and everything when off, stay put.
-static constexpr int16_t kStripFieldShift[4] = { -2, -8, -14, -20 };
-static constexpr int16_t kStripLeft = 166;      // from the column's left edge
-static constexpr int16_t kStripWidth = 16;      // the widest a strip line is drawn
+// The sample strip (Shift + Instr) takes over the FX2 field of the cursor's track, in any view that
+// shows FX2. Nothing else moves. Its lines stay kStripInset px inside the field's selection box.
+static constexpr int16_t kStripInset = 3;
 static constexpr uint16_t kStripLineWidth = 24; // 1.5 px, in 1/16 px
 static int16_t s_lastCell = -1;
 
@@ -321,8 +318,6 @@ void cTracker::update()
 
     stepHight = height / 15;
 
-    stripsActive = tracks->showStrips && displayMode == 0;
-
     if (displayMode > 0)
     {
         tracksWidth = (800 - (rightOffset + leftOffset)) / 8;
@@ -338,6 +333,11 @@ void cTracker::update()
         tracksWidth = (800 - (rightOffset + leftOffset)) / 4;
         paramCount = 4;
     }
+
+    // The strip needs FX2 on screen: the 4-track view, or an 8-track view showing FX2 alone or
+    // with one other field.
+    stripsActive = tracks->showStrips && (displayMode == 0 || (displayMode & 8)) &&
+                   (paramCount == 1 || paramCount == 2 || paramCount == 4);
 
     const uint8_t activeTracks =
       (tracks->tracksCount > 0 && tracks->tracksCount <= strTrackerPattern::kTrackCount)
@@ -732,9 +732,8 @@ void cTracker::selection()
         {
             for (uint8_t i = 0; i < 8; i++)
             {
-                int16_t column = (select1_x - rightOffset) / tracksWidth + i;
-                uint16_t SelPosX = select1_x + fourParamsSelOffset[tracks->selectedParam] +
-                                   stripShift(tracks->selectedParam, column) + (tracksWidth * i);
+                uint16_t SelPosX =
+                  select1_x + fourParamsSelOffset[tracks->selectedParam] + (tracksWidth * i);
                 if (SelPosX < select2_x && SelPosX > select1_x)
                 {
                     API_VERTEX2F(SelPosX, select1_y + 1);
@@ -808,9 +807,7 @@ void cTracker::selection()
         }
         else if (paramCount == 4)
         {
-            rect_select_x =
-              select_x + fourParamsSelOffset[tracks->selectedParam] +
-              stripShift(tracks->selectedParam, tracks->actualTrack - tracks->firstVisibleTrack);
+            rect_select_x = select_x + fourParamsSelOffset[tracks->selectedParam];
             rect_select_width = fourParamsSelWidth[tracks->selectedParam];
         }
 
@@ -1071,7 +1068,7 @@ void cTracker::notes()
     {
         for (uint16_t j = 0; j < rowCount; j++)
         {
-            int16_t param_x = offset_x + i * tracksWidth + stripShift(0, i);
+            int16_t param_x = offset_x + i * tracksWidth;
             int16_t param_y = offset_y + j * stepHight;
 
             char* text = tracks->track[tracks->firstVisibleTrack + i].row[j].note;
@@ -1128,7 +1125,7 @@ void cTracker::instruments()
         uint8_t track = tracks->firstVisibleTrack + i;
         for (uint16_t j = 0; j < rowCount; j++)
         {
-            int16_t param_x = offset_x + i * tracksWidth + stripShift(1, i);
+            int16_t param_x = offset_x + i * tracksWidth;
             int16_t param_y = offset_y + j * stepHight;
             // uint8_t midi_channel  =  tracks->track[track].row[j].instr[3];
             char* text = tracks->track[track].row[j].instr;
@@ -1195,7 +1192,7 @@ void cTracker::fxes1()
         for (uint16_t j = 0; j < rowCount; j++)
         {
 
-            int16_t param_x = offset_x + i * tracksWidth + stripShift(2, i);
+            int16_t param_x = offset_x + i * tracksWidth;
             int16_t param_y = offset_y + j * stepHight;
             char* text = &tracks->track[tracks->firstVisibleTrack + i].row[j].fx[0][0];
 
@@ -1246,10 +1243,15 @@ void cTracker::fxes2()
 
     for (uint16_t i = 0; i < columnsCount; i++)
     {
+        if (stripsActive && i == tracks->stripColumn)
+        {
+            continue; // the sample strip is drawn in this field instead
+        }
+
         for (uint16_t j = 0; j < rowCount; j++)
         {
 
-            int16_t param_x = offset_x + i * tracksWidth + stripShift(3, i);
+            int16_t param_x = offset_x + i * tracksWidth;
             int16_t param_y = offset_y + j * stepHight;
             char* text = &tracks->track[tracks->firstVisibleTrack + i].row[j].fx[1][0];
 
@@ -1276,14 +1278,9 @@ void cTracker::fxes2()
     API_END();
     API_RESTORE_CONTEXT();
 }
-int16_t cTracker::stripShift(uint8_t param, int16_t column) const
-{
-    return (stripsActive && param < 4 && column == tracks->stripColumn) ? kStripFieldShift[param]
-                                                                         : 0;
-}
 
-// The sample strip: four short lines per row, each as wide as the sample is loud in that quarter
-// of the step. A line across marks a note starting, a broken line a loop wrapping. Drawn only from
+// The sample strip, in the FX2 field: four short lines per row, each as wide as the sample is loud
+// in that quarter of the step. A line across marks a note starting, a broken line a loop wrapping. Drawn only from
 // what the pattern editor computed; nothing here reads the sample.
 void cTracker::strips()
 {
@@ -1306,7 +1303,21 @@ void cTracker::strips()
     uint32_t current = colors[16];
     API_COLOR(current);
 
-    int16_t center = rightOffset + c * tracksWidth + kStripLeft + kStripWidth / 2;
+    // The FX2 field's box, as the cursor frame draws it (selection()).
+    int16_t fieldOffset = fourParamsSelOffset[3];
+    int16_t fieldWidth = fourParamsSelWidth[3];
+    if (paramCount == 1)
+    {
+        fieldOffset = oneParamsSelOffset[3];
+        fieldWidth = oneParamsSelWidth[3];
+    }
+    else if (paramCount == 2)
+    {
+        fieldOffset = twoParamsSel2Offset[3];
+        fieldWidth = twoParamsSel2Width[3];
+    }
+    int16_t halfWidth = fieldWidth / 2 - kStripInset;
+    int16_t center = rightOffset + c * tracksWidth + 2 + fieldOffset + fieldWidth / 2;
 
     for (uint8_t r = 0; r < rowCount && r < strTrackerPattern::kStripRows; r++)
     {
@@ -1327,7 +1338,7 @@ void cTracker::strips()
                 API_COLOR(current);
             }
             int16_t y = top + ((2 * q + 1) * stepHight) / 8;
-            int16_t half = (row.level[q] * (kStripWidth / 2)) / 255;
+            int16_t half = (row.level[q] * halfWidth) / 255;
             if (half < 1 && row.level[q] > 0)
             {
                 half = 1;
@@ -1341,10 +1352,10 @@ void cTracker::strips()
             {
                 // A broken line: two short dashes either side of the strip's centre.
                 int16_t yw = top + (q * stepHight) / 4;
-                API_VERTEX2F(center - kStripWidth / 2 - 2, yw);
+                API_VERTEX2F(center - halfWidth - 2, yw);
                 API_VERTEX2F(center - 3, yw);
                 API_VERTEX2F(center + 3, yw);
-                API_VERTEX2F(center + kStripWidth / 2 + 2, yw);
+                API_VERTEX2F(center + halfWidth + 2, yw);
             }
         }
 
@@ -1355,8 +1366,8 @@ void cTracker::strips()
                 current = colors[14];
                 API_COLOR(current);
             }
-            API_VERTEX2F(center - kStripWidth / 2 - 2, top + 1);
-            API_VERTEX2F(center + kStripWidth / 2 + 2, top + 1);
+            API_VERTEX2F(center - halfWidth - 2, top + 1);
+            API_VERTEX2F(center + halfWidth + 2, top + 1);
         }
     }
 
