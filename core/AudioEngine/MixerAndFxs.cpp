@@ -11,6 +11,12 @@ MixerAndFxs<voicesCount>::MixerAndFxs()
 
     connections.push_back(new AudioConnection(&preFxMixer[FxType::kDelay], &shortDelay));
 
+#ifdef FEATURE_PERFORM
+    // The send mixers double as the engine's buses: delay send = bus A, reverb send = bus B.
+    connections.push_back(new AudioConnection(&preFxMixer[FxType::kDelay], 0, &performNode, 0));
+    connections.push_back(new AudioConnection(&preFxMixer[FxType::kReverb], 0, &performNode, 1));
+#endif
+
     for (int channel = 0; channel < (int)MixerAndFxChannelType::kChannelCount; channel++)
     {
         connections.push_back(new AudioConnection(&tracksAndSynthMixer[channel],
@@ -23,6 +29,11 @@ MixerAndFxs<voicesCount>::MixerAndFxs()
 
         connections.push_back(new AudioConnection(
           &polyverb, channel, &tracksAndSendsMixer[channel], TrackAndFxsChannels::kReverbChannel));
+
+#ifdef FEATURE_PERFORM
+        connections.push_back(new AudioConnection(
+          &performNode, channel, &tracksAndSendsMixer[channel], TrackAndFxsChannels::kPerformChannel));
+#endif
 
         connections.push_back(new AudioConnection(&polyverb, channel, &polyverbRMS[channel], 0));
         connections.push_back(new AudioConnection(&shortDelay, channel, &delayRMS[channel], 0));

@@ -68,8 +68,12 @@ const uint32_t SAMPLE_MEMORY_SIZE = (45 * 256 * 1024);     // 11,25 MB = 133.746
 const uint32_t EXTERAL_MEMORY_ADDRESS = 0x80000000;
 const uint32_t TOTAL_EXTERNAL_MEMORY = (64 * 1024 * 1024); // 64 MB
 const uint32_t PSYN_RAM_POOL_SIZE = (6 * 1024 * 1024);      // 6 MB for .psyn plugins & synth SamplePool
-// ~54 MB: 60 MB minus 64 KB for pattern buffers, 96 KB for the display lists, 32 KB for USB audio TX buffer, and the pool above
-const uint32_t SAMPLE_MEMORY_SIZE = ((60 * 1024 - 64 - 96 - 32) * 1024) - PSYN_RAM_POOL_SIZE;
+// The perform engine object and Perform moves buffers (AudioEngine/performEngine/PerformHost.cpp).
+// They sit next to sample memory in .sample_memory, so the section keeps its size.
+const uint32_t PERFORM_MEMORY_SIZE = (64 * 1024);
+// ~54 MB: 60 MB minus 64 KB for pattern buffers, 96 KB for the display lists, 32 KB for USB audio TX buffer, the pool above and
+// the perform memory
+const uint32_t SAMPLE_MEMORY_SIZE = ((60 * 1024 - 64 - 96 - 32) * 1024) - PSYN_RAM_POOL_SIZE - PERFORM_MEMORY_SIZE;
 #endif
 
 const uint32_t DELAY_MEMORY_SIZE = (3 * 512 * 1024);               // 1,5 MB

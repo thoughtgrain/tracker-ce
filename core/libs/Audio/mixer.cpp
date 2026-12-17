@@ -172,6 +172,7 @@ template class AudioMixer<8>;
 template class AudioMixer<10>;
 template class AudioMixer<18>;
 #ifdef PLATFORM_IMX
+template class AudioMixer<5>; // tracks-and-sends mixer with the perform engine's return
 template class AudioMixer<11>;
 template class AudioMixer<21>;
 #endif

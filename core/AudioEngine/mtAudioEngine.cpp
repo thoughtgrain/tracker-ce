@@ -16,6 +16,14 @@
 #include "util.h"
 #include <Recorder.h>
 
+#include "performEngine/PerformHost.h"
+#ifdef FEATURE_PERFORM
+// Per-source trims on the engine's buses. 1.0 whenever the engine is off.
+#define PERFORM_TRIM(bus, source) performHost::sendTrim(performHost::bus, (source))
+#else
+#define PERFORM_TRIM(bus, source) 1.0f
+#endif
+
 static constexpr int kSdStreamBufferSize = (256 + 64) * 1024;
 extern uint8_t externalRamScratchBuff[];
 static_assert(kSdStreamBufferSize <= SHARED_SCRATCH_MEMORY_SIZE,
@@ -78,12 +86,45 @@ void audioEngine::stopTestSignal()
 void audioEngine::blockDelayRefresh()
 {
     delay->blockUpdate();
+    setPerformPaused(true);
 }
 // odblokowanie odswiezana delaya
 void audioEngine::unblockDelayRefresh()
 {
-    delay->unblockUpdate();
+#ifdef FEATURE_PERFORM
+    // While the perform engine owns the delay's buffer the delay stays parked.
+    if (!performHost::ownsFxMemory())
+#endif
+        delay->unblockUpdate();
+    setPerformPaused(false);
 }
+
+void audioEngine::parkStockFx()
+{
+    delay->blockUpdate();
+    polyverb->blockUpdate();
+}
+
+void audioEngine::resumeStockFx()
+{
+    // clear() and reset() zero what the engine left in the buffers, then unblock.
+    delay->clear();
+    polyverb->reset();
+}
+
+void audioEngine::setPerformPaused([[maybe_unused]] bool paused)
+{
+#ifdef FEATURE_PERFORM
+    mixerAndFxs.getPerformNode()->setPaused(paused);
+#endif
+}
+
+#ifdef FEATURE_PERFORM
+void audioEngine::setPerformEngine(perform::PerformEngine* performEngine)
+{
+    mixerAndFxs.getPerformNode()->setEngine(performEngine);
+}
+#endif
 AUDIO_CORE_RAM void audioEngine::setPassEnvelope(uint8_t state)
 {
     for (uint8_t i = 0; i < 8; i++)
@@ -254,6 +295,10 @@ void audioEngine::init(Platform* platform, [[maybe_unused]] Synth* synth)
     polyverb->SetPredelayLength(mtProject.values.reverb.predelay);
     polyverb->SetDiffusion(mtProject.values.reverb.diffusion);
     polyverb->unblockUpdate();
+
+#ifdef FEATURE_PERFORM
+    performHost::init();
+#endif
 
     masterEnhancer.setCodec(codec);
     codec->enableHardwareProcessor(true);
@@ -898,6 +943,7 @@ void audioEngine::refreshLineInStreamDelaySend()
         gain = 0;
     }
 
+    gain *= PERFORM_TRIM(kBusA, performHost::kSourceLineIn);
     preDelayMixer->gain(8, gain);
     preDelayMixer->gain(9, gain);
 }
@@ -927,6 +973,7 @@ void audioEngine::refreshLineInStreamReverbSend()
         gain = 0;
     }
 
+    gain *= PERFORM_TRIM(kBusB, performHost::kSourceLineIn);
     prePolyverbMixer->gain(8, gain);
     prePolyverbMixer->gain(9, gain);
 }
@@ -1197,6 +1244,7 @@ AUDIO_CORE_RAM void audioEngine::setSynthDelaySend(int synthIdx, float value)
         gain = mtProject.values.delayMute ? AMP_MUTED : gainFromDelay * gainFromVolume;
     }
 
+    gain *= PERFORM_TRIM(kBusA, performHost::kSourceFirstSynth + synthIdx);
     int mixerInputIdx = 2 + 2 * kVoices + synthIdx;
     mixerAndFxs.getPreFxMixer(MixerAndFxs<kVoices>::FxType::kDelay)->gain(mixerInputIdx, gain);
 }
@@ -1221,6 +1269,7 @@ AUDIO_CORE_RAM void audioEngine::setSynthReverbSend(int synthIdx, float value)
         gain = mtProject.values.reverbMute ? AMP_MUTED : gainFromReverb * gainFromVolume;
     }
 
+    gain *= PERFORM_TRIM(kBusB, performHost::kSourceFirstSynth + synthIdx);
     int mixerInputIdx = 2 + 2 * kVoices + synthIdx;
     mixerAndFxs.getPreFxMixer(MixerAndFxs<kVoices>::FxType::kReverb)->gain(mixerInputIdx, gain);
 }
@@ -1800,6 +1849,7 @@ AUDIO_CORE_RAM void playerEngine ::modDelaySend(uint8_t value)
         float gain = mtProject.values.delayMute
                        ? AMP_MUTED
                        : sendsAmpLogValues[value] * mixAmpLogValues[mtProject.values.delayVolume];
+        gain *= PERFORM_TRIM(kBusA, nChannel);
         if (voiceIsStereo)
         {
             preDelayMixer->gain(nChannel, gain / 2.0f);
@@ -1821,6 +1871,7 @@ AUDIO_CORE_RAM void playerEngine ::modDelaySend(uint8_t value)
                                mixAmpLogValues[mtProject.values.trackVolume[nChannel]];
 
         float gain = isMute ? AMP_MUTED : gainFromDelay * gainFromVolume;
+        gain *= PERFORM_TRIM(kBusA, nChannel);
         if (voiceIsStereo)
         {
             preDelayMixer->gain(nChannel, gain / 2.0f);
@@ -1841,6 +1892,7 @@ AUDIO_CORE_RAM void playerEngine ::modReverbSend(uint8_t value)
         float gain = mtProject.values.reverbMute
                        ? AMP_MUTED
                        : sendsAmpLogValues[value] * mixAmpLogValues[mtProject.values.reverbVolume];
+        gain *= PERFORM_TRIM(kBusB, nChannel);
         if (voiceIsStereo)
         {
             prePolyverbMixer->gain(nChannel, gain / 2.0f);
@@ -1862,6 +1914,7 @@ AUDIO_CORE_RAM void playerEngine ::modReverbSend(uint8_t value)
                                mixAmpLogValues[mtProject.values.trackVolume[nChannel]];
 
         float gain = isMute ? AMP_MUTED : gainFromReverb * gainFromVolume;
+        gain *= PERFORM_TRIM(kBusB, nChannel);
         if (voiceIsStereo)
         {
             prePolyverbMixer->gain(nChannel, gain / 2.0f);
@@ -2270,7 +2323,12 @@ void audioEngine::soloReverbSend(uint8_t state)
 
 void audioEngine::clearDelay()
 {
-    delay->clear();
+#ifdef FEATURE_PERFORM
+    if (performHost::ownsFxMemory())
+        performHost::clearTails();
+    else
+#endif
+        delay->clear();
     for (uint8_t channel = 0; channel < 8; channel++)
     {
         instrumentPlayer[channel].modDelaySend(AMP_MUTED);
@@ -2284,7 +2342,11 @@ void audioEngine::clearDelay()
 }
 void audioEngine::clearReverb()
 {
-    polyverb->reset();
+#ifdef FEATURE_PERFORM
+    // reset() would unblock the parked reverb; the engine's tails go with clearDelay().
+    if (!performHost::ownsFxMemory())
+#endif
+        polyverb->reset();
     for (uint8_t channel = 0; channel < 8; channel++)
     {
         instrumentPlayer[channel].modReverbSend(AMP_MUTED);
@@ -2299,6 +2361,13 @@ void audioEngine::clearReverb()
 
 void audioEngine::resetDelay()
 {
+#ifdef FEATURE_PERFORM
+    if (performHost::ownsFxMemory())
+    {
+        performHost::clearTails();
+        return;
+    }
+#endif
     if (delay != nullptr)
     {
         delay->clear();

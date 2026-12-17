@@ -3,6 +3,7 @@
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
+#include "performEngine/PerformHost.h"
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
@@ -356,6 +357,15 @@ void ProjectOpen::openProjectFinish()
              newFileManager.getCurrentProjectName());
 
     newFileManager.getSynth()->copyWorkspacePatches(srcFilePath, cWorkspacePath);
+#endif
+
+#ifdef FEATURE_PERFORM
+    snprintf(srcFilePath,
+             pathSize,
+             cProjectsPathFormat,
+             newFileManager.getCurrentProjectPath(),
+             newFileManager.getCurrentProjectName());
+    performHost::copyProjectFiles(srcFilePath, cWorkspacePath);
 #endif
 
     //-----------------------------------

@@ -1,6 +1,7 @@
 #ifndef AUDIOENGINE_MIXERANDFXS_H_
 #define AUDIOENGINE_MIXERANDFXS_H_
 #include "Audio.h"
+#include "performEngine/PerformEngineNode.h"
 
 enum struct MixerAndFxChannelType
 {
@@ -25,15 +26,23 @@ class MixerAndFxs
         kDryMixChannel,
         kDelayChannel,
         kReverbChannel,
-        kInputChannel
+        kInputChannel,
+#ifdef FEATURE_PERFORM
+        kPerformChannel, // the perform engine's return; silent unless the engine is on
+#endif
     };
 
     static constexpr int kExternalInputsCount = 1;
     static constexpr int kFirstSynthSendInput = 2 * kExternalInputsCount + 2 * voicesCount;
     static constexpr int kSendsInputsCount = kFirstSynthSendInput + kSynthParts;
     static constexpr int kTrackMixerOutputsCount = 1;
+#ifdef FEATURE_PERFORM
+    static constexpr int kPerformReturnsCount = 1;
+#else
+    static constexpr int kPerformReturnsCount = 0;
+#endif
     static constexpr int kTrackAndSendsMixerInputs =
-      kTrackMixerOutputsCount + kExternalInputsCount + FxType::kFxCount;
+      kTrackMixerOutputsCount + kExternalInputsCount + FxType::kFxCount + kPerformReturnsCount;
     static constexpr int kTracksAndSynthVoices = voicesCount + kSynthParts;
 
     MixerAndFxs();
@@ -42,6 +51,9 @@ class MixerAndFxs
     AudioMixer<kTrackAndSendsMixerInputs>* getTracksAndSendsMixer(MixerAndFxChannelType channel);
     AudioEffectShortDelay* getDelay();
     AudioEffectPolyverb* getPolyverb();
+#ifdef FEATURE_PERFORM
+    PerformEngineNode* getPerformNode() { return &performNode; }
+#endif
     AudioAnalyzeRMS* getDelayRMS(MixerAndFxChannelType channel);
     AudioAnalyzeRMS* getPolyverbRMS(MixerAndFxChannelType channel);
     AudioAnalyzeRMS* getDryMixRMS(MixerAndFxChannelType channel);
@@ -65,6 +77,9 @@ class MixerAndFxs
 
     AudioEffectShortDelay shortDelay;
     AudioEffectPolyverb polyverb;
+#ifdef FEATURE_PERFORM
+    PerformEngineNode performNode;
+#endif
 
     std::vector<AudioConnection*> connections;
 };

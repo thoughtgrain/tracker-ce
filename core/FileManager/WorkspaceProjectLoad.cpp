@@ -3,6 +3,7 @@
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
+#include "performEngine/PerformHost.h"
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
@@ -165,6 +166,11 @@ void WorkspaceProjectLoad::loadProjectFromWorkspaceFinish()
     newFileManager.startAudioEngine();
 
     newFileManager.getPatternsMetadata()->loadPatternsMetadata();
+
+#ifdef FEATURE_PERFORM
+    // After startAudioEngine(): the engine takes over the delay only once the stock graph is up.
+    performHost::loadWorkspace();
+#endif
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
     // updateToSettings() hands the voice count from the project file to the synth as it is,

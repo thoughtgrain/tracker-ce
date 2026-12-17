@@ -14,6 +14,7 @@
 #include "mtSequencer.h"
 #include "mtSleep.h"
 #include "mtSliceDetector.h"
+#include "performEngine/PerformHost.h"
 
 #include <cr_section_macros.h>
 
@@ -176,6 +177,9 @@ void TrackerImpl::update()
     mtInterface.update();
     engine.updateSdStream();
     sequencer.update();
+#ifdef FEATURE_PERFORM
+    performHost::update();
+#endif
 }
 
 void TrackerImpl::updateAudioBuffers(void* left, void* right, int length)

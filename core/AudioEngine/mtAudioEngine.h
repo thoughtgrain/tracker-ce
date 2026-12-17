@@ -150,6 +150,13 @@ class audioEngine
     void setPassEnvelope(uint8_t state);
     void blockDelayRefresh();
     void unblockDelayRefresh();
+    // Perform engine handover: the engine borrows the delay's buffer while it's on.
+    void parkStockFx();
+    void resumeStockFx();
+    void setPerformPaused(bool paused);
+#ifdef FEATURE_PERFORM
+    void setPerformEngine(perform::PerformEngine* performEngine);
+#endif
     void setLastUsedVoice(uint8_t v);
     uint8_t getLastUsedVoice();
     void makeMetronomeTick(uint8_t);

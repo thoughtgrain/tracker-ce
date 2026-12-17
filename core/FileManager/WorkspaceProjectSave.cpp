@@ -3,6 +3,7 @@
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
+#include "performEngine/PerformHost.h"
 #include "log.h"
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
@@ -120,6 +121,9 @@ void WorkspaceProjectSave::saveProjectToWorkspaceFinish()
 {
 #if FILEMANAGER_HANDLE_SYNTH == 1
     newFileManager.getSynth()->saveDirtyWorkspacePatches();
+#endif
+#ifdef FEATURE_PERFORM
+    performHost::saveWorkspace();
 #endif
 
     if (newFileManager.getStatus() == fmSavingProjectToProjects) // przejdz do kopiowania projektu
