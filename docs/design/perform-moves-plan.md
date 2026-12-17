@@ -53,17 +53,17 @@ That's already a lot. Recording it (phase 1) gives most of the "pull the sound a
 
 ### 3.2 What's missing: manipulating the *audio*, not the instrument
 
-Everything above changes how a voice is *triggered* or *filtered*. What gives the S4 its character is grabbing the sound that's already playing (smearing it into grains, dirtying it, bending it, echoing it) regardless of what made it. On the Tracker that has to be an audio effect, because a synth part, a sliced loop and a one-shot are all different inside, but they're all just audio after the fader.
+Everything above changes how a voice is *triggered* or *filtered*. What gives the S4 its character is grabbing the sound that's already playing (smearing it into grains, bending it, echoing it, washing it out) regardless of what made it. On the Tracker that has to be an audio effect, because a synth part, a sliced loop and a one-shot are all different inside, but they're all just audio after the fader.
 
-So I'm adding a **perform engine** with four modules (§4.2) and **a send of its own**, next to delay and reverb:
+So I'm adding a **perform engine: one shared effects path** for grain, modulation, delay and reverb, with a send of its own.
 
-- **Its own send, not the reverb's.** Each source (the 8 sample tracks, the 3 synth parts and line in) gets an *engine send*, and a routing matrix decides how much of it reaches each module (§4.3). Your reverb and delay send settings mean what they always did.
-- **It runs in the reverb's place, using the reverb's resources.** The Polyverb has 64 KB of buffers (`internalRamReverbBuff` and `externalRamReverbBuff`, `REVERB_MEMORY_SIZE` = 32 KB each) and its share of the audio block. With the engine on, the Polyverb doesn't run, and all of that goes to the engine. The reverb sends are kept but have no effect while the engine is on, and the instrument screen says so. The master short delay is a separate send and stays. Longer grain and delay buffers are borrowed from sample memory, only while the engine is on.
-- **Off means untouched.** With the engine off, the Polyverb runs exactly as now and the output is bit-exact with `main`.
+- **It replaces the Polyverb and the short delay while it's on, and runs in their memory.** Every device already reserves 1.5 MB of external RAM for the short delay (`DELAY_MEMORY_SIZE`: three 262,144-sample lines, mono and ping-pong left and right) and 64 KB for the Polyverb (`REVERB_MEMORY_SIZE` = 32 KB in `externalRamReverbBuff` plus the 32 KB `internalRamReverbBuff`). With the engine on, neither effect runs, and that 1.6 MB becomes the engine's arena. **Nothing is taken from sample memory.** That's also true on the Original, which has the same two buffers.
+- **Modules share history instead of each keeping their own.** Grain, Mod and Delay all need "the last few seconds of the input". Instead of a buffer each, every input bus has **one ring buffer**, and the modules are *read heads* on it: grains anywhere in it, Mod one short swept head, Delay its taps. Four modules on bus A cost one buffer, not four. Reverb keeps its own small tank, because a feedback network can't share (§4.5).
+- **Its own send.** Each source (the 8 sample tracks, the 3 synth parts and line in) sends to the engine's **bus A** and **bus B** at its own levels. Each module chooses what it listens to: A, B, both, or the module before it. That's how you route what goes into each module (§4.3).
+- **The old sends keep a meaning.** While the engine is on, each instrument's delay send feeds bus A and its reverb send feeds the engine's Reverb directly, so a project that used delay and reverb still sounds close to before when you turn the engine on. It won't be identical, and the screen says so.
+- **Off means untouched.** With the engine off, the Polyverb and the short delay run exactly as now, and the output is bit-exact with `main`.
 
-If phase 0 shows enough CPU and RAM on Tracker+ for both, running the engine *alongside* the reverb is the obvious upgrade. The separate send makes that possible later without changing anyone's project.
-
-**Why per source and not per instrument.** Delay and reverb sends live in each instrument (`reverbSend` in `strInstrument`). That struct is fixed at 372 bytes (`AGENTS.md` §3), so there's no room for another send in it. I don't want one there anyway: routing is about the mix, so it belongs to the track. Swapping a track's instrument shouldn't pull it out of the engine. The send levels and the matrix are saved in the project's engine sidecar (§4.4).
+**Why per source and not per instrument.** Delay and reverb sends live in each instrument (`reverbSend` in `strInstrument`). That struct is fixed at 372 bytes (`AGENTS.md` §3), so there's no room for another send in it. I don't want one there anyway: routing is about the mix, so it belongs to the track. Swapping a track's instrument shouldn't pull it out of the engine. The send levels and module inputs are saved in the project's engine sidecar (§4.4).
 
 ### 3.3 Moving values, not only fixed ones
 
@@ -95,43 +95,59 @@ Every engine parameter is also added as a perform FX, so you can put engine move
 
 ### 4.2 The engine screen
 
-![Engine and routing screen mockups](perform-engine-screen.png)
+![Engine and sends screen mockups](perform-engine-screen.png)
 
-Both screens are 800×480, like every other screen, and deliberately quiet: grey, with **white for what's selected** and **red only for recording**. There are no module colours. The firmware's theme colours stay for the pattern editor, where they mean note, instrument and FX.
+Both screens follow patterns the firmware already uses, so nothing about them is new to learn:
 
-- **Four small module cells across the top**, in chain order: **Grain → Noise → Mod → Delay**. Each one draws a single thin line of what the module is doing: the grain stream, the noise envelope, the modulation phase, the delay taps. Under each is a short bar with the level reaching it after routing.
-- **Eight parameter columns** for the selected module, one per button under the screen: a thin track with a marker. The buttons pick a parameter, the encoder turns it, and Shift + buttons 1–4 pick the module.
-- **Movers:** four synced LFOs and random-step sources, shared by the engine. Any parameter can follow one, and its column shows the swept range as a dashed outline labelled M1–M4.
-- **Armed means recorded.** The same Shift+Rec arm as Perform. Knob turns and pad throws on this screen go into the pattern's moves.
+- **The instrument editor's layout.** Eight `cBar` value bars (97 px wide, from y = 29), one per button under the screen, each with a two-line `cLabel` underneath: the name in grey, the value in white. The selected parameter gets the theme's red frame (`frameColors`) and the active bar colours (white fill); the others use the inactive colours (grey fill). Lists (like Input) are drawn the way the filter type is.
+- **A thin module strip** under the title bar: Grain, Mod, Delay and Reverb, each with one line of activity. The selected module has the red frame. Shift + buttons 1–4 picks one. This is the only drawing that isn't a stock control, and it's one line strip per module.
+- **Movers:** four synced LFOs and random-step sources, shared by the engine. Any parameter can follow one, and its bar shows the swept range as a dashed outline labelled M1–M4.
+- **Armed means recorded.** The same Shift+Rec arm as Perform. The title bar shows the theme's red label while armed, and knob turns and pad throws go into the pattern's moves.
+- **No module colours.** It's the theme's greys, white and red, like every other non-pattern screen.
 
 **The modules** (working names and parameters; the DSP is chosen in phases 3–4):
 
-| Module | What it does | Parameters |
+| Module | What it does | Parameters (Input is always first) |
 | :--- | :--- | :--- |
-| Grain | Granular cloud over a rolling capture of its input; freeze holds the buffer, which covers "repeat" and "loop" | Size, Density, Pitch, Spray, Scan, Spread, Feedback, Mix |
-| Noise | Texture that follows the input's level: hiss, dust, crackle, crush | Type, Amount, Follow, Tone, Crush, Gate, Width, Mix |
-| Mod | Chorus, flanger, phaser, ring and vibrato on one modulated delay line | Type, Rate (synced or free), Depth, Feedback, Tone, Stereo, Shape, Mix |
-| Delay | Synced delay with tape-style drift and a filter in the loop | Time, Feedback, Drift, Filter, Spread, Ping-pong, Duck, Mix |
+| Grain | Grains read from the input bus's ring; Freeze stops the ring's writes, which covers "repeat" and "loop" | Input, Size, Density, Pitch, Spray, Scan, Feedback, Mix |
+| Mod | One swept read head for chorus, flanger, phaser and vibrato, plus per-sample color: ring, noise, crush | Input, Type, Rate (synced or free), Depth, Feedback, Color, Stereo, Mix |
+| Delay | Taps on the ring, with tape-style drift and a filter in the feedback | Input, Time, Feedback, Drift, Filter, Ping-pong, Duck, Mix |
+| Reverb | An optimized copy of the Polyverb at half rate (§4.5) | Input, Size, Damp, Diffusion, Predelay, Mod, Freeze, Mix |
 
-**Pads on this screen are throws.** One row per module (four modules, four rows). In each row, ten pads are throws: hold one, and the module moves towards a stored setting (for example Grain "Freeze", Delay "Dub") and springs back on release. Turning the encoder while holding edits that throw. The last two pads in each row are Hold (latches freeze or hold) and Mute. Throws are stored per project, like Perform slot values, and a throw is a move, so it records.
+Noise from the earlier draft is now a Color setting in Mod. It needs no memory, so it doesn't need a module of its own, and that keeps the four modules matched to the four pad rows.
 
-### 4.3 The routing screen: what goes into each module
+**Pads on the engine screen are throws.** One row per module. In each row, ten pads are throws: hold one, and the module moves towards a stored setting (for example Grain "Freeze", Delay "Dub") and springs back on release. Turning the encoder while holding edits that throw. The last two pads in each row are Hold and Mute. Throws are stored per project, like Perform slot values, and a throw is a move, so it records.
 
-- **Sources down, modules across.** The rows are the 8 sample tracks, the 3 synth parts and line in. The first column is each source's **engine send**; the other four are how much of that send goes into **Grain, Noise, Mod and Delay**. A cell's level is the send times the cell, so one send still pulls a track out of everything.
-- **Into any module, not only the first.** A kick can go straight into Delay while the hats go through Grain.
-- **Chain row.** Each module after Grain can also take the module before it (on or off). With all of them on, it's one serial chain; with all off, four parallel effects; anything in between works. Every module's output goes to the engine return.
-- **Pads are the matrix.** On this screen, the 48 pads are exactly 4 module rows × 12 sources. Tap a pad to route or unroute that source into that module; hold it and turn the encoder to set the level. The buttons under the screen pick the column, and the encoder moves through rows.
-- **Every cell and every send is a move target.** Throwing the snare into Delay for one beat, then pulling it out, records like any other move. That's the dub-style playing I'm after.
+### 4.3 The sends screen: what goes into each module
+
+- **Laid out like the mixer.** One value bar per source, eight per page: tracks 1–8, then S1–S3 and line in. A strip under the title picks **bus A** or **bus B**.
+- **Each module picks its input** with its Input parameter: A, B, A + B, or Chain (the module before it). Grain on A, Delay on B and Reverb on Chain is three different routings from two sends.
+- **Why two buses and not a send per module.** A send per module means a ring per module, and the rings are what cost memory. Two buses give real routing (the hats into Grain, the kick into Delay) for two rings. A module on Chain is the only one that needs a segment of its own, because its input isn't on a ring.
+- **Pads:** rows 1–2 are the 12 sources into A and B (tap to toggle, hold and turn the encoder to set the level). Row 3 is each module's input, three pads per module (A, B, chain). Row 4 throws a source fully into its buses while held, for dub-style drops.
+- **Every send and input is a move target.** Throwing the snare into bus B for one beat, then pulling it out, records like any other move.
 - **Pre- or post-fader** follows the project's existing sends setting (`sendsMode`), the same as delay and reverb. Pre-fader with the track turned down gives "only the mangled version".
-- **Also reachable from Perform and step FX.** "Engine send" is appended as a perform FX (per track, like the other sends) and, later, as a step FX (open item 7).
+- **Also from Perform and step FX.** "Engine send A/B" is appended as a perform FX (per track, like the other sends) and, later, as a step FX (open item 7).
 
-**Audio graph.** Each module gets a stereo input mixer with one input per source plus one for the previous module's output. The gain on each input is engine send × cell (× 0 or 1 for the chain), set from the main loop. Two facts from `core/libs/Audio/mixer.cpp` make this cheap and clean. An input at zero gain is skipped (line 48), so unrouted sources cost almost nothing. And gain changes ramp from the previous value, so routing changes and throws don't click. Track taps are the same per-voice outputs the existing sends use, and synth parts use their post-fader outputs, like the strips' capture meter.
+**Audio graph.** Each bus is one stereo input mixer with one input per source. The gains are set from the main loop. Two facts from `core/libs/Audio/mixer.cpp` keep this cheap and clean. An input at zero gain is skipped (line 48), so unrouted sources cost almost nothing. And gain changes ramp from the previous value, so routing changes and throws don't click. Track taps are the same per-voice outputs the existing sends use, and synth parts use their post-fader outputs, like the strips' capture meter.
 
-**Display budget.** The engine screen's cells are one line strip each (about 48 points), and the columns are a few rectangles; the routing screen is 60 thin bars and 17 labels. Both should land well under the 8,172-byte frame budget (`core/libs/NewDisplay/AGENTS.md`). I'll count the bytes before calling either done.
+**Display budget.** Both screens are eight stock bars and labels, which existing screens already draw within budget, plus the module strip: four line strips of about 16 points each. I'll still count the bytes against the 8,172-byte frame budget (`core/libs/NewDisplay/AGENTS.md`) before calling either done.
 
 ### 4.4 Turning it on
 
-Turning it on is a per-project choice in Master → Reverb: *Reverb* or *Engine*. The engine's settings (module parameters, throws, movers, send levels and the routing matrix) are saved in a project sidecar file, not in `mtProject`, so the project format doesn't change. Older firmware ignores the sidecar and plays the project with the Polyverb. Nothing breaks; it just sounds different.
+Turning it on is a per-project choice in Master → Effects: *Reverb and delay* or *Engine*. The engine's settings (module parameters, throws, movers, send levels and module inputs) are saved in a project sidecar file, not in `mtProject`, so the project format doesn't change. Older firmware ignores the sidecar and plays the project with the Polyverb and short delay. Nothing breaks; it just sounds different.
+
+### 4.5 Making each effect cheaper
+
+Sharing the path is the big memory win. Each module also has to be cheaper than its stand-alone version, because the engine has to fit where two effects ran before:
+
+- **One ring per bus, written once.** Each block writes the bus's input to its ring once; every module reads from it. In 16-bit stereo, bus A gets 768 KB (about 4.4 s) and bus B 512 KB (about 3 s), with 256 KB left for Chain segments. The split is a starting point; phase 0 sets it.
+- **Integer read heads where nothing moves.** Delay taps at a fixed time read whole samples. Only swept heads (Mod, drifting Delay, pitched grains) interpolate, and only linearly.
+- **Grains in fixed point.** A fixed pool of grains (the count per device comes from phase 0), Q16.16 phase accumulators, and one 256-entry window table shared by every grain. A grain whose envelope is below the noise floor is skipped.
+- **Reverb at half rate.** The engine's Reverb is a copy of the Polyverb that runs at 22.05 kHz, behind a cheap half-band decimator and interpolator. That halves its CPU, and the same 64 KB holds twice the delay time. The original Polyverb stays untouched for projects with the engine off, so they stay bit-exact.
+- **Silence skips work.** The short delay already tracks silent samples (`silentSamplesCount`, `zeroedAllSamples`) and the Polyverb skips silent blocks. Every engine module does the same: unrouted, Mix at 0, or input and tail silent means it returns early.
+- **Placement.** Inner loops go in `AUDIO_CORE_RAM` (ITCM on IMX), within the ~66 KB free there; tables go in DTCM only if they fit the ~13–15 KB free; everything else stays in external RAM. All single-precision, no `double`.
+
+The arena is carved up in the main loop, never in the interrupt. Changing a module's Input to or from Chain, or turning the engine on, mutes the engine's return for a few blocks, re-carves the arena and fades back in.
 
 ## 5. How it's recorded
 
@@ -151,7 +167,7 @@ struct PerformMove            // 8 bytes
 ```
 
 - **Resolution:** 1/12 of a step (every fourth `uStep`). At 120 BPM in 16ths that's 10 ms, close enough for a hand on a pad. Encoder turns are thinned to one event per tick per target.
-- **What can be a target:** anything that's a perform FX, plus every engine parameter, throw, mover setting, engine send and routing cell. If it has a value you can turn, it can be recorded. Engine targets aren't per track, so their track mask is 0.
+- **What can be a target:** anything that's a perform FX, plus every engine parameter, throw, mover setting, engine send and module input. If it has a value you can turn, it can be recorded. Engine targets aren't per track, so their track mask is 0.
 - **Capacity:** 512 events per pattern, 4 KB. When it's full, recording stops for that pass and the screen says so. It never overwrites silently.
 - **Value and target, not slot.** I store the target ID and the value that was played, not "row 2 of slot 3". If you later change a slot's FX or its row values, recorded moves keep sounding the way you recorded them.
 
@@ -167,7 +183,7 @@ Not in the pattern struct. `strPattern` is serialized and has a CRC (`core/sourc
 
 Two routes, both on the device and both writing to RAM, not streaming to the card:
 
-1. **Render Selection with moves.** Because the exporter drives the real sequencer offline, replaying moves from the sequencer tick means the bounce includes them. I need to check that the engine renders in `engine.update()` the same way (it will, as a graph node in the Polyverb's place) and that Grain, Noise and the random movers use a seed reset at the start of the selection, so a bounce is repeatable.
+1. **Render Selection with moves.** Because the exporter drives the real sequencer offline, replaying moves from the sequencer tick means the bounce includes them. I need to check that the engine renders in `engine.update()` the same way (it will, as a graph node in the effects' place) and that Grain, Mod's noise and the random movers use a seed reset at the start of the selection, so a bounce is repeatable.
 2. **Resample in the Sample Recorder.** A new source, *Resample*, that records the master out (or the engine's return alone) live into sample memory, like Line In. It's for the jam you didn't arm, or for printing a pass that includes hands-on playing you don't want stored as moves. The exporter's queues (`ExportQueues`) already tap the master; the recorder needs a real-time reader on that tap. The recorder's source list is shown to the user, so its order is append-only too.
 
 Rendered or resampled audio lands as a new instrument, so it can go straight back onto a track and be performed on again. That loop (play, keep, re-perform) is the S4 feel I'm after, done the Tracker way.
@@ -181,11 +197,11 @@ Move playback runs inside `sequencer.tick()`, which runs in the audio interrupt 
 - **Before anything else (phase 0), audit every `setFunct`/`clearFunct` for interrupt safety**, following each call chain down. A first grep of `performanceFx.cpp` and `mtAudioPerformanceMode.cpp` finds no SD, popup, display or heap calls. But they also touch `PM->` UI state in places, and some (pattern length, play mode) touch the sequencer. Any function that isn't interrupt-safe gets an interrupt-safe variant, and the UI is told through a flag it reads in its `update()`.
 - No allocation in record or replay: the event buffers are fixed arrays.
 - Recording happens on pad events, which are main-loop code. Appending to the buffer the interrupt reads needs a single-writer index, written last, so the interrupt never sees a half-written event.
-- The engine is an `AudioStream` node that runs every block. It has to release every block it receives. With the engine off, the Polyverb runs as now and the output is **bit-exact**.
-- Switching between Polyverb and engine happens only when stopped (or with a short fade), and never reconnects the audio graph from the interrupt. Both nodes stay connected, and one of them is muted and skipped.
-- Engine parameters, send levels and routing gains are set from the main loop and read by the nodes, one value per variable, with no locks. When a move replays inside the interrupt, it writes the same variables, never the audio graph. Movers step once per audio block, using the integer clock for sync.
+- The engine is an `AudioStream` node that runs every block. It has to release every block it receives. With the engine off, the Polyverb and short delay run as now and the output is **bit-exact**.
+- Switching between the old effects and the engine happens only when stopped (or with a short fade), and never reconnects the audio graph from the interrupt. Both nodes stay connected, and one of them is muted and skipped.
+- Engine parameters, send levels and bus gains are set from the main loop and read by the nodes, one value per variable, with no locks. When a move replays inside the interrupt, it writes the same variables, never the audio graph. Movers step once per audio block, using the integer clock for sync.
 - No `double`. Tempo-synced lengths come from the integer clock (`InternalTickClock`).
-- CPU: the synth parts already have a 2.1 ms budget out of a 2.9 ms block (`kMaxSynthRealtimeBudgetUs`). The engine gets the Polyverb's share plus whatever headroom is left, with 8 tracks and 3 synth parts running. Phase 0 measures both on Tracker+ and Mini before I pick grain counts and delay lengths.
+- CPU: the synth parts already have a 2.1 ms budget out of a 2.9 ms block (`kMaxSynthRealtimeBudgetUs`). The engine gets the Polyverb's and short delay's share plus whatever headroom is left, with 8 tracks and 3 synth parts running. Phase 0 measures both on Tracker+ and Mini before I pick grain counts and delay lengths.
 
 ---
 
@@ -211,14 +227,14 @@ Each phase is one PR, and each states its fence, blast radius, invariant and ver
 - **Verify:** rung 2 (bounce the same selection twice, same hash); rung 4 (resample a pass, load it as an instrument).
 
 ### Phase 3: The engine in the reverb slot: Delay and Mod first
-- **Do:** the engine node, the Reverb/Engine switch and its sidecar; the engine send and the routing matrix (four input mixers, the chain row, the routing screen); Delay and Mod (the cheapest modules, so they prove the slot and the routing); movers; the engine screen; engine parameters, sends and routing cells as perform FX IDs (appended) and as move targets.
+- **Do:** the engine node and its arena (taking over the short delay's and Polyverb's memory), the Effects switch and its sidecar; buses A and B with their rings; the sends screen; Delay and Mod (the cheapest modules, so they prove the rings and the routing); movers; the engine screen; engine parameters, sends and inputs as perform FX IDs (appended) and as move targets.
 - **Fence:** `core/AudioEngine/` (`MixerAndFxs`, connections), `core/libs/Audio/` (the engine node), `core/interface/` (a new engine screen module, the Master → Reverb choice), `performanceFx.cpp` (appended IDs).
-- **Blast radius:** every reader of `polyverb` and `polyverbRMS` (the mixer meters, the USB streams at `kPolyverbLeftUsbStreamIdx`, export stems), every caller of the reverb `set*` functions, `modReverbSend` and its siblings (the send taps the routing mixers copy), and `connectSynthToOutput` (the synth post-fader taps).
-- **Invariant:** engine off means **bit-exact** output against `main`, and the project files are **byte-identical** apart from the new sidecar. Existing perform FX IDs keep their values.
+- **Blast radius:** every reader of `polyverb`, `polyverbRMS`, the short delay and `delayRMS` (the mixer meters, the USB streams at `kPolyverbLeftUsbStreamIdx`, export stems), every caller of the reverb and delay `set*` functions, `externalRamDelayBuff` and `externalRamReverbBuff` (including the `mtTest.cpp` memory test), `modReverbSend` and its siblings (the send taps the routing mixers copy), and `connectSynthToOutput` (the synth post-fader taps).
+- **Invariant:** engine off means **bit-exact** output against `main` (the Polyverb and short delay untouched), and the project files are **byte-identical** apart from the new sidecar. Existing perform FX IDs keep their values.
 - **Verify:** rung 2 goldens for Delay and Mod with fixed input; rung 5 CPU and block pool per device; frame-budget count for the screen; rung 6 listening test written up step by step.
 
-### Phase 4: Grain and Noise, throws, shapes on rows
-- **Do:** Grain (with freeze, which covers repeat and loop) and Noise; pad throws on the engine screen; the routing screen's pad matrix; synced shapes on Perform rows.
+### Phase 4: Grain and Reverb, throws, shapes on rows
+- **Do:** Grain (with freeze, which covers repeat and loop) and the half-rate Reverb; pad throws on the engine screen; the sends screen's pad rows; synced shapes on Perform rows.
 - **Verify:** rung 2 goldens with fixed seeds; rung 5 CPU, which sets the grain count per device; rung 4.
 
 ### Phase 5: Share Grain with the tape plan
@@ -229,17 +245,18 @@ Each phase is one PR, and each states its fence, blast radius, invariant and ver
 - **Discuss first:** this touches the pattern editor's workflow, so it starts as a Discussion topic with a mockup.
 
 ### Phase 7: The Original
-- **Do:** phases 1–2 and Perform shapes on MK66; they need almost no RAM. The engine waits on phase 0's numbers from the Original. Delay and Mod might fit in the Polyverb's 64 KB, but Grain needs more than that, and I'd rather leave a module out than ship a starved one.
+- **Do:** phases 1–2 and Perform shapes on MK66; they need almost no RAM. The engine's *memory* fits on the Original too, because it has the same 1.5 MB delay buffer and 64 KB reverb buffer. The question there is CPU, so phase 0's numbers from the Original decide which modules it gets and how many grains.
 
 ---
 
 ## 8. Open items
 
 1. **Sidecar loading in song mode.** Song mode preloads the next pattern. I need to find exactly where (grep the pattern load path) and load the sidecar there too, in the main loop, so a pattern change never waits on the card.
-2. **Engine buffer sizes and CPU per device.** Phase 0 also says whether the engine could run *alongside* the Polyverb on Tracker+, rather than in its place. The phase 0 numbers decide them. My starting guess: Grain 2 s and Delay 1.5 s of 16-bit stereo, about 620 KB together, borrowed from sample memory only while the engine is on; Mod and Noise fit in the Polyverb's 64 KB.
+2. **Ring split and CPU per device.** Phase 0 sets the A/B/Chain split of the 1.5 MB (my starting guess is 768/512/256 KB) and the grain count per device.
 3. **Perform FX that change the sequencer** (pattern length, play mode) during replay: do they replay, or are they live-only? Replaying them can lead to a pattern changing its own length mid-move. I lean towards live-only, but I want to try it first.
 4. **MIDI tracks.** Moves replay on MIDI tracks for the slots that make sense there (CC values). The engine doesn't apply, because there's no audio. The UI should grey those slots out rather than fail quietly.
-5. **Naming.** "Moves", "engine", "throws" and "movers" are working names. None of them is the S4's, and that's deliberate.
-6. **Wet only.** A send is wet *and* dry. For "only the mangled version", the project's existing pre-fader sends setting (`sendsMode`, used in `modReverbSend`) already does it: send pre-fader, pull the track's volume down, and only the engine's version plays. I'll make sure the routing screen says that, rather than adding a per-track option.
+5. **Naming.** "Moves", "engine", "buses", "throws" and "movers" are working names. None of them is the S4's, and that's deliberate.
+6. **Wet only.** A send is wet *and* dry. For "only the mangled version", the project's existing pre-fader sends setting (`sendsMode`, used in `modReverbSend`) already does it: send pre-fader, pull the track's volume down, and only the engine's version plays. I'll make sure the sends screen says that, rather than adding a per-track option.
 7. **Step FX for the engine.** Moves cover "record everything". A few engine step FX (for example Grain freeze or Delay throw on a step) would be appended to `enFxType`, but the FX list is already crowded (tape plan §2.2), so I'm leaving that for after phase 4.
-8. **Tracks 9–16 on Tracker+.** They're MIDI-only, so they have no audio to route. The matrix stays at 12 sources, which is also what fits the 12 pad columns.
+8. **Tracks 9–16 on Tracker+.** They're MIDI-only, so they have no audio to route. The sends stay at 12 sources, which is also what fits the 12 pad columns.
+9. **Old sends while the engine is on.** Delay send into bus A and reverb send into Reverb is my default. The alternative is to ignore them while the engine is on, which is simpler to explain but makes turning the engine on silence a project's existing effects.
