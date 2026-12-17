@@ -6,6 +6,7 @@
 #include "mtStructs.h"
 
 #include "mtAudioEngine.h"
+#include "performEngine/performConfig.h"
 
 enum mtPerformanceMode
 {
@@ -166,6 +167,48 @@ class cPerformanceMode : public ModuleBase
     uint8_t refreshBlinkingTrack = 0;
     uint8_t blinkInterval = 0;
     uint8_t blinkState = 0;
+
+    // -- Perform engine sub pages (performSubPages.cpp) -----------------------------------------
+    // Shift+Perform steps Perform FX -> Engine -> Sends -> Movers; Perform alone goes back. The
+    // stock Perform FX screen keeps running underneath (its pads' state, MIDI CC), it just doesn't
+    // draw while a sub page is up.
+    enum SubPage : uint8_t
+    {
+        kSubPagePerform = 0,
+        kSubPageEngine,
+        kSubPageSends,
+        kSubPageMovers,
+        kSubPageCount
+    };
+    uint8_t subPage = kSubPagePerform;
+    bool onSubPage() const { return subPage != kSubPagePerform; }
+#ifdef FEATURE_PERFORM
+    bool handlePerformButton(); // true when the press was a sub page change
+    void initSubPageControls();
+    void enterSubPage(uint8_t page);
+    void leaveSubPages();
+    void releaseSubPageHolds();
+    void updateSubPage();
+    void showSubPage();
+    void showSubPageTitle();
+    void showSubPageBar(uint8_t bar);
+    void lightSubPagePads();
+    void setSubPageFunct();
+
+    hControl subBar[8];
+    hControl subList = -1;
+    strList subListData;
+    uint8_t engineSlot = 0;
+    uint8_t subBarSel = 0;
+    uint8_t sendsBus = 0;   // 0 = bus A, 1 = bus B
+    uint8_t sendsGroup = 0; // 0 = sources 1..8, 1 = 9..12
+    bool pickerOpen = false;
+    uint8_t pickerPos = 0;
+    int16_t subShown[8];    // last value drawn per bar, to skip redundant refreshes
+    uint32_t localBarColors[5];
+    char subName[8][12];
+    char subValue[8][12];
+#endif
 };
 
 extern cPerformanceMode performanceMode;

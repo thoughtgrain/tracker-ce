@@ -61,6 +61,16 @@ void cPerformanceMode::update()
         return;
     refreshTime = 0;
 
+#ifdef FEATURE_PERFORM
+    if (onSubPage())
+    {
+        // The Perform FX refresh flags stay set; leaving the sub page redraws everything.
+        updateSubPage();
+        showMovesState();
+        return;
+    }
+#endif
+
     if (refreshBlinkingTrack == 1)
     {
         blinkTrackUntilSwitch();
@@ -172,6 +182,14 @@ void cPerformanceMode::stop()
     }
 
     performance.forceSaveConfig();
+
+#ifdef FEATURE_PERFORM
+    if (onSubPage())
+    {
+        releaseSubPageHolds();
+        subPage = kSubPagePerform;
+    }
+#endif
 
     moduleRefresh = 0;
     padsBacklight.clearGlobalPads(1, 1, 1);
@@ -641,6 +659,10 @@ static void functRecAction()
         PM->showMovesState(true);
         return;
     }
+    if (PM->onSubPage())
+    {
+        return; // no Perform FX edit mode under the engine pages
+    }
 #endif
     PM->toggleEditState();
 }
@@ -701,6 +723,13 @@ static void functSwitchModule(uint8_t button)
 
 static void functSwitchTracksPage()
 {
+#ifdef FEATURE_PERFORM
+    if (PM->handlePerformButton())
+    {
+        return;
+    }
+#endif
+
     if (getProjectMaxTracks() <= kSampleTracks)
     {
         return;
@@ -855,6 +884,11 @@ void cPerformanceMode::blinkTrackUntilSwitch()
 
 void cPerformanceMode::lightUpPadBoard()
 {
+    if (onSubPage())
+    {
+        return; // the engine sub pages own the pad lights
+    }
+
     // padsBacklight.clearGlobalPads(0, 1, 1);
     uint8_t slot_state[4];
 

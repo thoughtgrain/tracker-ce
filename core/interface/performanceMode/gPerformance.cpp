@@ -116,6 +116,10 @@ void cPerformanceMode::initDisplayControls()
         prop.data = &multiLabelData[i];
         value1Label[i] = display.createControl<cMultiLabel>(&prop);
     }
+
+#ifdef FEATURE_PERFORM
+    initSubPageControls();
+#endif
 }
 
 void cPerformanceMode::showMovesState([[maybe_unused]] bool force)
@@ -130,6 +134,11 @@ void cPerformanceMode::showMovesState([[maybe_unused]] bool force)
         return;
     lastCount = count;
     lastArmed = armed;
+    if (onSubPage())
+    {
+        showSubPageTitle(); // the sub page titles carry the moves state too
+        return;
+    }
     if (armed)
         snprintf(title, sizeof(title), "Performance FX  -  rec moves (%d)", count);
     else if (count > 0)
@@ -317,7 +326,7 @@ void cPerformanceMode::showTracksPatterns()
 //=================================================================================
 void cPerformanceMode::showPerformaceValue(uint8_t place)
 {
-    if (place >= 12)
+    if (place >= 12 || onSubPage())
         return;
 
     multiLabelData[place].selected = performance.getSelectedRow(place) + 1;
@@ -383,6 +392,11 @@ void cPerformanceMode::colorTracksLabel(uint8_t button, uint8_t state)
 //##############################################################################################
 void cPerformanceMode::showMuteButtons(uint8_t state)
 {
+    if (onSubPage())
+    {
+        return;
+    }
+
     if (state)
     {
         for (uint8_t i = 0; i < 8; i++)
