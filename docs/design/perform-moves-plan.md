@@ -309,7 +309,7 @@ Each phase is one PR, and each states its fence, blast radius, invariant and ver
 
 1. **Sidecar loading in song mode.** Song mode preloads the next pattern. I need to find exactly where (grep the pattern load path) and load the sidecar there too, in the main loop, so a pattern change never waits on the card.
 2. **Ring split and CPU per device.** Phase 0 sets the A/B/Chain split of the 1.5 MB (my starting guess is 768/512/256 KB) and the grain count per device.
-3. **Perform FX that change the sequencer** (pattern length, play mode) during replay: do they replay, or are they live-only? Replaying them can lead to a pattern changing its own length mid-move. I lean towards live-only, but I want to try it first.
+3. **Perform FX that change the sequencer** (pattern length, play mode): **decided, live only.** They work as now while you hold the pad, but they're never recorded, so a pattern can't change its own length or order on replay.
 4. **MIDI tracks.** Moves replay on MIDI tracks for the slots that make sense there (CC values). The engine doesn't apply, because there's no audio. The UI should grey those slots out rather than fail quietly.
 5. **Naming.** "Moves", "engine", "buses", "throws" and "movers" are working names. None of them is the S4's, and that's deliberate.
 6. **Wet only.** A send is wet *and* dry. For "only the mangled version", the project's existing pre-fader sends setting (`sendsMode`, used in `modReverbSend`) already does it: send pre-fader, pull the track's volume down, and only the engine's version plays. I'll make sure the sends screen says that, rather than adding a per-track option.
