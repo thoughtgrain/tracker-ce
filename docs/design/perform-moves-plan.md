@@ -58,7 +58,7 @@ Everything above changes how a voice is *triggered* or *filtered*. What gives th
 So I'm adding a **perform engine: one shared effects path** for grain, modulation, delay and reverb, with a send of its own.
 
 - **It replaces the Polyverb and the short delay while it's on, and runs in their memory.** Every device already reserves 1.5 MB of external RAM for the short delay (`DELAY_MEMORY_SIZE`: three 262,144-sample lines, mono and ping-pong left and right) and 64 KB for the Polyverb (`REVERB_MEMORY_SIZE` = 32 KB in `externalRamReverbBuff` plus the 32 KB `internalRamReverbBuff`). With the engine on, neither effect runs, and that 1.6 MB becomes the engine's arena. **Nothing is taken from sample memory.** That's also true on the Original, which has the same two buffers.
-- **Modules share history instead of each keeping their own.** Grain, Mod and Delay all need "the last few seconds of the input". Instead of a buffer each, every input bus has **one ring buffer**, and the modules are *read heads* on it: grains anywhere in it, Mod one short swept head, Delay its taps. Four modules on bus A cost one buffer, not four. Reverb keeps its own small tank, because a feedback network can't share (§4.5).
+- **Modules share history instead of each keeping their own.** Grain, Mod and Delay all need "the last few seconds of the input". Instead of a buffer each, every input bus has **one ring buffer**, and the modules are *read heads* on it: grains anywhere in it, Mod one short swept head, Delay its taps. Four modules on bus A cost one buffer, not four. Reverb keeps its own small tank, because a feedback network can't share (§4.6).
 - **Its own send.** Each source (the 8 sample tracks, the 3 synth parts and line in) sends to the engine's **bus A** and **bus B** at its own levels. Each module chooses what it listens to: A, B, both, or the module before it. That's how you route what goes into each module (§4.3).
 - **The old sends keep a meaning.** While the engine is on, each instrument's delay send feeds bus A and its reverb send feeds the engine's Reverb directly, so a project that used delay and reverb still sounds close to before when you turn the engine on. It won't be identical, and the screen says so.
 - **Off means untouched.** With the engine off, the Polyverb and the short delay run exactly as now, and the output is bit-exact with `main`.
@@ -110,9 +110,11 @@ Both screens follow patterns the firmware already uses, so nothing about them is
 | Module | What it does | Parameters (Input is always first) |
 | :--- | :--- | :--- |
 | Grain | Grains read from the input bus's ring; Freeze stops the ring's writes, which covers "repeat" and "loop" | Input, Size, Density, Pitch, Spray, Scan, Feedback, Mix |
-| Mod | One swept read head for chorus, flanger, phaser and vibrato, plus per-sample color: ring, noise, crush | Input, Type, Rate (synced or free), Depth, Feedback, Color, Stereo, Mix |
-| Delay | Taps on the ring, with tape-style drift and a filter in the feedback | Input, Time, Feedback, Drift, Filter, Ping-pong, Duck, Mix |
-| Reverb | An optimized copy of the Polyverb at half rate (§4.5) | Input, Size, Damp, Diffusion, Predelay, Mod, Freeze, Mix |
+| Mod | Short swept heads on the ring: chorus, flanger, phaser and vibrato, plus per-sample color (ring, noise, crush) | Input, Type, Rate (synced or free), Depth, Shape, Color, Stereo, Mix |
+| Delay | A long modulated line: the Mod core with long heads and feedback, so the echoes wow, drift, smear and pitch | Input, Time, Feedback, Rate, Depth, Tone, Spread, Mix |
+| Reverb | A small network of the same modulated lines with diffusers: the space itself moves, from a slow shimmer to a warped wash | Input, Size, Decay, Diffuse, Rate, Depth, Tone, Mix |
+
+**Delay and Reverb are new, not copies.** The engine doesn't reuse the Polyverb or the short delay's code. Those stay exactly as they are for projects with the engine off. The engine's Delay and Reverb are built on Mod's core instead (§4.6). Every repeat and every reflection runs through a line that's being modulated, so they behave like the modulator effect stretched out in time, not like a clean echo and a static room. Rate and Depth are on the main page of all three, so modulation is something you play, not a hidden setting.
 
 Noise from the earlier draft is now a Color setting in Mod. It needs no memory, so it doesn't need a module of its own, and that keeps the four modules matched to the four pad rows.
 
@@ -143,9 +145,27 @@ Sharing the path is the big memory win. Each module also has to be cheaper than 
 - **One ring per bus, written once.** Each block writes the bus's input to its ring once; every module reads from it. In 16-bit stereo, bus A gets 768 KB (about 4.4 s) and bus B 512 KB (about 3 s), with 256 KB left for Chain segments. The split is a starting point; phase 0 sets it.
 - **Integer read heads where nothing moves.** Delay taps at a fixed time read whole samples. Only swept heads (Mod, drifting Delay, pitched grains) interpolate, and only linearly.
 - **Grains in fixed point.** A fixed pool of grains (the count per device comes from phase 0), Q16.16 phase accumulators, and one 256-entry window table shared by every grain. A grain whose envelope is below the noise floor is skipped.
-- **Reverb at half rate.** The engine's Reverb is a copy of the Polyverb that runs at 22.05 kHz, behind a cheap half-band decimator and interpolator. That halves its CPU, and the same 64 KB holds twice the delay time. The original Polyverb stays untouched for projects with the engine off, so they stay bit-exact.
+- **One core, three effects.** Mod, Delay and Reverb are one primitive, a *modulated line* (§4.6), used three ways. That's one hot loop in ITCM, not three, and every optimization of it speeds up all three.
+- **Reverb's network at half rate, if it needs it.** If phase 0 shows the Reverb's network is the expensive part, it runs at 22.05 kHz behind a cheap half-band decimator and interpolator. That halves its CPU, and the same 64 KB holds twice the delay time. It's an option, not the plan, because it costs some top end.
 - **Silence skips work.** The short delay already tracks silent samples (`silentSamplesCount`, `zeroedAllSamples`) and the Polyverb skips silent blocks. Every engine module does the same: unrouted, Mix at 0, or input and tail silent means it returns early.
 - **Placement.** Inner loops go in `AUDIO_CORE_RAM` (ITCM on IMX), within the ~66 KB free there; tables go in DTCM only if they fit the ~13–15 KB free; everything else stays in external RAM. All single-precision, no `double`.
+
+### 4.6 The modulated line: one core for Mod, Delay and Reverb
+
+The three effects share one building block: a read head on a delay line whose position is swept by its own LFO (sine, triangle, random-smooth), with a one-pole tone filter and a feedback path. What changes is the scale:
+
+| Effect | Line | Heads | Modulation | Feedback |
+| :--- | :--- | :--- | :--- | :--- |
+| Mod | The bus ring | 1–2 heads, 1–20 ms behind | Fast and deep: chorus to flanger | Into its own short segment, for flange |
+| Delay | The bus ring | 1 head per side, up to the ring length | Slow and shallow: wow, drift, smear | Written back into the ring, so Grain hears the echoes too |
+| Reverb | Its 64 KB tank | 4 lines in a small feedback network, after 4 short allpass diffusers | Slow, decorrelated per line, so the tail doesn't ring | Inside the network, damped by Tone |
+
+Why this way:
+
+- **It's what makes them feel alive.** A static delay or reverb sits behind the music. A modulated one moves with your hands, which is the whole point of this engine. Movers and throws reach Rate and Depth directly.
+- **Less code, less memory.** One hot loop, one set of interpolation and LFO code, one fixed-point path to optimize and test. Mod and Delay are read heads on the bus ring and take no memory of their own (apart from Mod's short feedback segment). Only Reverb needs its own lines.
+- **Delay feeding the ring is a feature.** Writing Delay's feedback into the bus ring means grains are taken from the echoes as well as the dry input, which is where a lot of the S4-style texture comes from. A Delay setting (Feedback to ring: on/off) keeps it optional; off gives the delay a Chain segment of its own.
+- **Tested once.** The host test (rung 2) drives the core with fixed input and fixed LFO seeds and checks golden hashes for each of the three configurations.
 
 The arena is carved up in the main loop, never in the interrupt. Changing a module's Input to or from Chain, or turning the engine on, mutes the engine's return for a few blocks, re-carves the arena and fades back in.
 
@@ -227,14 +247,14 @@ Each phase is one PR, and each states its fence, blast radius, invariant and ver
 - **Verify:** rung 2 (bounce the same selection twice, same hash); rung 4 (resample a pass, load it as an instrument).
 
 ### Phase 3: The engine in the reverb slot: Delay and Mod first
-- **Do:** the engine node and its arena (taking over the short delay's and Polyverb's memory), the Effects switch and its sidecar; buses A and B with their rings; the sends screen; Delay and Mod (the cheapest modules, so they prove the rings and the routing); movers; the engine screen; engine parameters, sends and inputs as perform FX IDs (appended) and as move targets.
+- **Do:** the engine node and its arena (taking over the short delay's and Polyverb's memory), the Effects switch and its sidecar; buses A and B with their rings; the sends screen; the modulated-line core with its host test, then Mod and Delay on it (they prove the core, the rings and the routing); movers; the engine screen; engine parameters, sends and inputs as perform FX IDs (appended) and as move targets.
 - **Fence:** `core/AudioEngine/` (`MixerAndFxs`, connections), `core/libs/Audio/` (the engine node), `core/interface/` (a new engine screen module, the Master → Reverb choice), `performanceFx.cpp` (appended IDs).
 - **Blast radius:** every reader of `polyverb`, `polyverbRMS`, the short delay and `delayRMS` (the mixer meters, the USB streams at `kPolyverbLeftUsbStreamIdx`, export stems), every caller of the reverb and delay `set*` functions, `externalRamDelayBuff` and `externalRamReverbBuff` (including the `mtTest.cpp` memory test), `modReverbSend` and its siblings (the send taps the routing mixers copy), and `connectSynthToOutput` (the synth post-fader taps).
 - **Invariant:** engine off means **bit-exact** output against `main` (the Polyverb and short delay untouched), and the project files are **byte-identical** apart from the new sidecar. Existing perform FX IDs keep their values.
 - **Verify:** rung 2 goldens for Delay and Mod with fixed input; rung 5 CPU and block pool per device; frame-budget count for the screen; rung 6 listening test written up step by step.
 
 ### Phase 4: Grain and Reverb, throws, shapes on rows
-- **Do:** Grain (with freeze, which covers repeat and loop) and the half-rate Reverb; pad throws on the engine screen; the sends screen's pad rows; synced shapes on Perform rows.
+- **Do:** Grain (with freeze, which covers repeat and loop) and Reverb on the modulated-line core; pad throws on the engine screen; the sends screen's pad rows; synced shapes on Perform rows.
 - **Verify:** rung 2 goldens with fixed seeds; rung 5 CPU, which sets the grain count per device; rung 4.
 
 ### Phase 5: Share Grain with the tape plan
@@ -259,4 +279,4 @@ Each phase is one PR, and each states its fence, blast radius, invariant and ver
 6. **Wet only.** A send is wet *and* dry. For "only the mangled version", the project's existing pre-fader sends setting (`sendsMode`, used in `modReverbSend`) already does it: send pre-fader, pull the track's volume down, and only the engine's version plays. I'll make sure the sends screen says that, rather than adding a per-track option.
 7. **Step FX for the engine.** Moves cover "record everything". A few engine step FX (for example Grain freeze or Delay throw on a step) would be appended to `enFxType`, but the FX list is already crowded (tape plan §2.2), so I'm leaving that for after phase 4.
 8. **Tracks 9–16 on Tracker+.** They're MIDI-only, so they have no audio to route. The sends stay at 12 sources, which is also what fits the 12 pad columns.
-9. **Old sends while the engine is on.** Delay send into bus A and reverb send into Reverb is my default. The alternative is to ignore them while the engine is on, which is simpler to explain but makes turning the engine on silence a project's existing effects.
+9. **Old sends while the engine is on.** Delay send into bus A and reverb send into Reverb is my default. The engine's Delay and Reverb sound different from the old ones (they're modulated by design), so "close to before" means the same sends still reach a delay and a reverb, not the same sound. The alternative is to ignore them while the engine is on, which is simpler to explain but makes turning the engine on silence a project's existing effects.
