@@ -12,6 +12,7 @@
 #include "Platform.h"
 #include "performanceEngine.h"
 #include "util_math.h"
+#include "performEngine/PerformMoves.h"
 
 cPerformanceMode performanceMode;
 static cPerformanceMode* PM = &performanceMode;
@@ -74,6 +75,7 @@ void cPerformanceMode::update()
         refreshTrackPattern = 0;
         showTracksPatterns();
     }
+    showMovesState();
 }
 
 void cPerformanceMode::start(uint32_t options)
@@ -631,6 +633,15 @@ static void functPlayAction()
 
 static void functRecAction()
 {
+#ifdef FEATURE_PERFORM
+    // Shift+Rec arms Perform moves: with the pattern playing, pads and engine controls record.
+    if (PM->buttons->isButtonPressed(interfaceButtonShift))
+    {
+        performMoves::setArmed(!performMoves::armed());
+        PM->showMovesState(true);
+        return;
+    }
+#endif
     PM->toggleEditState();
 }
 

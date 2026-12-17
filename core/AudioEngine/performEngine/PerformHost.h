@@ -46,7 +46,11 @@ void setPaused(bool paused);
 float sendTrim(Bus bus, int source);
 void setSendTrim(Bus bus, int source, uint8_t percent);
 
-void update(); // main loop, every pass: tempo
+// Send trims from replayed moves override the saved ones until playback stops.
+void setSendTrimFromMove(Bus bus, int source, uint8_t percent);
+void restoreSendTrims();
+
+void update(); // main loop, every pass: tempo and moves
 
 void markDirty();
 bool loadWorkspace();     // after a project loads into the workspace

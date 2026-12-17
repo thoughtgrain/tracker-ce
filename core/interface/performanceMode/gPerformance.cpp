@@ -1,6 +1,8 @@
 #include "mtSequencer.h"
 #include "performanceEngine.h"
 #include "performanceMode.h"
+#include "performEngine/PerformMoves.h"
+#include <stdio.h>
 
 static char* getPerfTrackName(uint8_t track)
 {
@@ -116,10 +118,33 @@ void cPerformanceMode::initDisplayControls()
     }
 }
 
+void cPerformanceMode::showMovesState([[maybe_unused]] bool force)
+{
+#ifdef FEATURE_PERFORM
+    static char title[48];
+    static int lastCount = -1;
+    static bool lastArmed = false;
+    const int count = performMoves::count();
+    const bool armed = performMoves::armed();
+    if (!force && count == lastCount && armed == lastArmed)
+        return;
+    lastCount = count;
+    lastArmed = armed;
+    if (armed)
+        snprintf(title, sizeof(title), "Performance FX  -  rec moves (%d)", count);
+    else if (count > 0)
+        snprintf(title, sizeof(title), "Performance FX  -  %d moves", count);
+    else
+        snprintf(title, sizeof(title), "Performance FX");
+    titleBar->setTitle(title);
+#endif
+}
+
 void cPerformanceMode::showPerformanceFxes()
 {
     titleBar->show();
     titleBar->setTitle("Performance FX");
+    showMovesState(true);
 
     for (uint8_t i = 0; i < 8; i++)
     {

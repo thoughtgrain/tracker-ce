@@ -1,4 +1,5 @@
 #include "PerformHost.h"
+#include "PerformMoves.h"
 
 #ifdef FEATURE_PERFORM
 #include "fileManager.h"
@@ -27,6 +28,8 @@ __attribute__((section(".sample_memory"), aligned(32), used)) uint8_t performMem
 perform::PerformEngine* gEngine = nullptr;
 bool gOwnsFx = false;
 bool gDirty = false;
+// 0xFF = no override; otherwise a percent replayed from moves.
+uint8_t gSendOverride[2][perform::kSources];
 uint32_t gSeed = 1;
 
 const char kWorkspaceSidecar[] = "Workspace/patterns/perform.pte";
@@ -42,6 +45,8 @@ void init()
         return;
     gEngine = new (performMemory) perform::PerformEngine();
     gEngine->loadDefaults();
+    memset(gSendOverride, 0xFF, sizeof(gSendOverride));
+    performMoves::init();
     ::engine.setPerformEngine(gEngine);
 }
 
@@ -98,6 +103,9 @@ float sendTrim(Bus bus, int source)
 {
     if (!gEngine || !gEngine->enabled() || source < 0 || source >= perform::kSources)
         return 1.0f;
+    uint8_t over = gSendOverride[bus == kBusA ? 0 : 1][source];
+    if (over != 0xFF)
+        return (float)over * 0.01f;
     const perform::EngineSettings& s = gEngine->settings();
     return (float)(bus == kBusA ? s.sendA[source] : s.sendB[source]) * 0.01f;
 }
@@ -114,10 +122,34 @@ void setSendTrim(Bus bus, int source, uint8_t percent)
     markDirty();
 }
 
+void setSendTrimFromMove(Bus bus, int source, uint8_t percent)
+{
+    if (source < 0 || source >= perform::kSources)
+        return;
+    gSendOverride[bus == kBusA ? 0 : 1][source] = percent > 100 ? 100 : percent;
+    ::engine.refreshAllSends();
+}
+
+void restoreSendTrims()
+{
+    bool any = false;
+    for (int b = 0; b < 2; b++)
+    {
+        for (int i = 0; i < perform::kSources; i++)
+        {
+            any |= gSendOverride[b][i] != 0xFF;
+            gSendOverride[b][i] = 0xFF;
+        }
+    }
+    if (any)
+        ::engine.refreshAllSends();
+}
+
 void update()
 {
     if (gEngine)
         gEngine->setTempo(sequencer.getCurrentTempo());
+    performMoves::update();
 }
 
 void markDirty()
@@ -148,6 +180,8 @@ bool loadWorkspace()
     if (!loaded)
         gEngine->loadDefaults();
     gDirty = false;
+    memset(gSendOverride, 0xFF, sizeof(gSendOverride));
+    performMoves::onProjectLoaded();
 
     bool on = gEngine->settings().enabled != 0;
     gEngine->settings().enabled = 0;
@@ -160,6 +194,7 @@ void saveWorkspace()
 {
     if (!gEngine)
         return;
+    performMoves::flush();
     FileSystem* fs = newFileManager.getFileSystem();
     newFileManager.createWorkspaceDirs();
     auto info = fs->openFile(kWorkspaceSidecar, FileSystem::FileOpenMode::kWriteOpen);
@@ -183,6 +218,7 @@ void copyProjectFiles(const char* srcDir, const char* dstDir)
         cFileTransfer::copyFile(fs, src, dst);
     else if (fs->exists(dst))
         fs->remove(dst); // a project without an engine must not inherit the last one's
+    performMoves::copyProjectFiles(srcDir, dstDir);
 }
 
 uint8_t* movesMemory() { return performMemory + kEngineBytes; }

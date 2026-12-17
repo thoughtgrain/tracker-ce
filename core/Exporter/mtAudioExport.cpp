@@ -1,4 +1,5 @@
 #include "mtAudioExport.h"
+#include "performEngine/PerformHost.h"
 #include "VoiceStreamManager.h"
 #include "fileManager.h"
 #include "mtAudioEngine.h"
@@ -664,6 +665,17 @@ void mtAudioExport::handleStem(uint8_t idx)
                     bool delaySilent = engine.getMixerAndFx()->getDelay()->isSilent();
                     fxTimeBuffers =
                       delaySilent ? reverbTimeBuffers : std::max(delayTimeBuffers, reverbTimeBuffers);
+#ifdef FEATURE_PERFORM
+                    // The stock delay is parked while the engine runs; an echo gap can be as
+                    // long as the engine's delay line, so wait that long before calling it done.
+                    if (performHost::ownsFxMemory())
+                    {
+                        static constexpr int kEngineTailMs = 3000;
+                        fxTimeBuffers = (int)((kEngineTailMs * (kAudioSampleRate / 1000.0f)) /
+                                              AUDIO_BLOCK_SAMPLES) +
+                                        1;
+                    }
+#endif
                 }
 
                 consecutiveEmptyBuffers++;
@@ -732,6 +744,10 @@ void mtAudioExport::updateRender()
     {
         sequencer.tick(oneBufferCycleTime_s);
         newFileManager.update();
+#ifdef FEATURE_PERFORM
+        // Moves replay offline too: FX queued by the tick, pattern switches, engine tempo.
+        performHost::update();
+#endif
         voiceStreamManager.updateSynchronous();
 
         engine.update();

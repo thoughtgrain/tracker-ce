@@ -36,4 +36,6 @@ class cPerformFx
     const fxSetup* setup;
 };
 
+bool performFxIsLiveOnly(uint8_t fx);
+
 #endif /* INTERFACE_PERFORMANCEMODE_PERFORMANCEFX_H_ */

@@ -9,6 +9,7 @@
 // after an intended DSP change and paste the result into goldens.mk.
 
 #include "PerformEngine.h"
+#include "PerformMovesList.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -184,6 +185,84 @@ void moverScript(int block)
 #define GOLDEN_MOVERS 0
 #endif
 
+MovesFile gMovesFile;
+
+PerformMove mv(uint16_t tick, uint8_t kind, uint8_t target, int16_t value, uint16_t tracks = 0)
+{
+    return { tick, kind, target, value, tracks };
+}
+
+void testMoves()
+{
+    MovesList list;
+    list.attach(&gMovesFile);
+    list.reset(1);
+    const uint16_t len = 16 * kTicksPerStep;
+
+    // Sorted, with simultaneous FX hits on several tracks merged into one event.
+    list.record(mv(24, kMoveFxSet, 1, 50, 1 << 0), len);
+    list.record(mv(24, kMoveFxSet, 1, 50, 1 << 3), len);
+    list.record(mv(12, kMoveParam, 0x12, 300), len);
+    expect(list.count() == 2 && list.at(0).tick == 12 && list.at(1).tracks == 0x9, "moves sorted and FX tracks merged");
+
+    // Replay hits every event once per pass, in order, and starts over on the wrap.
+    int seen = 0;
+    for (uint16_t t = 0; t < len; t++)
+        list.advance(t, [&](const PerformMove&) { seen++; });
+    for (uint16_t t = 0; t < 30; t++)
+        list.advance(t, [&](const PerformMove&) { seen++; });
+    expect(seen == 4, "replay fires each move once per pass");
+
+    // Playing a control over its old moves rewrites them instead of layering.
+    list.reset(1);
+    for (uint16_t t = 0; t < 60; t += 6)
+        list.record(mv(t, kMoveParam, 0x01, (int16_t)t), len);
+    list.endRecording();
+    for (uint16_t t = 20; t <= 40; t += 10)
+        list.record(mv(t, kMoveParam, 0x01, -1), len);
+    int old = 0, fresh = 0;
+    for (int i = 0; i < list.count(); i++)
+    {
+        if (list.at(i).value == -1)
+            fresh++;
+        else if (list.at(i).tick > 20 && list.at(i).tick <= 40)
+            old++;
+    }
+    expect(fresh == 3 && old == 0, "recording over a span replaces it");
+
+    // Wrap: recording across the pattern end replaces both sides.
+    list.reset(1);
+    list.record(mv(186, kMoveParam, 0x02, 1), len);
+    list.record(mv(2, kMoveParam, 0x02, 1), len);
+    list.endRecording();
+    list.record(mv(180, kMoveParam, 0x02, 9), len);
+    list.record(mv(4, kMoveParam, 0x02, 9), len);
+    bool wrapOk = list.count() == 2 && list.at(0).tick == 4 && list.at(1).tick == 180;
+    expect(wrapOk, "recording across the wrap replaces both ends");
+
+    // Inserting behind the cursor while playing doesn't replay it or skip anything after it.
+    list.reset(1);
+    list.record(mv(10, kMoveHold, 0, 1), len);
+    list.record(mv(50, kMoveHold, 0, 0), len);
+    list.endRecording();
+    seen = 0;
+    list.advance(20, [&](const PerformMove&) { seen++; });
+    list.record(mv(15, kMoveMute, 1, 1), len);
+    list.advance(60, [&](const PerformMove& m) { seen += m.kind == kMoveMute ? 100 : 1; });
+    expect(seen == 2, "a move recorded live isn't replayed on the same pass");
+
+    // A pad release ends its gesture: the next press doesn't wipe what came between.
+    list.reset(1);
+    list.record(mv(10, kMoveFxSet, 4, 30, 1), len);
+    list.record(mv(20, kMoveFxClear, 4, 0, 1), len);
+    list.record(mv(40, kMoveFxSet, 4, 30, 1), len);
+    expect(list.count() == 3, "FX release ends the gesture");
+
+    expect(list.validate(), "recorded list validates");
+    gMovesFile.ev[0].tick = 500;
+    expect(!list.validate(), "unsorted file rejected");
+}
+
 int main(int argc, char** argv)
 {
     gPrint = argc > 1 && strcmp(argv[1], "--print-goldens") == 0;
@@ -251,6 +330,28 @@ int main(int argc, char** argv)
     gEngine.configure(1);
     Result movers = render(800, moverScript);
     check("MOVERS", movers.hash, GOLDEN_MOVERS);
+
+    // Automation overrides the saved value without changing it; a touch takes the control back.
+    gEngine.loadDefaults();
+    gEngine.settings().enabled = 1;
+    gEngine.configure(1);
+    gEngine.setAutomation(1, FilterModule::kCutoff, 20.0f);
+    render(4, nullptr);
+    expect(gEngine.liveParam(1, FilterModule::kCutoff) == 20.0f, "automation drives the parameter");
+    expect(gEngine.settings().slots[1].params[FilterModule::kCutoff] == 100.0f, "automation leaves the saved value");
+    gEngine.touch(1, FilterModule::kCutoff);
+    gEngine.setAutomation(1, FilterModule::kCutoff, 30.0f);
+    render(4, nullptr);
+    expect(gEngine.liveParam(1, FilterModule::kCutoff) == 100.0f, "a touched control ignores replay");
+    render(400, nullptr);
+    gEngine.setAutomation(1, FilterModule::kCutoff, 30.0f);
+    render(2, nullptr);
+    expect(gEngine.liveParam(1, FilterModule::kCutoff) == 30.0f, "replay resumes after the touch times out");
+    gEngine.clearAutomation();
+    render(2, nullptr);
+    expect(gEngine.liveParam(1, FilterModule::kCutoff) == 100.0f, "clearing automation snaps back");
+
+    testMoves();
 
     // Disabled is silent.
     gEngine.settings().enabled = 0;

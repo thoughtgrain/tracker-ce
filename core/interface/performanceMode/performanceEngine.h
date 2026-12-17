@@ -84,6 +84,10 @@ class cPerformEngine
 
     void changeSlotFxValue(uint8_t slot, int16_t value);
 
+    // Perform moves replay: apply an FX the way a pad does, without being recorded again.
+    void applyFxFromMove(uint8_t fx, uint8_t track, int16_t value);
+    void clearFxFromMove(uint8_t fx, uint8_t track);
+
     void readPerfData(uint8_t source_index)
     {
         if (source_index >= dataSourcesCount)

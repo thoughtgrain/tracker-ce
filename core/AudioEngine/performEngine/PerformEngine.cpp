@@ -321,6 +321,8 @@ bool PerformEngine::configure(uint32_t seed)
     }
     blockCounter_ = 0;
     fade_ = 0.0f;
+    memset(touchedUntil_, 0, sizeof(touchedUntil_));
+    clearAutomation();
 
     compilerBarrier();
     configuring_ = false;
@@ -350,6 +352,34 @@ void PerformEngine::throwOff(int slot)
 {
     if (slot >= 0 && slot < kSlots)
         throwIndex_[slot] = -1;
+}
+
+void PerformEngine::setAutomation(int slot, int index, float value)
+{
+    if (slot < 0 || slot >= kSlots || index < 0 || index >= kMaxParams || isTouched(slot, index))
+        return;
+    automation_[slot][index] = value;
+    automated_[slot] |= (uint16_t)(1u << index);
+}
+
+void PerformEngine::clearAutomation()
+{
+    for (int s = 0; s < kSlots; s++)
+        automated_[s] = 0;
+}
+
+void PerformEngine::touch(int slot, int index)
+{
+    if (slot < 0 || slot >= kSlots || index < 0 || index >= kMaxParams)
+        return;
+    automated_[slot] &= (uint16_t)~(1u << index);
+    touchedUntil_[slot][index] = blockCounter_ + 345; // ~1 s of blocks
+}
+
+bool PerformEngine::isTouched(int slot, int index) const
+{
+    // Signed difference so the comparison survives the counter wrapping.
+    return (int32_t)(touchedUntil_[slot][index] - blockCounter_) > 0;
 }
 
 void PerformEngine::resetMovers()
@@ -406,7 +436,7 @@ PERFORM_HOT void PerformEngine::resolveParams(int slot)
     for (int i = 0; i < info.numParams; i++)
     {
         const ParamDesc& d = info.params[i];
-        float v = ss.params[i];
+        float v = (automated_[slot] & (1u << i)) ? automation_[slot][i] : ss.params[i];
         if (ss.hold && i == info.holdParam)
             v = d.max;
         uint8_t mi = ss.moverIdx[i];

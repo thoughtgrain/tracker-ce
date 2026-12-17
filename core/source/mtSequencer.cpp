@@ -1,3 +1,4 @@
+#include "performEngine/PerformMoves.h"
 #include <algorithm>
 #include <numeric>
 
@@ -238,6 +239,9 @@ AUDIO_CORE_RAM void Sequencer::tick_uStep(void)
         if (timerTicks % 12 == 1)
         {
             inc_uStepGlobal();
+#ifdef FEATURE_PERFORM
+            performMoves::onSequencerTick(player.globalPos, player.uStep);
+#endif
             for (int trackIdx = 0; trackIdx < kAllTracks; trackIdx++)
             {
                 play_microStep(trackIdx);

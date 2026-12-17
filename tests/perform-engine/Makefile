@@ -6,7 +6,7 @@ CXX ?= g++
 CXXFLAGS := -std=gnu++20 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fno-exceptions -fno-rtti \
             -fsanitize=address,undefined -I$(ENGINE)
 include goldens.mk
-SRCS := test_perform_engine.cpp $(ENGINE)/PerformEngine.cpp $(ENGINE)/PerformModules.cpp
+SRCS := test_perform_engine.cpp $(ENGINE)/PerformEngine.cpp $(ENGINE)/PerformModules.cpp $(ENGINE)/PerformMovesList.cpp
 
 test: build/test
 	./build/test

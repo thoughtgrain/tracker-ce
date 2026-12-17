@@ -78,6 +78,13 @@ enum
 
 cPerformEngine performance(performanceFxesCount, performanceDataSource, performanceDataSourceCount);
 
+// Perform moves never record these: a pattern that rewrites its own length or play order on
+// replay can't be followed or undone from the pattern it's in. They work live, as always.
+bool performFxIsLiveOnly(uint8_t fx)
+{
+    return fx == mtPerfPatternPlayMode || fx == mtPerfPatternLength;
+}
+
 //##################################################################################
 //##################################################################################
 //########## NONE ########################################################################

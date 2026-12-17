@@ -10,6 +10,7 @@
 #include "performanceFx.h"
 
 #include "performanceEngine.h"
+#include "performEngine/PerformMoves.h"
 
 #include <utility>
 
@@ -293,6 +294,9 @@ void cPerformEngine::resetFxOnTrack(uint8_t fx, uint8_t track)
     }
 
     fxList[fx]->clearFunct(track);
+#ifdef FEATURE_PERFORM
+    performMoves::onLiveFx(fx, track, false, 0);
+#endif
 }
 
 void cPerformEngine::resetSlotFx(uint8_t slot)
@@ -358,6 +362,9 @@ void cPerformEngine::loadFxValuesOnTrack(uint8_t slot, uint8_t track)
     }
 
     fxList[temp_fx]->setFunct(track, slotsTempValues[slot]);
+#ifdef FEATURE_PERFORM
+    performMoves::onLiveFx(temp_fx, track, true, slotsTempValues[slot]);
+#endif
 }
 
 void cPerformEngine::loadGlobalFxValue(int fxIdx, int value)
@@ -365,6 +372,9 @@ void cPerformEngine::loadGlobalFxValue(int fxIdx, int value)
     if (fxIdx > 0)
     {
         fxList[fxIdx]->setFunct(0, value);
+#ifdef FEATURE_PERFORM
+        performMoves::onLiveFx(fxIdx, 0, true, value);
+#endif
     }
 }
 
@@ -373,7 +383,24 @@ void cPerformEngine::resetGlobalFxValue(int fxIdx)
     if (fxIdx > 0)
     {
         fxList[fxIdx]->clearFunct(0);
+#ifdef FEATURE_PERFORM
+        performMoves::onLiveFx(fxIdx, 0, false, 0);
+#endif
     }
+}
+
+void cPerformEngine::applyFxFromMove(uint8_t fx, uint8_t track, int16_t value)
+{
+    if (fx == 0 || fx >= fxCount)
+        return;
+    fxList[fx]->setFunct(fxList[fx]->setup->isGlobalFx ? 0 : track, value);
+}
+
+void cPerformEngine::clearFxFromMove(uint8_t fx, uint8_t track)
+{
+    if (fx == 0 || fx >= fxCount)
+        return;
+    fxList[fx]->clearFunct(fxList[fx]->setup->isGlobalFx ? 0 : track);
 }
 
 void cPerformEngine::loadSlotFxValues(uint8_t slot)

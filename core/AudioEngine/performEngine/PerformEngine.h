@@ -68,6 +68,15 @@ class PerformEngine
     void setMute(int slot, bool on) { settings_.slots[slot].mute = on ? 1 : 0; }
     void resetMovers(); // transport start: every mover restarts on the downbeat
 
+    // -- automation (Perform moves replay) ------------------------------------------------------
+    // Replayed values override the saved ones without changing them, so stopping playback snaps
+    // back to what the user set. Touching a control live takes it over: its automation is
+    // dropped and replay leaves it alone until it's been still for about a second.
+    void setAutomation(int slot, int index, float value);
+    void clearAutomation();
+    void touch(int slot, int index);
+    bool isTouched(int slot, int index) const;
+
     // -- meters (written by the interrupt, read by the UI) ------------------------------------
     float slotLevel(int slot) const { return slotLevel_[slot]; }
     float outputLevel() const { return outLevel_; }
@@ -114,6 +123,9 @@ class PerformEngine
     Ring private_[kSlots];   // A+B and Chain inputs, only for modules that want history
     float lastSent_[kSlots][kMaxParams] = {};
     bool pendingDefaults_[kSlots] = {};
+    float automation_[kSlots][kMaxParams] = {};
+    uint16_t automated_[kSlots] = {};           // bit per parameter
+    uint32_t touchedUntil_[kSlots][kMaxParams] = {}; // block counter
 
     volatile bool configuring_ = true;
     float fade_ = 0.0f;

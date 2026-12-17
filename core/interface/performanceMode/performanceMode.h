@@ -101,6 +101,7 @@ class cPerformanceMode : public ModuleBase
 
     void showPerformanceMaster();
     void showPerformanceFxes();
+    void showMovesState(bool force = false); // title shows Perform moves arming and count
 
     void showEditFrame(uint8_t place);
     void hideEditFrame(uint8_t place);
