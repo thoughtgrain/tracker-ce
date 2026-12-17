@@ -26,6 +26,8 @@ FLAG_MAP = {
     "WAVETABLE": 0x0004,
     "CONVERT_TO_MONO": 0x0008,
     "IMX_ONLY": 0x0010,
+    "REALTIME": 0x0020,
+    "HISTORY": 0x0040,
 }
 
 LINKER_SCRIPT = """

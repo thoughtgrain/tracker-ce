@@ -22,6 +22,7 @@
 #include "performEngine/PerformHost.h"
 #include "performEngine/PerformModules.h"
 #include "performEngine/PerformMoves.h"
+#include "performEngine/PerformPtfx.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -34,7 +35,7 @@ namespace
 {
 
 constexpr uint8_t kInputBar = 7;
-constexpr int kPickerMax = 8; // built-ins plus "Empty"
+constexpr int kPickerMax = 6 + performPtfx::kMaxPlugins; // built-ins, plugins, "Empty"
 
 const char* const kInputNames[kInputCount] = { "Bus A", "Bus B", "A + B", "Chain" };
 const char* const kShapeNames[kMoverShapeCount] = { "Sine",   "Tri", "Ramp up", "Ramp dn",
@@ -43,6 +44,7 @@ const char* const kDivisionNames[kMoverDivisions] = { "4 bars", "2 bars", "1 bar
                                                       "1/8",    "1/16",   "1/4T",  "1/8T", "1/16T" };
 
 const char* gPickerNames[kPickerMax];
+const char* gPickerIds[kPickerMax]; // what a slot stores; null for "Empty"
 int gPickerCount = 0;
 
 // Sends page pads, row 2: a source held into both buses at full level until release.
@@ -126,7 +128,19 @@ void buildPicker()
 {
     gPickerCount = 0;
     for (int i = 0; i < builtinCount() && gPickerCount < kPickerMax - 1; i++)
+    {
+        gPickerIds[gPickerCount] = builtinInfo(i).id;
         gPickerNames[gPickerCount++] = builtinInfo(i).name;
+    }
+    // Real-time .ptfx in /System/Effects/Engine. Scanned each time the picker opens, so a
+    // plugin copied onto the card shows up without a restart.
+    const int plugins = performPtfx::scan();
+    for (int i = 0; i < plugins && gPickerCount < kPickerMax - 1; i++)
+    {
+        gPickerIds[gPickerCount] = performPtfx::fileName(i);
+        gPickerNames[gPickerCount++] = performPtfx::displayName(i);
+    }
+    gPickerIds[gPickerCount] = nullptr;
     gPickerNames[gPickerCount++] = "Empty";
 }
 
@@ -144,9 +158,11 @@ void openPicker()
     buildPicker();
     const char* current = eng()->settings().slots[PM->engineSlot].module;
     PM->pickerPos = (uint8_t)(gPickerCount - 1);
-    int idx = findBuiltin(current);
-    if (idx >= 0 && idx < gPickerCount - 1)
-        PM->pickerPos = (uint8_t)idx;
+    for (int i = 0; i < gPickerCount - 1; i++)
+    {
+        if (current[0] && strcmp(gPickerIds[i], current) == 0)
+            PM->pickerPos = (uint8_t)i;
+    }
     PM->pickerOpen = true;
     PM->showSubPage();
 }
@@ -155,9 +171,7 @@ void closePicker(bool apply)
 {
     if (apply)
     {
-        const char* id = nullptr;
-        if (PM->pickerPos < gPickerCount - 1)
-            id = builtinInfo(PM->pickerPos).id;
+        const char* id = PM->pickerPos < gPickerCount ? gPickerIds[PM->pickerPos] : nullptr;
         eng()->setSlotModule(PM->engineSlot, id);
         // Rebuilds the slots so the new module gets its defaults; tails drop.
         performHost::applyConfiguration();
@@ -674,8 +688,13 @@ void cPerformanceMode::showSubPageTitle()
             {
                 const ModuleInfo* info = e->slotInfo(s);
                 const SlotSettings& ss = e->settings().slots[s];
-                const char* name = info ? info->name : (ss.module[0] ? "?" : "-");
-                const char* flag = ss.mute ? "m" : (ss.hold ? "h" : "");
+                const char* name = info ? info->name : "-";
+                if (ss.module[0] && e->slotStatus(s) == SlotStatus::kMissing)
+                    name = "missing";
+                else if (ss.module[0] && e->slotStatus(s) == SlotStatus::kNoMemory)
+                    name = "no memory";
+                // ! a plugin over its time budget, m muted, h held
+                const char* flag = performPtfx::bypassed(s) ? "!" : (ss.mute ? "m" : (ss.hold ? "h" : ""));
                 n += snprintf(title + n, sizeof(title) - n, s == engineSlot ? " [%d %s%s]" : "  %d %s%s",
                               s + 1, name, flag);
             }

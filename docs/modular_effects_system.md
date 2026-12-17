@@ -37,6 +37,7 @@ This guide covers everything needed to use, author, compile, and understand cust
    - [Cortex-M7 L1 Cache Coherency & FatFs Loading (`PLATFORM_IMX`)](#93-cortex-m7-l1-cache-coherency--fatfs-loading-platform_imx)
    - [Sample Editor Buffer Lifecycle](#94-sample-editor-buffer-lifecycle)
 10. [Automatic Effect Presets (`.ptp` Files via `More` Button)](#10-automatic-effect-presets-ptp-files-via-more-button)
+11. [Perform Engine Modules (Real-Time `.ptfx`)](#11-perform-engine-modules-real-time-ptfx)
 
 ---
 
@@ -199,7 +200,7 @@ int32_t plugin_process_block(const int16_t** in, int16_t** out, uint32_t samples
 | Directive | Max Length / Limit | Description |
 | :--- | :--- | :--- |
 | `// PTFX_NAME:` | 31 ASCII chars | Display name shown in the Sample Editor effect list and title bar. |
-| `// PTFX_FLAGS:` | Comma/pipe list | Combination of `EFFECT`, `GENERATOR`, `STEREO`, `WAVETABLE`, `CONVERT_TO_MONO`, `IMX_ONLY`. |
+| `// PTFX_FLAGS:` | Comma/pipe list | Combination of `EFFECT`, `GENERATOR`, `STEREO`, `WAVETABLE`, `CONVERT_TO_MONO`, `IMX_ONLY`, `REALTIME`, `HISTORY`. |
 | `// PTFX_SCRATCH:` | Up to `384 KB` (`393,216 B`) | Working scratch RAM size in bytes requested by the plugin (pre-zeroed `[128 KB .. 512 KB]` region before `plugin_init`). |
 | `// PTFX_AUTHOR:` | 15 ASCII chars | Optional author handle or credit stored in the header. |
 
@@ -213,6 +214,8 @@ int32_t plugin_process_block(const int16_t** in, int16_t** out, uint32_t samples
 | `WAVETABLE` | `PTFX_FLAG_WAVETABLE` (`0x0004`) | Automatically sets `instrument.playMode = playModeWavetable` when committed. |
 | `CONVERT_TO_MONO` | `PTFX_FLAG_CONVERT_TO_MONO` (`0x0008`) | Signals `cSampleEditor::isCurrentSampleStereo()` to export only the Left channel (`memoryAddressR = memoryAddressL`) when saving back to project sample memory, reclaiming 50% sample RAM. |
 | `IMX_ONLY` | `PTFX_FLAG_IMX_ONLY` (`0x0010`) | Requires Cortex-M7 speeds or `> 32 KB` code/BSS size; blocked from executing on Original Tracker (`MK66`). |
+| `REALTIME` | `PTFX_FLAG_REALTIME` (`0x0020`) | A Perform engine module: lives in `/System/Effects/Engine/` and runs every audio block in the audio interrupt. See [section 11](#11-perform-engine-modules-real-time-ptfx). |
+| `HISTORY` | `PTFX_FLAG_HISTORY` (`0x0040`) | Real-time module that reads its slot's input history through `get_history()` (a grain-style read head) instead of keeping its own buffer. |
 
 ---
 
@@ -650,3 +653,29 @@ When a `.ptp` preset is loaded:
 1. Firmware validates `"PTFP"` version `1`, restores all saved `params[]`, and calls `PtfxLoader::setSelectedFilePath(i, path)` for each bit set in `fileMask`.
 2. Any `.wav` `PARAM_FILE` slot is automatically pre-decoded back into the secondary WAV buffer (`PtfxLoader::loadSecondaryWavFile()`).
 3. The `.ptfx` module reloads cleanly, calls `plugin_init()`, and replays `plugin_set_param()` across all active parameters.
+
+---
+
+## 11. Perform Engine Modules (Real-Time `.ptfx`)
+
+Tracker+ and Mini only. The same file format can be an effect in the Perform engine's slots (Perform, then Shift+Perform for the Engine page). The step-by-step is the [`perform-module` recipe](recipes/perform-module.md); this is the reference.
+
+| | Sample editor `.ptfx` | Engine module |
+| :--- | :--- | :--- |
+| Flag | none | `REALTIME` (plus `IMX_ONLY`, since the engine is IMX only) |
+| Folder | `/System/Effects/` | `/System/Effects/Engine/` |
+| `plugin_process_block` | Once over the selection, main loop | Every 128 samples, **in the audio interrupt** |
+| `channels` | 1 or 2 | 2 with `STEREO`, else 1 (the host copies left to right) |
+| Code and scratch | Shared scratch buffer | The engine arena (the short delay's 1.5 MB), laid out per slot |
+| Parameters | Up to 12 | The first 7 show as bars on the Engine page; all are move and mover targets |
+| File calls | Work | Fail (`read_file` and `write_file` return `-1`) |
+
+**Appended host calls.** `PtfxHostApi` grew three entries, after `get_text_param`. They're null in the sample editor, so a plugin can check them:
+
+- `float get_tempo(void)`: the project tempo.
+- `uint32_t get_block_counter(void)`: blocks since the engine started, for tempo-synced phase that renders the same every time.
+- `const int16_t* get_history(uint32_t* length, uint32_t* write_pos)`: the slot's input ring (`HISTORY` only), a power-of-two length.
+
+**Time budget.** Each plugin slot gets 500 µs of the 2.9 ms block (`performPtfx::kBudgetUs`). A plugin that goes over it for 8 blocks in a row is bypassed (silent) and the Engine title shows `!` next to it; picking a module or toggling the engine rebuilds the slot and gives it another chance. Exports aren't timed, so a render never bypasses a slot.
+
+**Saved by file name.** A slot stores the `.ptfx` file name, so renaming the file breaks the link; the slot then shows as missing and passes silence.

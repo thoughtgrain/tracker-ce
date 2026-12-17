@@ -17,7 +17,11 @@ typedef enum {
     PTFX_FLAG_STEREO          = 0x0002, // Supports dual-channel processing (Tracker Mini/+)
     PTFX_FLAG_WAVETABLE       = 0x0004, // Specialized Polyend Tracker wavetable generator
     PTFX_FLAG_CONVERT_TO_MONO = 0x0008, // Converts stereo instrument to true mono (reclaims 50% RAM)
-    PTFX_FLAG_IMX_ONLY        = 0x0010  // Code > 32 KB or requires Cortex-M7 / stereo
+    PTFX_FLAG_IMX_ONLY        = 0x0010, // Code > 32 KB or requires Cortex-M7 / stereo
+    PTFX_FLAG_REALTIME        = 0x0020, // Perform engine module: process_block runs every audio
+                                        // block, in the audio interrupt (/Effects/Engine)
+    PTFX_FLAG_HISTORY         = 0x0040  // Real-time module that reads its input history through
+                                        // get_history() instead of keeping a buffer of its own
 } PtfxFlags;
 
 typedef enum {
@@ -99,6 +103,14 @@ typedef struct {
     const int16_t* (*get_secondary_sample)(uint32_t* out_frames, uint8_t* out_channels);
     const char* (*get_selected_file_path)(uint8_t param_index);
     const char* (*get_text_param)(uint8_t param_index);
+    // Appended for real-time engine modules (PTFX_FLAG_REALTIME); null in the sample editor.
+    // These are the only calls a real-time module may make from process_block, besides the
+    // math and memcpy/memset/rand above. The file calls above are stubs that fail for them.
+    float (*get_tempo)(void);            // project tempo, BPM
+    uint32_t (*get_block_counter)(void); // 128-sample blocks since the engine started
+    // The slot's input history (PTFX_FLAG_HISTORY): a ring of `length` samples, a power of two,
+    // and the index the next sample will be written to. Null when there's none.
+    const int16_t* (*get_history)(uint32_t* length, uint32_t* write_pos);
 } PtfxHostApi;
 
 // Plugin Function Pointer Types

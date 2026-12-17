@@ -10,6 +10,9 @@
 
 #include "PerformEngine.h"
 #include "PerformMovesList.h"
+#include "PerformPtfxModule.h"
+
+#include <new>
 
 #include <math.h>
 #include <stdio.h>
@@ -263,6 +266,156 @@ void testMoves()
     expect(!list.validate(), "unsorted file rejected");
 }
 
+// -- real-time .ptfx adapter ---------------------------------------------------------------------
+// A stand-in plugin compiled natively: the adapter only sees three entry points and a header, so
+// this exercises everything but the ARM code loading (which needs the device).
+namespace testplugin
+{
+const PtfxHostApi* host = nullptr;
+float gain = 1.0f;
+int mode = 0;
+bool sawHistory = false;
+int32_t fileResult = 0;
+float tempo = 0.0f;
+
+void init(void* scratch, uint32_t, const PtfxHostApi* h)
+{
+    host = h;
+    gain = 1.0f;
+    mode = 0;
+    fileResult = h->read_file("/anything", scratch, 4); // must fail for a real-time plugin
+}
+void setParam(uint8_t i, float v)
+{
+    if (i == 0)
+        gain = v * 0.01f;
+    else if (i == 1)
+        mode = (int)v;
+}
+int32_t process(const int16_t** in, int16_t** out, uint32_t n, uint8_t channels)
+{
+    uint32_t len = 0, wp = 0;
+    sawHistory = host->get_history(&len, &wp) != nullptr && len > 0;
+    tempo = host->get_tempo();
+    for (uint8_t c = 0; c < channels; c++)
+        for (uint32_t i = 0; i < n; i++)
+            out[c][i] = (int16_t)((float)in[c][i] * gain * (mode ? -1.0f : 1.0f));
+    return (int32_t)n;
+}
+} // namespace testplugin
+
+const uint8_t kPluginCode[] = "Soft\0Hard\0"; // the list items, as they'd sit in the payload
+uint32_t gFakeCycles = 0;
+uint32_t gCycleStep = 0;
+bool gOffline = false;
+PtfxModule* gPlugin = nullptr;
+
+uint32_t fakeCycles()
+{
+    gFakeCycles += gCycleStep;
+    return gFakeCycles;
+}
+
+PtfxHeader testHeader()
+{
+    PtfxHeader h;
+    memset(&h, 0, sizeof(h));
+    h.magic = PTFX_MAGIC;
+    h.format_version = 1;
+    h.flags = PTFX_FLAG_REALTIME | PTFX_FLAG_STEREO | PTFX_FLAG_HISTORY;
+    strcpy(h.display_name, "Test gain");
+    h.num_params = 2;
+    h.scratch_size = 64;
+    h.code_size = sizeof(kPluginCode);
+    PtfxParamDef& g = h.params[0];
+    memcpy(g.label, "Gain", 5);
+    g.min_val = 0.0f;
+    g.max_val = 100.0f;
+    g.default_val = 50.0f;
+    g.step = 1.0f;
+    memcpy(g.unit, " %", 3);
+    g.display_type = PARAM_FLOAT;
+    PtfxParamDef& m = h.params[1];
+    memcpy(m.label, "Mode", 5);
+    m.unit[0] = 0; // items at payload offset 0
+    m.unit[1] = 0;
+    m.unit[2] = 2; // two of them
+    m.display_type = PARAM_LIST;
+    return h;
+}
+
+Module* testResolver(const char* name, void* storage, size_t bytes, int, PerformEngine& e, void*)
+{
+    if (strcmp(name, "gain.ptfx") != 0 || bytes < sizeof(PtfxModule))
+        return nullptr;
+    PtfxHeader h = testHeader();
+    void* tables = e.arenaAlloc(PtfxModule::tablesBytes(h), 4);
+    PtfxEntryPoints entry;
+    entry.init = testplugin::init;
+    entry.setParam = testplugin::setParam;
+    entry.process = testplugin::process;
+    PtfxClock clock;
+    clock.cycles = fakeCycles;
+    clock.budgetCycles = 1000;
+    clock.offline = &gOffline;
+    gPlugin = new (storage) PtfxModule();
+    return gPlugin->setup(h, name, kPluginCode, entry, tables, clock) ? gPlugin : nullptr;
+}
+
+void testPtfx()
+{
+    gEngine.setResolver(testResolver, nullptr);
+    gEngine.loadDefaults();
+    for (int s = 0; s < kSlots; s++)
+        gEngine.setSlotModule(s, nullptr);
+    gEngine.setSlotModule(0, "gain.ptfx");
+    gEngine.settings().slots[0].input = kInputBusA;
+    gEngine.settings().enabled = 1;
+    gCycleStep = 0;
+    gOffline = false;
+    expect(gEngine.configure(1), "a plugin slot configures");
+    const ModuleInfo* info = gEngine.slotInfo(0);
+    expect(info && strcmp(info->name, "Test gain") == 0 && strcmp(info->id, "gain.ptfx") == 0,
+           "plugin name and id come from the header and file");
+    expect(info && strcmp(info->params[0].label, "Gain") == 0 && strcmp(info->params[0].unit, "%") == 0,
+           "plugin parameter label and unit");
+    expect(info && info->params[1].type == ParamType::kList && strcmp(info->params[1].unit, "Soft|Hard") == 0 &&
+             info->params[1].max == 1.0f,
+           "plugin list items read from the payload");
+    expect(info && info->wantsHistory, "history flag reaches the engine");
+    expect(testplugin::fileResult == -1, "file calls fail for a real-time plugin");
+
+    Result r = render(50, nullptr);
+    expect(r.peak > 100, "plugin slot produces sound");
+    expect(fabsf(testplugin::gain - 0.5f) < 1e-6f, "plugin gets its default parameter");
+    expect(testplugin::sawHistory, "plugin sees its input history");
+    expect(testplugin::tempo == 120.0f, "plugin sees the tempo");
+    gEngine.setParam(0, 1, 1.0f);
+    render(2, nullptr);
+    expect(testplugin::mode == 1, "parameter changes reach the plugin");
+
+    // Rendering offline never bypasses, however slow.
+    gCycleStep = 5000;
+    gOffline = true;
+    render(PtfxModule::kOverrunBlocks * 2, nullptr);
+    expect(!gPlugin->bypassed(), "offline render isn't timed");
+
+    // Over budget in real time: bypassed after kOverrunBlocks blocks, silent from then on.
+    gOffline = false;
+    render(PtfxModule::kOverrunBlocks, nullptr);
+    expect(gPlugin->bypassed(), "a slow plugin gets bypassed");
+    gCycleStep = 0;
+    for (int s = 1; s < kSlots; s++)
+        expect(gEngine.settings().slots[s].module[0] == 0, "only the plugin slot is in use");
+    expect(render(20, nullptr).peak == 0, "a bypassed plugin passes silence");
+
+    // Rebuilding the slot gives it another chance.
+    gEngine.configure(1);
+    expect(!gPlugin->bypassed() && render(20, nullptr).peak > 100, "reconfigure clears the bypass");
+
+    gEngine.setResolver(nullptr, nullptr);
+}
+
 int main(int argc, char** argv)
 {
     gPrint = argc > 1 && strcmp(argv[1], "--print-goldens") == 0;
@@ -352,6 +505,7 @@ int main(int argc, char** argv)
     expect(gEngine.liveParam(1, FilterModule::kCutoff) == 100.0f, "clearing automation snaps back");
 
     testMoves();
+    testPtfx();
 
     // Disabled is silent.
     gEngine.settings().enabled = 0;

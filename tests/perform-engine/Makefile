@@ -4,9 +4,9 @@ ROOT := ../..
 ENGINE := $(ROOT)/core/AudioEngine/performEngine
 CXX ?= g++
 CXXFLAGS := -std=gnu++20 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fno-exceptions -fno-rtti \
-            -fsanitize=address,undefined -I$(ENGINE)
+            -fsanitize=address,undefined -I$(ENGINE) -I$(ROOT)/core/effector
 include goldens.mk
-SRCS := test_perform_engine.cpp $(ENGINE)/PerformEngine.cpp $(ENGINE)/PerformModules.cpp $(ENGINE)/PerformMovesList.cpp
+SRCS := test_perform_engine.cpp $(ENGINE)/PerformEngine.cpp $(ENGINE)/PerformModules.cpp $(ENGINE)/PerformMovesList.cpp $(ENGINE)/PerformPtfxModule.cpp
 
 test: build/test
 	./build/test

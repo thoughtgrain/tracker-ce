@@ -113,6 +113,11 @@ ptfx:
 		base=$$(basename "$$src" .c); \
 		python3 "$(ROOT_DIR)/editor-fx-sdk/ptfx_builder.py" "$$src" -o "$(ROOT_DIR)/editor-fx-sdk/build/System/Effects/$$base.ptfx" --toolchain "$(TOOLCHAIN)"; \
 	done
+	@mkdir -p "$(ROOT_DIR)/editor-fx-sdk/build/System/Effects/Engine"
+	@for src in "$(ROOT_DIR)"/editor-fx-sdk/engine/*.c; do \
+		base=$$(basename "$$src" .c); \
+		python3 "$(ROOT_DIR)/editor-fx-sdk/ptfx_builder.py" "$$src" -o "$(ROOT_DIR)/editor-fx-sdk/build/System/Effects/Engine/$$base.ptfx" --toolchain "$(TOOLCHAIN)"; \
+	done
 
 clean:
 	$(MAKE) -C "$(SYNTH_DIR)" clean PLATFORM=IMX PRODUCT=TrackerPlus

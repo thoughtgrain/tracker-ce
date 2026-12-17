@@ -1,5 +1,6 @@
 #include "PerformHost.h"
 #include "PerformMoves.h"
+#include "PerformPtfx.h"
 
 #ifdef FEATURE_PERFORM
 #include "fileManager.h"
@@ -45,6 +46,7 @@ void init()
         return;
     gEngine = new (performMemory) perform::PerformEngine();
     gEngine->loadDefaults();
+    gEngine->setResolver(performPtfx::resolve, nullptr); // anything that isn't a built-in
     memset(gSendOverride, 0xFF, sizeof(gSendOverride));
     performMoves::init();
     ::engine.setPerformEngine(gEngine);
