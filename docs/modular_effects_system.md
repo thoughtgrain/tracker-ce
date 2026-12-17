@@ -673,7 +673,7 @@ Tracker+ and Mini only. The same file format can be an effect in the Perform eng
 **Appended host calls.** `PtfxHostApi` grew three entries, after `get_text_param`. They're null in the sample editor, so a plugin can check them:
 
 - `float get_tempo(void)`: the project tempo.
-- `uint32_t get_block_counter(void)`: blocks since the engine started, for tempo-synced phase that renders the same every time.
+- `uint32_t get_block_counter(void)`: blocks since the transport started from the top of the pattern (or since the slot was rebuilt), for tempo-synced phase that lands on the downbeat and renders the same every time.
 - `const int16_t* get_history(uint32_t* length, uint32_t* write_pos)`: the slot's input ring (`HISTORY` only), a power-of-two length.
 
 **Time budget.** Each plugin slot gets 500 µs of the 2.9 ms block (`performPtfx::kBudgetUs`). A plugin that goes over it for 8 blocks in a row is bypassed (silent) and the Engine title shows `!` next to it; picking a module or toggling the engine rebuilds the slot and gives it another chance. Exports aren't timed, so a render never bypasses a slot.

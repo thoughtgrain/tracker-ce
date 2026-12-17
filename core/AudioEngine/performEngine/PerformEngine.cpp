@@ -320,6 +320,7 @@ bool PerformEngine::configure(uint32_t seed)
         moverValue_[m] = 0.0f;
     }
     blockCounter_ = 0;
+    transportBlocks_ = 0;
     fade_ = 0.0f;
     memset(touchedUntil_, 0, sizeof(touchedUntil_));
     clearAutomation();
@@ -386,6 +387,7 @@ void PerformEngine::resetMovers()
 {
     for (int m = 0; m < kMovers; m++)
         movers_[m].phase = 0.0f;
+    transportBlocks_ = 0; // tempo-synced modules count from the downbeat too
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -468,6 +470,7 @@ PERFORM_HOT void PerformEngine::process(const int16_t* busA, const int16_t* busB
         return;
     }
     blockCounter_++;
+    transportBlocks_++;
     runMovers();
 
     for (int b = 0; b < 2; b++)
@@ -551,7 +554,7 @@ PERFORM_HOT void PerformEngine::process(const int16_t* busA, const int16_t* busB
             ctx.history = ring ? &hist : nullptr;
             ctx.sampleRate = kSampleRate;
             ctx.tempoBpm = tempo_;
-            ctx.blockCounter = blockCounter_;
+            ctx.blockCounter = transportBlocks_;
             ctx.requestFreeze = &freezeRequest;
             m->process(inL, inR, oL, oR, ctx);
             if (ring && freezeRequest)

@@ -1,6 +1,7 @@
 #include "PerformHost.h"
 #include "PerformMoves.h"
 #include "PerformPtfx.h"
+#include "PerformResample.h"
 
 #ifdef FEATURE_PERFORM
 #include "fileManager.h"
@@ -152,6 +153,7 @@ void update()
     if (gEngine)
         gEngine->setTempo(sequencer.getCurrentTempo());
     performMoves::update();
+    performResample::update();
 }
 
 void markDirty()

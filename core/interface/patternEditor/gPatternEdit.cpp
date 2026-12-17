@@ -5,6 +5,7 @@
 #include "mtStructs.h"
 #include "patternEditor/patternEditor.h"
 #include "performanceMode/performanceMode.h"
+#include "performEngine/PerformMoves.h"
 #include "scales.h"
 
 #ifdef GUI_HANDLE_SYNTH
@@ -1677,6 +1678,18 @@ void cPatternEditor::showTitleBarPattern()
         strncpy(cTitlePattern, "Pattern PERF", 13);
         cTitlePattern[13] = 0;
     }
+
+#ifdef FEATURE_PERFORM
+    // Patterns with recorded Perform moves say so, since nothing in the grid shows them.
+    if (!sequencer.isPerformancePatternChanged() &&
+        performMoves::patternHasMoves((uint8_t)mtProject.values.actualPattern))
+    {
+        static char titleWithMoves[PATTERN_NAME_LENGTH + 16];
+        snprintf(titleWithMoves, sizeof(titleWithMoves), "%s  -  moves", cTitlePattern);
+        titleBar->setTitle(titleWithMoves);
+        return;
+    }
+#endif
 
     titleBar->setTitle(cTitlePattern);
 }

@@ -102,7 +102,7 @@ typedef struct {
     // These are the only calls a real-time module may make from process_block, besides the
     // math and memcpy/memset/rand above. The file calls above are stubs that fail for them.
     float (*get_tempo)(void);            // project tempo, BPM
-    uint32_t (*get_block_counter)(void); // 128-sample blocks since the engine started
+    uint32_t (*get_block_counter)(void); // 128-sample blocks since the transport started
     // The slot's input history (PTFX_FLAG_HISTORY): a ring of `length` samples, a power of two,
     // and the index the next sample will be written to. Null when there's none.
     const int16_t* (*get_history)(uint32_t* length, uint32_t* write_pos);

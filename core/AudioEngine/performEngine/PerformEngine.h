@@ -131,6 +131,7 @@ class PerformEngine
     float fade_ = 0.0f;
     float tempo_ = 120.0f;
     uint32_t blockCounter_ = 0;
+    uint32_t transportBlocks_ = 0; // since the transport started or the engine was rebuilt
 
     int8_t throwIndex_[kSlots] = { -1, -1, -1, -1 };
     int8_t throwLast_[kSlots] = { -1, -1, -1, -1 };

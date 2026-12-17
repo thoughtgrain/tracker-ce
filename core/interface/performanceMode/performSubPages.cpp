@@ -23,6 +23,7 @@
 #include "performEngine/PerformModules.h"
 #include "performEngine/PerformMoves.h"
 #include "performEngine/PerformPtfx.h"
+#include "performEngine/PerformResample.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -399,6 +400,16 @@ void subLeftRight(int dir)
 void subLeft() { subLeftRight(-1); }
 void subRight() { subLeftRight(1); }
 
+void subCopy()
+{
+    // Copy starts and stops a resample take on the engine pages.
+    if (performResample::state() == performResample::State::kRecording)
+        performResample::stop();
+    else
+        performResample::start();
+    PM->showSubPageTitle();
+}
+
 void subShift(uint8_t value)
 {
     (void)value;
@@ -574,7 +585,7 @@ void cPerformanceMode::initSubPageControls()
 void cPerformanceMode::setSubPageFunct()
 {
     setDefaultScreenFunct(); // Play, Rec (Shift+Rec arms moves) and the rest stay as they are
-    ip->clearButton(interfaceButtonCopy);
+    ip->setButtonObj(interfaceButtonCopy, buttonPress, subCopy);
     ip->setButtonObj(interfaceButtonShift, subShift);
     for (uint8_t b = interfaceButton0; b <= interfaceButton7; b++)
         ip->setButtonObj(b, subButton);
@@ -650,6 +661,9 @@ void cPerformanceMode::leaveSubPages()
 
 void cPerformanceMode::releaseSubPageHolds()
 {
+    // A take ends with the pages that started it; its file still finishes writing.
+    performResample::stop();
+
     // Release anything held on the sub page's pads so nothing sticks once they stop listening.
     if (PerformEngine* e = eng())
     {
@@ -713,6 +727,26 @@ void cPerformanceMode::showSubPageTitle()
     {
         size_t n = strlen(title);
         snprintf(title + n, sizeof(title) - n, "  -  rec (%d)", performMoves::count());
+    }
+    if (!pickerOpen)
+    {
+        size_t n = strlen(title);
+        switch (performResample::state())
+        {
+            case performResample::State::kRecording:
+            {
+                uint32_t s = performResample::seconds();
+                snprintf(title + n, sizeof(title) - n, "  -  resample %u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+                break;
+            }
+            case performResample::State::kSaving:
+                snprintf(title + n, sizeof(title) - n, "  -  saving %s", performResample::lastFileName());
+                break;
+            default:
+                if (performResample::lastSaveFailed())
+                    snprintf(title + n, sizeof(title) - n, "  -  resample failed");
+                break;
+        }
     }
     titleBar->setTitle(title);
 }
@@ -858,6 +892,15 @@ void cPerformanceMode::showSubPageBar(uint8_t bar)
 
 void cPerformanceMode::updateSubPage()
 {
+    // The title carries the resample clock, so it ticks while a take records or saves.
+    static uint32_t lastResample = UINT32_MAX;
+    const uint32_t resampleKey = ((uint32_t)performResample::state() << 24) | performResample::seconds();
+    if (resampleKey != lastResample)
+    {
+        lastResample = resampleKey;
+        showSubPageTitle();
+    }
+
     // Called every 100 ms: redraw the bars that follow the engine (movers, throws, replay).
     if (pickerOpen || !performHost::enabled())
         return;

@@ -70,7 +70,7 @@ struct ProcessContext
     const HistoryRing* history; // nullptr unless the module's info asks for history
     float sampleRate;
     float tempoBpm;
-    uint32_t blockCounter;
+    uint32_t blockCounter; // blocks since the transport started (or the engine was rebuilt)
     // A module may freeze its input history (Grain's Freeze). For the shared bus rings this
     // freezes them for every slot reading that bus, which is the documented trade (§4.6).
     bool* requestFreeze;
