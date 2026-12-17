@@ -8,6 +8,7 @@
 * **[Wavetable Envelopes & LFOs](wavetable_envelopes)**
 * **[File Manager & File Viewer](info_viewer)**
 * **[Modular Effects (.ptfx)](modular_effects_system)**
+* **[Perform Engine & Moves](perform_engine)**
 
 #### Developer & SDK Guides
 * **[Memory Map & Resource Limits](memory_map)**

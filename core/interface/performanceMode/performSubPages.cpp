@@ -410,6 +410,19 @@ void subCopy()
     PM->showSubPageTitle();
 }
 
+void subDelete()
+{
+    // Delete undoes the last recorded pass; Shift+Delete clears the pattern's moves, and that
+    // can be undone the same way. Both stay off the Perform page, where Delete keeps its job.
+    if (shiftHeld())
+        performMoves::clearPattern();
+    else if (performMoves::canUndo())
+        performMoves::undo();
+    else
+        return;
+    PM->showSubPageTitle();
+}
+
 void subShift(uint8_t value)
 {
     (void)value;
@@ -586,6 +599,7 @@ void cPerformanceMode::setSubPageFunct()
 {
     setDefaultScreenFunct(); // Play, Rec (Shift+Rec arms moves) and the rest stay as they are
     ip->setButtonObj(interfaceButtonCopy, buttonPress, subCopy);
+    ip->setButtonObj(interfaceButtonDelete, buttonPress, subDelete);
     ip->setButtonObj(interfaceButtonShift, subShift);
     for (uint8_t b = interfaceButton0; b <= interfaceButton7; b++)
         ip->setButtonObj(b, subButton);
@@ -648,6 +662,8 @@ void cPerformanceMode::leaveSubPages()
 
     padsBacklight.clearGlobalPads(1, 1, 1);
     setDefaultScreenFunct();
+    // The Perform page never had Delete; don't leave ours behind.
+    ip->clearButton(interfaceButtonDelete);
     setPerformanceFxes();
     performanceEditState = 0;
     performance.setEditState(0);

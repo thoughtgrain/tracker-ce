@@ -1,6 +1,6 @@
 # Perform moves: playing and recording sound manipulation on any track
 
-Status: plan, nothing built yet. Mockup: [`perform-engine-screen.png`](perform-engine-screen.png) (the Engine and Sends sub pages of Perform, and the module picker). Branch `design/perform-moves`, off `main` at v1.1.0.
+Status: built on `feat/perform-engine` (see §9 for what shipped and what still needs a device). Mockup: [`perform-engine-screen.png`](perform-engine-screen.png) (the Engine and Sends sub pages of Perform, and the module picker). Branch `design/perform-moves`, off `main` at v1.1.0.
 Devices: Tracker+ and Mini first. The Original gets the parts that fit its RAM (§7).
 
 ---
@@ -318,3 +318,22 @@ Each phase is one PR, and each states its fence, blast radius, invariant and ver
 9. **Old sends while the engine is on.** Delay send into bus A and reverb send into Reverb is my default. The engine's Delay and Reverb sound different from the old ones (they're modulated by design), so "close to before" means the same sends still reach a delay and a reverb, not the same sound. The alternative is to ignore them while the engine is on, which is simpler to explain but makes turning the engine on silence a project's existing effects.
 10. **Where plugin code runs.** Built-ins sit in ITCM on IMX. A loaded `.ptfx` runs from wherever the loader puts it (external RAM today), which is slower. Phase 5 measures it; a small ITCM window for the active slots' plugins is possible, but ITCM has ~66 KB free, so it'd be first come, first served.
 11. **ABI versioning.** Appending to `PtfxHostApi` needs a version or size field the plugin can check, so a new plugin on old firmware refuses to load instead of calling a function that isn't there. `format_version` in the header is the obvious place.
+
+---
+
+## 9. What shipped, and where it moved from the plan
+
+The `feat/perform-engine` branch builds every phase above except 0 (it needs hardware) and 8 (the Original). Here's where the build ended up somewhere other than where the plan said, and why.
+
+- **Moves files, not a pattern sidecar per pattern struct.** Each pattern's moves live in `patterns/moves_NN.mvs`, a 16-byte header plus 8 bytes per move, with `patterns/moves.idx` as a 256-bit index, so the pattern editor can show "moves" in the title without opening a file. Pattern files stay byte-identical. The swap happens in `performMoves::update()` in the main loop. Playback catches up on what it missed while the file loaded, which also covers song mode's pattern changes (open item 1).
+- **The engine sidecar is per project**, at `patterns/perform.pte`. It's the whole `EngineSettings` struct, and it's checked for magic, version and every range before it's used, so a bad or foreign file is ignored rather than trusted.
+- **Bus A is the old delay send and bus B the old reverb send** (open item 9, the default I proposed). Per-source trims on the Sends page multiply the stock send, so they shape a send but can't create one from 0.
+- **Memory.** The engine parks the stock delay and Polyverb and uses the 1.5 MB delay buffer as its arena; each slot takes what its module asks for, so there's no fixed A/B/Chain split (open item 2). The engine object needs 64 KB of fast-enough RAM, and IMX external RAM was already full, so `PERFORM_MEMORY_SIZE` comes out of `SAMPLE_MEMORY_SIZE`: every IMX user loses 64 KB of sample memory, out of about 54 MB.
+- **Resample lives in Perform, not the sample recorder.** It records the master stem into the free sample memory above the loaded samples and saves it to `Recordings/resample_NNN`. Wiring it into the recorder would have meant a new recorder source and a state machine I'd have to keep byte-identical for the existing sources. Living in Perform, it also sits where you're playing.
+- **Live-only FX.** Pattern length and pattern play mode never record (open item 3, decided).
+- **Plugins.** Real-time `.ptfx` modules load from `/Effects/Engine`, need `PTFX_FLAG_REALTIME` and `format_version == 1`, and get a 500 µs budget a block; after 8 blocks over, the slot bypasses. The appended host calls (tempo, block counter, history) are only handed to plugins with the realtime flag, and those live in their own folder that the sample editor never scans, so an old firmware never meets one (open item 11, for now).
+- **The block counter follows the transport.** It resets at play start with the movers, so a plugin's tempo maths lines up with the pattern.
+- **A fourth sub page, Movers.** Shift+Perform steps through Perform → Engine → Sends → Movers. The four LFOs needed somewhere to set shape and rate, and the Engine page's eight bars are already taken by the slot's seven parameters and its Input.
+- **Phase 7 is the marker only.** The pattern editor shows that a pattern has moves; editing them in the grid still needs the Discussion first.
+
+What I haven't run: anything on hardware (rungs 4–6). CPU per module, the block pool's high water and each sub page's display-list bytes are still estimates, so phase 0's measurements are the first thing to do on a device.
