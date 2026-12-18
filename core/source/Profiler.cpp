@@ -24,6 +24,8 @@ void Profiler::init()
     // allocate and then free all available memory for malloc to claim all space
     // from sbrk, so that mallinfo data includes all of it
 
+    // Not in the host simulator: a computer's malloc doesn't run out, it runs out the machine.
+#ifndef TRACKER_HOST
     std::vector<void*> allocations;
     allocations.reserve(128);
     size_t allocSize = 4096;
@@ -43,6 +45,7 @@ void Profiler::init()
     std::for_each(std::rbegin(allocations), std::rend(allocations), [](void* buf) { free(buf); });
     allocations.clear();
     allocations.shrink_to_fit();
+#endif
 
     struct mallinfo mi = mallinfo();
     (void)mi;
@@ -59,7 +62,8 @@ size_t Profiler::freeRamBytes()
 
 size_t Profiler::maxStackBytes()
 {
-#ifdef PLATFORM_IMX
+// The host simulator builds the IMX code without its linker script, so there are no stack symbols.
+#if defined(PLATFORM_IMX) && !defined(TRACKER_HOST)
     const uint8_t* base = (uint8_t*)&_vStackBase;
     const uint8_t* top = (uint8_t*)&_vStackTop;
 

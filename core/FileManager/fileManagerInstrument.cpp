@@ -1034,7 +1034,8 @@ bool cFileManager::saveInstrumentToPtiFile(uint8_t idx, const char* destPath)
         return ok;
     }
 
-    const uint8_t* dataSource = reinterpret_cast<const uint8_t*>(srcInstr.sample.address);
+    const uint8_t* dataSource =
+      reinterpret_cast<const uint8_t*>(static_cast<int16_t*>(srcInstr.sample.address));
     if (dataSource == nullptr)
     {
         return false;

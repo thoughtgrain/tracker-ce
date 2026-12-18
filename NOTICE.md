@@ -57,3 +57,9 @@ Polyend Tracker Community Edition (CE) incorporates or links against the followi
 * **Location**: `synth/prebuilt/`
 * **License**: Polyend Precompiled Factory Synthesizer Plugins License (`synth/prebuilt/LICENSE-PROPRIETARY.txt`)
 * **Copyright**: Copyright (c) 2023-2026 Polyend Sp. z o.o. All rights reserved.
+
+## 10. stb single-file libraries (host simulator only)
+* **Location**: `platforms/host/3rdparty/stb_image.h`, `platforms/host/3rdparty/stb_image_write.h`
+* **Use**: JPEG/PNG decoding for the simulated FT812's `LOADIMAGE`, and PNG screenshots. Not part of any firmware image.
+* **License**: Public domain (Unlicense) or MIT, at the user's choice.
+* **Copyright**: Copyright (c) 2017 Sean Barrett.
