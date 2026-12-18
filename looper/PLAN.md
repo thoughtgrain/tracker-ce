@@ -6,7 +6,7 @@ Status: plan only. Nothing here is built yet.
 
 A second firmware for the original Tracker (the MK66 one) that turns it into a 4-track looper: four stereo loops on one bar clock, record, overdub, undo, a mixer and a couple of send effects. You flash it the same way as any Tracker firmware, and you flash the Tracker firmware back the same way.
 
-The starting point is [Retrack](https://github.com/math0ne/retrack-tracker) by math0ne, which already does this and a lot more. I don't want to fork it as it is. I want to take what it proves works, rewrite it into smaller pieces I can test, and build it on the hardware layer this repo already has.
+The inspiration is [Retrack](https://github.com/math0ne/retrack-tracker) by math0ne, which already does this and a lot more. I'm not forking or porting it. The looper is written from scratch on the CE core in this repo, in small pieces I can test, taking from Retrack only the proof that it works and a sense of what a looper on this panel should do.
 
 I read Retrack at commit `285becf` ("Retrack 1.1", 2026-11-09). Everything I say about it below is from that commit.
 
@@ -29,7 +29,7 @@ The looper itself:
 
 Its README calls it "very beta": audio glitches and a slow screen under load.
 
-### What I want to keep (the ideas)
+### What it gets right (the ideas)
 
 These are the parts that make it a good looper, and they're design decisions rather than code:
 
@@ -40,30 +40,32 @@ These are the parts that make it a good looper, and they're design decisions rat
 - **Latency compensation**, measured with a cable from output to input.
 - **Scripted tests with `expect_*` lines** that run the real app in virtual time.
 
-### What I want to change
+### What I'd do differently
 
-- **Split `app.cpp`.** One 4,280-line class with a flag per page is where every control change turns into a hunt. Each page becomes its own object with `enter`, `leave`, `onInput`, `draw`.
-- **Split `engine.cpp`.** Clock, track, recorder, readers (direct, interpolated, grain) and performance effects are separate things with separate tests.
+- **Pages as objects.** One 4,280-line class with a flag per page is where every control change turns into a hunt. Here each page is its own object with `enter`, `leave`, `onInput`, `draw`.
+- **A split engine.** Clock, track, recorder, readers (direct, interpolated, grain) and performance effects are separate things with separate tests.
 - **A versioned project format from day one**, with a size-checked header, so the first release doesn't paint the second into a corner.
 - **Scope.** Retrack grew granular modes, a sound board and an on-device manual. I'd rather ship a small looper that doesn't glitch and add from there (section 8).
 
-## 3. The licence problem, which decides the approach
+## 3. Why it's written from scratch
 
-I checked this before anything else, and it changes the plan.
+I checked Retrack's licensing before anything else, and it settles the approach.
 
 - **Retrack has no licence file.** Its `src/looper/` code, the part worth having, is therefore all rights reserved by its author. Public on GitHub doesn't mean free to copy or rewrite from.
 - **Its hardware layer comes from OpenTracker.** Retrack's own `PROVENANCE.md` says OpenTracker's README claimed MIT but shipped no licence file, and tells itself to get the notice before publishing. OpenTracker's `v2` branch has a `LICENSE` today and it's Apache 2.0, not MIT. So the terms of that layer are at best unclear for the copies Retrack holds.
 - **This repo is MIT** (with the wholesale-clone restriction on the complete firmware), and `CONTRIBUTING.md` requires third-party code to be listed in `NOTICE.md` with its licence.
 
-So I can't copy Retrack's code into this repo as things stand, and "rewrite it" doesn't fix that if the rewrite is done line by line from its source.
+So Retrack's code doesn't come into this repo, and a rewrite done line by line from its source wouldn't change that.
 
-What I can do:
+**Decided: the looper is written from scratch on the CE core, with Retrack as inspiration only.** That means:
 
-1. **Ask math0ne for a licence.** One message: would they put MIT (or Apache 2.0) on Retrack, or give written permission for this project? If yes, porting code directly becomes an option and they get credit in `NOTICE.md`. This is worth doing first, because it's cheap and it's also the decent thing when building on someone's work.
-2. **Until then, treat Retrack as the reference for behaviour, not for source.** Its README and `docs/REFERENCE.md` describe what the looper does; the design ideas in section 2 are ideas. I write the code new, against this repo's hardware layer.
-3. **Clouds comes from the original.** If granular ever goes in, it's ported from Mutable Instruments' own repository (MIT, Emilie Gillet), not from Retrack's or OpenTracker's port.
+- **What I take from Retrack is what it shows is possible and how it behaves**, from its README, its reference and using it: the feature set, the bar-clock idea, the gestures worth keeping. Ideas and behaviour, not code, structure or text.
+- **No Retrack or OpenTracker source is copied, ported or translated.** Not the engine, not the hardware layer, not the manual's wording, not the screenshots. When I need to know how the hardware works, the answer comes from this repo's `platforms/mk66` and `core/`.
+- **Every design in this plan gets worked out again against the CE core** rather than lifted. Where this plan quotes a number from Retrack (5 ms loop blend, 2 ms punch ramps), it's a starting point to test by ear, not a spec.
+- **Clouds, if granular ever goes in, comes from Mutable Instruments' own repository** (MIT, Emilie Gillet), with a `NOTICE.md` entry.
+- **Retrack gets a thank-you in the looper's README** as the project that inspired it. That's courtesy, not a licence requirement.
 
-The plan below assumes route 2. A yes on route 1 makes it faster; it doesn't change the architecture.
+No permission is needed for this, so nothing waits on anyone.
 
 ## 4. The key decision: build on this repo's MK66 platform
 
@@ -73,7 +75,7 @@ So the looper is a **second application on the same platform**: it links `platfo
 
 | | Retrack's base (OpenTracker HAL) | This repo's `platforms/mk66` |
 | :--- | :--- | :--- |
-| Licence | Unclear, see section 3 | MIT, in this repo |
+| Licence | Not usable, see section 3 | MIT, in this repo |
 | Origin | Reverse-engineered | Polyend's drivers |
 | Proven on devices | Beta | Shipping firmware |
 | Display | Its own FT81x layer | `core/libs/NewDisplay`, with the frame budget rules already written down |
@@ -255,7 +257,7 @@ Each phase ends with something that runs and a check that proves it.
 
 | Phase | What | Proves it |
 | :--- | :--- | :--- |
-| 0. Groundwork | Ask math0ne about a licence. Answer the six questions in section 9. Write the engine's spec from Retrack's documented behaviour. | Written answers in this folder; a yes or no on the licence |
+| 0. Groundwork | Answer the six questions in section 9. Write the engine's spec: what each control does and what the audio must do, in my own words. | Written answers and the spec in this folder |
 | 1. Engine on the host | Clock, Track, Recorder, direct Reader, Mixer, command queue. No hardware, no UI. | Plain `g++` tests with ASan and UBSan: a take loops with no click at the seam (sample-exact check), overdub sums, undo restores bit-exact, four tracks stay phase-locked over an hour of simulated time |
 | 2. Looper in the simulator | `looper::Hardware` on `platforms/host`, Home page with lanes, keys and pads. | Sim scripts with `expect_*` checks and golden screenshots; the every-control-on-every-page test from section 5; CI job |
 | 3. First boot on a Tracker | MK66 entry point, `.ptf`, the way back to the tracker firmware. | Boots, shows Home, returns to the tracker firmware. On a device I can afford to recover with the pinhole |
@@ -282,4 +284,3 @@ My defaults are in bold; say if you want any of them different.
 - **Where it lives:** **in this repo under `looper/`**, sharing `platforms/mk66`, the simulator and CI. The alternative is its own repository with this one as a submodule.
 - **The name:** not "Retrack"; that's math0ne's. **Working name: Tracker Looper**, until you pick one.
 - **Tracker+ and Mini:** **original only for now.** The engine and pages are written against `looper::Hardware`, so an IMX build is possible later.
-- **Licence outreach:** **I draft the message to math0ne, you send it.**
