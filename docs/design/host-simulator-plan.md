@@ -87,6 +87,7 @@ The simulator needs SDL2 for the window, audio and input; the headless harness n
 make -C platforms/host PRODUCT=PLUS WINDOW=0          # headless; PRODUCT=MINI for the Mini
 tracker-sim --make-card card.img --from sd-card/ --size 1024
 tracker-sim --card card.img --headless --script boot.txt --out results/
+tracker-sim --card card.img --scratch                  # window; card writes stay in memory
 tracker-sim --extract-card card.img --to card-out/
 ```
 
@@ -116,7 +117,12 @@ record 4000 take.wav
 ## 8. Progress
 
 - **Phase 1, headless boot: done.** Tracker+ and Mini both boot to the pattern editor from a card made with `--make-card`. Ten simulated seconds run in a few hundred milliseconds of wall time; 3,445 audio blocks for 10 s, which is exactly 44.1 kHz.
-- **Phase 2, the renderer: working, not yet compared with photos.** The pattern editor, the Performance FX screen (rotated text included) and the boot logo draw correctly by eye. The ROM fonts are stand-ins with blank glyphs for now, so the few ROM-font texts (some popups, the test screens) are invisible.
+- **Phase 2, the renderer: working, not yet compared with photos.** The pattern editor, the Performance FX screen (rotated text included), the Sample Loader, the import waveform and the boot logo draw correctly by eye. ROM fonts (handles 16–31) draw with the firmware's own Roboto Mono, scaled, as a stand-in. Bitmap addresses wrap at 22 bits the way the chip's do; without that, the Sample Loader's list font read from past the end of RAM_G and drew nothing.
+- **Phase 3, the window: done.** SDL2 window with the screen, LEDs and, on Tracker+, a clickable 12×4 pad grid lit by the pad LEDs. Keyboard map, mouse-wheel encoder, F12 screenshots, audio out through SDL with the codec volume and mute applied. A pad holding an imported 440 Hz sine records at 439.8 Hz. Scripts run in the window too, on the real clock.
+- **Phase 4, the card: partly done.** Sample import through the UI, raw sector streaming for pad playback, config saves, and `--scratch`, which keeps the firmware's writes in memory so a run never changes the image. Not yet exercised: the remount path after `card out` / `card in`, and saving a project then reloading it.
+- **Phase 5, MIDI and line in: not started.**
+- **Phase 6, CI: done.** `platforms/host/tests/smoke.sh` boots both products headless, drives the pattern editor, the Performance screen and a sample import on Tracker+, records a pad, and compares seven outputs with `tests/golden.md5`. The `Host simulator` workflow runs it on GCC 13 (Ubuntu 24.04), checks the windowed build compiles, and uploads the images.
+- **The Mini's menu button** showed no visible change in a quick try. I haven't looked into whether that's the firmware or the simulator.
 - **The byte-identical invariant holds.** After every `core/` change so far, the `objcopy -O binary` images of Tracker+, Mini and the Original match the images built from `main` at c9af2b4.
 
 `core/` changes this needed, all guarded or type-only:

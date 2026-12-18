@@ -21,11 +21,19 @@ constexpr uint32_t kSectorSize = 512;
 FILE* gImage = nullptr;
 uint64_t gSectors = 0;
 bool gInserted = true;
+// Scratch mode: the whole image is read into memory and the firmware's writes stay there, so
+// a test run starts from the same card every time and leaves the file as it was.
+std::vector<uint8_t> gScratch;
 
 bool readSectors(uint8_t* buffer, uint64_t sector, uint32_t count)
 {
     if (!gImage || sector + count > gSectors)
         return false;
+    if (!gScratch.empty())
+    {
+        memcpy(buffer, &gScratch[sector * kSectorSize], (size_t)count * kSectorSize);
+        return true;
+    }
     if (fseeko(gImage, (off_t)(sector * kSectorSize), SEEK_SET) != 0)
         return false;
     return fread(buffer, kSectorSize, count, gImage) == count;
@@ -35,6 +43,11 @@ bool writeSectors(const uint8_t* buffer, uint64_t sector, uint32_t count)
 {
     if (!gImage || sector + count > gSectors)
         return false;
+    if (!gScratch.empty())
+    {
+        memcpy(&gScratch[sector * kSectorSize], buffer, (size_t)count * kSectorSize);
+        return true;
+    }
     if (fseeko(gImage, (off_t)(sector * kSectorSize), SEEK_SET) != 0)
         return false;
     return fwrite(buffer, kSectorSize, count, gImage) == count;
@@ -127,10 +140,21 @@ extern "C" DRESULT disk_ioctl(BYTE, BYTE cmd, void* buff)
 
 namespace hostDisk
 {
-bool open(const std::string& imagePath)
+bool open(const std::string& imagePath, bool scratch)
 {
     close();
-    return openFile(imagePath, "r+b");
+    if (!openFile(imagePath, scratch ? "rb" : "r+b"))
+        return false;
+    if (scratch)
+    {
+        gScratch.resize(gSectors * kSectorSize);
+        if (fseeko(gImage, 0, SEEK_SET) != 0 || fread(gScratch.data(), 1, gScratch.size(), gImage) != gScratch.size())
+        {
+            close();
+            return false;
+        }
+    }
+    return true;
 }
 
 void close()
@@ -139,6 +163,8 @@ void close()
         fclose(gImage);
     gImage = nullptr;
     gSectors = 0;
+    gScratch.clear();
+    gScratch.shrink_to_fit();
 }
 
 bool isOpen()

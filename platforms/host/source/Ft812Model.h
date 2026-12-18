@@ -53,6 +53,7 @@ class Ft812Model
     uint32_t reg32(uint32_t address) const;
     uint8_t byteAt(uint32_t address) const; // RAM_G or ROM, 0 elsewhere
     uint32_t frames() const { return frames_; }
+    uint32_t swaps() const { return swaps_; } // display lists shown so far
     // Called after each swap with the list that has just become visible.
     void setSwapListener(std::function<void()> listener) { onSwap_ = std::move(listener); }
     // Draws the front list into an 800x480 RGB888 buffer; set by the renderer once it exists.
@@ -94,6 +95,7 @@ class Ft812Model
     uint64_t swapDueUs_ = 0;
     uint64_t lastNowUs_ = 0;
     uint32_t frames_ = 0;
+    uint32_t swaps_ = 0;
 
     // Coprocessor state
     uint32_t cmdRead_ = 0;

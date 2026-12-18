@@ -21,7 +21,7 @@
 #include <string>
 
 #ifdef HOST_WINDOW
-int runWindow(Tracker* tracker); // Window.cpp
+int runWindow(Tracker* tracker, double seconds, Script* script); // Window.cpp
 #endif
 
 namespace
@@ -35,15 +35,16 @@ void usage()
 {
     printf(
       "usage:\n"
-      "  tracker-sim --card <image> [--headless] [--script <file>] [--out <dir>] [--seconds <n>]\n"
+      "  tracker-sim --card <image> [--scratch] [--headless] [--script <file>] [--out <dir>] [--seconds <n>]\n"
       "  tracker-sim --make-card <image> --from <folder> [--size <MB>]\n"
       "  tracker-sim --extract-card <image> --to <folder>\n"
       "\n"
       "  --card       a FAT image to use as the SD card (make one with --make-card)\n"
+      "  --scratch    keep the firmware's writes in memory; the image file isn't changed\n"
       "  --headless   no window: simulated time, deterministic, driven by --script\n"
       "  --script     commands to run (see platforms/host/README.md)\n"
       "  --out        where the script's screenshots and recordings go (default: .)\n"
-      "  --seconds    headless without a script: how long to run (default 5)\n");
+      "  --seconds    how long to run: headless without a script (default 5), or the window (default: until closed)\n");
 }
 
 int runHeadless(Tracker* tracker, Script* script, double seconds)
@@ -91,8 +92,9 @@ int main(int argc, char** argv)
 {
     std::string card, makeCard, extractCard, from, to, scriptPath, outDir = ".";
     uint32_t sizeMb = 1024;
-    double seconds = 5.0;
+    double seconds = -1.0; // headless default 5 s; the window runs until closed
     bool headless = false;
+    bool scratch = false;
 #ifndef HOST_WINDOW
     headless = true;
 #endif
@@ -128,6 +130,8 @@ int main(int argc, char** argv)
             seconds = strtod(value().c_str(), nullptr);
         else if (a == "--headless")
             headless = true;
+        else if (a == "--scratch")
+            scratch = true;
         else if (a == "--help" || a == "-h")
         {
             usage();
@@ -150,7 +154,7 @@ int main(int argc, char** argv)
     {
         fprintf(stderr, "tracker-sim: no --card given; booting with the card slot empty\n");
     }
-    else if (!hostDisk::open(card))
+    else if (!hostDisk::open(card, scratch))
     {
         fprintf(stderr, "tracker-sim: can't open card image %s\n", card.c_str());
         return 1;
@@ -187,9 +191,9 @@ int main(int argc, char** argv)
     tracker->init(&hostPlatform());
 
     if (headless)
-        return runHeadless(tracker, scriptPath.empty() ? nullptr : &script, seconds);
+        return runHeadless(tracker, scriptPath.empty() ? nullptr : &script, seconds < 0 ? 5.0 : seconds);
 #ifdef HOST_WINDOW
-    return runWindow(tracker);
+    return runWindow(tracker, seconds < 0 ? 0.0 : seconds, scriptPath.empty() ? nullptr : &script);
 #else
     return 0;
 #endif

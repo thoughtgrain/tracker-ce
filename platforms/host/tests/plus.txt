@@ -1,0 +1,25 @@
+# Tracker+ smoke run. Times are simulated milliseconds, so every run lands on the same frames.
+wait 1200
+screenshot plus-boot.png
+wait 2100
+press pattern
+wait 500
+screenshot plus-pattern.png
+press perform
+wait 500
+screenshot plus-perform.png
+press sampleload
+wait 800
+press s1          # into /Samples
+wait 600
+press down        # sine440.wav
+wait 300
+press s5          # import into instrument 1
+wait 1500
+press s8          # Import Normal
+wait 3000
+screenshot plus-imported.png
+press pattern
+wait 800
+hold pad12; record 1000 plus-pad12.wav
+release pad12

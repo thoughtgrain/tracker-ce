@@ -136,6 +136,7 @@ void setAudioBlock(AudioBlockFn fn)
 void runAudioBlockFromThread()
 {
     std::lock_guard<std::recursive_mutex> lock(gLock);
+    gBlocksDone++;
     if (gAudioBlock)
         gAudioBlock();
 }

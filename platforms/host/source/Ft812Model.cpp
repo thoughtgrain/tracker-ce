@@ -382,6 +382,7 @@ void Ft812Model::completeSwap()
 {
     swapPending_ = false;
     front_ ^= 1;
+    swaps_++;
     reg(REG_DLSWAP) = 0;
     if (onSwap_)
         onSwap_();

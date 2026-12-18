@@ -11,8 +11,9 @@
 
 namespace hostDisk
 {
-// Opens an existing image for the simulator. False if it can't be opened.
-bool open(const std::string& imagePath);
+// Opens an existing image for the simulator. False if it can't be opened. With `scratch` the
+// image is loaded into memory and nothing the firmware writes reaches the file.
+bool open(const std::string& imagePath, bool scratch = false);
 void close();
 bool isOpen();
 // Pulls the card out or puts it back (FileSystemImpl notices on its next update()).

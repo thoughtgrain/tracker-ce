@@ -1,0 +1,7 @@
+# Tracker Mini smoke run.
+wait 1200
+screenshot mini-boot.png
+wait 2100
+press pattern
+wait 500
+screenshot mini-pattern.png

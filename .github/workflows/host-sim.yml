@@ -1,0 +1,39 @@
+name: Host simulator
+
+# Boots the real firmware on Linux for Tracker+ and Mini and checks screenshots and a pad
+# recording against platforms/host/tests/golden.md5. Runs when anything the simulator
+# compiles changes.
+on:
+  push:
+    paths: [ 'core/**', 'synth/**', 'platforms/host/**', 'platforms/imx/**', 'sd-card/**', '.github/workflows/host-sim.yml' ]
+  pull_request:
+    branches: [ main ]
+    paths: [ 'core/**', 'synth/**', 'platforms/host/**', 'platforms/imx/**', 'sd-card/**', '.github/workflows/host-sim.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    # Pinned to the same compiler family the goldens were made with (GCC 13); a different
+    # compiler may round a float differently and move a pixel.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Smoke test (headless, Tracker+ and Mini)
+        run: platforms/host/tests/smoke.sh
+
+      - name: Windowed build compiles
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev
+          make -C platforms/host -j"$(nproc)" PRODUCT=PLUS
+
+      - name: Upload screenshots and recordings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-sim-output
+          path: platforms/host/build-smoke/out/

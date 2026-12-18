@@ -539,7 +539,9 @@ class Raster
     }
 
     // -- bitmaps ------------------------------------------------------------------------------
-    uint8_t mem(uint32_t address) const { return chip_.byteAt(address); }
+    // Bitmap addresses are 22 bits and wrap: a font whose first glyphs are left out has its
+    // source moved back below zero (cDisplay::bindFonts), and the chip comes round to RAM_G.
+    uint8_t mem(uint32_t address) const { return chip_.byteAt(address & 0x3FFFFF); }
     uint16_t mem16(uint32_t address) const { return (uint16_t)(mem(address) | (mem(address + 1) << 8)); }
 
     Texel texel(const Handle& h, uint32_t base, uint32_t tx, uint32_t ty) const
@@ -606,9 +608,25 @@ class Raster
         }
     }
 
+    // ROM fonts (handles 16-31) have no glyphs in the model (Ft812Fonts.cpp); draw them with
+    // the firmware's own Roboto Mono, scaled to the ROM font's cell. Light 17 (handle 2) for
+    // the small ones, Bold 17 (handle 4) from 25 px up, once the firmware has set those up.
+    bool romFontStandIn(uint32_t handleIndex, const Handle& rom, const Handle*& source) const
+    {
+        if (handleIndex < 16 || rom.source < Ft812Model::kRom)
+            return false;
+        const Handle& s = handles_[rom.height >= 25 ? 4 : 2];
+        if (s.stride == 0 || s.width == 0 || s.height == 0)
+            return false;
+        source = &s;
+        return true;
+    }
+
     void bitmap(float ox, float oy, uint32_t handleIndex, uint32_t cell)
     {
         const Handle& h = handles_[handleIndex & 31];
+        const Handle* standIn = nullptr;
+        const bool romFont = romFontStandIn(handleIndex & 31, h, standIn);
         const uint32_t drawW = h.width ? h.width : 2048;
         const uint32_t drawH = h.height ? h.height : 2048;
         const uint32_t layoutH = h.layoutHeight ? h.layoutHeight : 2048;
@@ -638,7 +656,19 @@ class Raster
                     ty = ((ty % (int32_t)layoutH) + (int32_t)layoutH) % (int32_t)layoutH;
                 else if (ty < 0 || ty >= (int32_t)layoutH)
                     continue;
-                Texel t = texel(h, base, (uint32_t)tx, (uint32_t)ty);
+                Texel t;
+                if (romFont)
+                {
+                    const Handle& src = *standIn;
+                    const uint32_t srcLayoutH = src.layoutHeight ? src.layoutHeight : 2048;
+                    const uint32_t sx = (uint32_t)tx * src.width / std::max<uint32_t>(h.width, 1);
+                    const uint32_t sy = (uint32_t)ty * src.height / std::max<uint32_t>(layoutH, 1);
+                    t = texel(src, src.source + cell * src.stride * srcLayoutH, sx, sy);
+                }
+                else
+                {
+                    t = texel(h, base, (uint32_t)tx, (uint32_t)ty);
+                }
                 t.r = (uint8_t)(t.r * tint.r / 255);
                 t.g = (uint8_t)(t.g * tint.g / 255);
                 t.b = (uint8_t)(t.b * tint.b / 255);
@@ -687,6 +717,11 @@ void render(const Ft812Model& chip, std::vector<uint8_t>& rgb)
 {
     Handle handles[32];
     memcpy(handles, gBefore, sizeof(handles));
+    if (getenv("FT812_DEBUG"))
+        for (int i = 1; i <= 5; i++)
+            fprintf(stderr, "handle %d: src %u fmt %u stride %u lh %u w %u h %u\n", i, handles[i].source,
+                    handles[i].format, handles[i].stride, handles[i].layoutHeight, handles[i].width,
+                    handles[i].height);
     Raster raster(chip, handles, true);
     raster.run(chip.frontList());
 
