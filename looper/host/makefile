@@ -14,7 +14,9 @@ H      := $(ROOT)/platforms/host
 IMX    := $(ROOT)/platforms/imx
 LOOPER := ..
 
-BUILD_DIR := build$(if $(filter 1,$(WINDOW)),-window,)$(if $(DEBUG),-debug,)
+# MEMORY=<bytes> builds with that much loop memory instead of the Tracker's 16 MB, so the
+# long-loop tests reach the card in seconds instead of minutes.
+BUILD_DIR := build$(if $(filter 1,$(WINDOW)),-window,)$(if $(DEBUG),-debug,)$(if $(MEMORY),-small,)
 TARGET    := $(BUILD_DIR)/looper-sim
 
 include $(LOOPER)/sources.mk
@@ -52,7 +54,7 @@ CORE_INC := -I$(H)/config -I$(H)/source -I$(CORE)/include -I$(CORE)/config -I$(C
   -I$(CORE)/libs/fonts -I$(CORE)/libs/NewDisplay -I$(ROOT)/util/include
 
 LOOPER_CXXFLAGS := -std=gnu++17 $(OPT) -fno-rtti -fno-exceptions -Wall -Wextra -Werror -MMD -MP \
-  -DLOOPER_SAMPLE_RATE=44100.0f -I$(LOOPER)/source -I$(CORE)/include -I$(CORE)/libs -I$(CORE)/libs/fonts
+  -DLOOPER_SAMPLE_RATE=44100.0f $(if $(MEMORY),-DLOOPER_MEMORY_BYTES=$(MEMORY)u,) -I$(LOOPER)/source -I$(CORE)/include -I$(CORE)/libs -I$(CORE)/libs/fonts
 CORE_CXXFLAGS := -std=gnu++20 $(OPT) -fno-rtti -fno-exceptions -include cstdint -w -MMD -MP $(DEVICE_DEFINES) $(CORE_INC)
 HOST_CXXFLAGS := -std=gnu++20 $(OPT) -fno-rtti -fno-exceptions -include cstdint -include cassert -Wall -Wextra -Werror \
   -Wno-unused-parameter -MMD -MP $(DEVICE_DEFINES) $(CORE_INC) -I$(H)/3rdparty -I$(H)/shim -I$(IMX)/source \

@@ -150,7 +150,7 @@ void HomePage::recordPressed(Ui& ui, int track)
     if (ui.engine->track(track).state.load() == TrackState::kPlaying &&
         (p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0))
         ui.say("Overdub needs Speed x1.00 and Slice off");
-    else if (ui.engine->track(track).state.load() == TrackState::kEmpty && ui.engine->view().freeFrames.load() < 44100)
+    else if (ui.engine->track(track).state.load() == TrackState::kEmpty && ui.engine->view().freeFrames.load() < 22050)
         ui.say("Loop memory is full");
     else
         ui.engine->post(Engine::kRecord, (uint8_t)track);

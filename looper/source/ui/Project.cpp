@@ -26,10 +26,11 @@ uint32_t get32(const uint8_t* at)
 }
 } // namespace
 
-void Project::init(Ui* ui, FileSystem* fs)
+void Project::init(Ui* ui, FileSystem* fs, Pager* pager)
 {
     ui_ = ui;
     fs_ = fs;
+    pager_ = pager;
 }
 
 bool Project::cardPresent() const
@@ -158,8 +159,8 @@ bool Project::readSettings(int slot)
         const long a = strtol(at, &at, 10);
         const long b = strtol(at, &at, 10);
         const long c = strtol(at, &at, 10);
-        if (line[0] == 'b' && a > 0)
-            loadedBar_ = (uint32_t)strtoul(line + 3, nullptr, 10);
+        if (strncmp(line, "bar ", 4) == 0)
+            loadedBar_ = (uint32_t)strtoul(line + 4, nullptr, 10);
         else if (line[0] == 'g' && a >= 0 && a < kGlobalCount && b >= kGlobals[a].min && b <= kGlobals[a].max)
             loadedGlobals_[a] = (int16_t)b;
         else if (line[0] == 'p' && a >= 0 && a < kTracks && b >= 0 && b < kParamCount && c >= 0 &&
@@ -373,7 +374,9 @@ void Project::nextLoadTrack()
         }
         total_ = frames;
         cursor_ = 0;
-        ui_->engine->post(Engine::kReserve, (uint8_t)track_, (int32_t)frames);
+        // The track takes no memory up front: its audio is handed over a chunk at a time,
+        // and the pager moves what doesn't fit to the card as it arrives.
+        ui_->engine->post(Engine::kAdopt, (uint8_t)track_);
         phase_ = kLoadWaitReserve;
         retryAtMs_ = ui_->nowMs + 250;
         waitUntilMs_ = ui_->nowMs + 4000;
@@ -446,7 +449,7 @@ bool Project::update()
 
         case kSaveData: {
             const uint32_t n = total_ - cursor_ < kSliceFrames ? total_ - cursor_ : kSliceFrames;
-            engine.readFrames(track_, cursor_, io_, n);
+            pager_->copyOut(track_, cursor_, io_, n);
             if (fs_->writeFile(io_, n * 4, file_) != (int32_t)(n * 4))
             {
                 finish("Card full or unreadable: not saved");
@@ -480,7 +483,7 @@ bool Project::update()
         case kLoadSettings: {
             // A few a pass: the engine's queue holds 64 and empties once per audio block.
             const int count = kTracks * kParamCount + kGlobalCount;
-            for (int n = 0; n < 8 && settingsIndex_ < count; n++)
+            for (int n = 0; n < 8 && settingsIndex_ < count && engine.queueRoom() > 16; n++)
             {
                 const int i = settingsIndex_;
                 if (i < kTracks * kParamCount)
@@ -512,11 +515,10 @@ bool Project::update()
             if (engine.track(track_).state.load() == TrackState::kLoading)
             {
                 phase_ = kLoadData;
+                waitUntilMs_ = now + 6000;
             }
             else if (now > waitUntilMs_)
             {
-                // The memory cleared tracks give back is wiped before it's handed out again,
-                // so a short wait is normal; this long means it doesn't fit.
                 fs_->closeFile(file_);
                 file_ = nullptr;
                 skipped_++;
@@ -524,29 +526,76 @@ bool Project::update()
             }
             else if (now > retryAtMs_)
             {
-                engine.post(Engine::kReserve, (uint8_t)track_, (int32_t)total_);
+                engine.post(Engine::kAdopt, (uint8_t)track_);
                 retryAtMs_ = now + 250;
             }
             break;
 
         case kLoadData: {
-            const uint32_t n = total_ - cursor_ < kSliceFrames ? total_ - cursor_ : kSliceFrames;
-            const int32_t got = fs_->readFile(io_, n * 4, file_);
-            if (got < (int32_t)(n * 4))
-                memset((uint8_t*)io_ + (got > 0 ? got : 0), 0, n * 4 - (got > 0 ? got : 0));
-            engine.loadWrite(track_, cursor_, io_, n);
-            cursor_ += n;
-            doneFrames_ += n;
+            const uint32_t c = cursor_ >> kChunkShift;
+            if (pending_ == kNoChunk)
+            {
+                uint16_t chunk;
+                if (!pager_->borrow(chunk, now))
+                {
+                    // Memory comes back as the pager moves earlier chunks to the card. If
+                    // none has for this long, there's no card room or no card.
+                    if (now > waitUntilMs_)
+                    {
+                        fs_->closeFile(file_);
+                        file_ = nullptr;
+                        engine.post(Engine::kLoaded, (uint8_t)track_, 0, 0); // too short: clears it
+                        skipped_++;
+                        nextLoadTrack();
+                    }
+                    break;
+                }
+                const uint32_t n = total_ - cursor_ < kChunkFrames ? total_ - cursor_ : kChunkFrames;
+                int16_t* memory = engine.chunkMemory(chunk);
+                const int32_t got = fs_->readFile(memory, n * 4, file_);
+                const uint32_t have = got > 0 ? (uint32_t)got : 0;
+                memset((uint8_t*)memory + have, 0, kChunkBytes - have);
+                // The lane's picture, drawn from the audio while it's here.
+                for (uint32_t cell = 0; cell < kChunkFrames >> Engine::kPeakShift; cell++)
+                {
+                    int peak = 0;
+                    const int16_t* at = memory + 2 * (cell << Engine::kPeakShift);
+                    for (uint32_t f = 0; f < Engine::kPeakFrames; f += 4)
+                    {
+                        const int l = at[2 * f] < 0 ? -at[2 * f] : at[2 * f];
+                        const int r = at[2 * f + 1] < 0 ? -at[2 * f + 1] : at[2 * f + 1];
+                        peak = l > peak ? l : peak;
+                        peak = r > peak ? r : peak;
+                    }
+                    engine.setPeak(track_, (cursor_ >> Engine::kPeakShift) + cell, (uint8_t)(peak >> 7));
+                }
+                engine.markDirty(track_, c); // not on the card yet
+                pending_ = chunk;
+                cursor_ += n;
+                doneFrames_ += n;
+                waitUntilMs_ = now + 6000;
+            }
+            // cursor_ has moved on: the chunk waiting is the one before it.
+            if (engine.queueRoom() < 8 ||
+                !engine.post(Engine::kInstall, (uint8_t)track_, (int32_t)((cursor_ - 1) >> kChunkShift), pending_))
+                break;
+            pending_ = kNoChunk;
             if (cursor_ >= total_)
             {
                 fs_->closeFile(file_);
                 file_ = nullptr;
-                engine.post(Engine::kLoaded, (uint8_t)track_, (int32_t)total_, (int32_t)loadedBar_);
+                phase_ = kLoadFinish;
+            }
+            break;
+        }
+        case kLoadFinish:
+            if (engine.queueRoom() > 8 && engine.post(Engine::kLoaded, (uint8_t)track_, (int32_t)total_, (int32_t)loadedBar_))
+            {
                 loadedTrack_[track_] = true;
                 nextLoadTrack();
             }
             break;
-        }
+
         case kLoadWaitStopped: {
             bool ready = true;
             for (int t = 0; t < kTracks; t++)
@@ -558,12 +607,17 @@ bool Project::update()
                 if (engine.view().running.load())
                     engine.post(Engine::kTransport);
                 phase_ = kLoadStart;
-                waitUntilMs_ = now + 1000;
+                waitUntilMs_ = now + 4000;
             }
             break;
         }
-        case kLoadStart:
-            if (!engine.view().running.load() || now > waitUntilMs_)
+        case kLoadStart: {
+            // Stopped, every loop sits at bar 1; wait for the start of each long one to be
+            // in memory so they all come in together.
+            bool ready = !engine.view().running.load();
+            for (int t = 0; t < kTracks; t++)
+                ready = ready && (!loadedTrack_[t] || pager_->headReady(t));
+            if (ready || now > waitUntilMs_)
             {
                 for (int t = 0; t < kTracks; t++)
                 {
@@ -581,6 +635,7 @@ bool Project::update()
                 finish(text);
             }
             break;
+        }
 
         case kCopyWaitReserve:
             if (engine.track(track_).state.load() == TrackState::kLoading)
@@ -591,7 +646,7 @@ bool Project::update()
 
         case kCopyData: {
             const uint32_t n = total_ - cursor_ < kSliceFrames ? total_ - cursor_ : kSliceFrames;
-            engine.readFrames(source_, cursor_, io_, n);
+            pager_->copyOut(source_, cursor_, io_, n);
             engine.loadWrite(track_, cursor_, io_, n);
             cursor_ += n;
             doneFrames_ += n;
@@ -611,6 +666,8 @@ bool Project::update()
             while (settingsIndex_ < kParamCount)
             {
                 const int p = settingsIndex_;
+                if (engine.queueRoom() < 8)
+                    return true;
                 if (!engine.post(Engine::kSetParam, (uint8_t)track_, p, ui_->params[source_][p]))
                     return true;
                 ui_->params[track_][p] = ui_->params[source_][p];

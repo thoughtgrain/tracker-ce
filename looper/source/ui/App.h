@@ -7,6 +7,7 @@
 #ifndef LOOPER_APP_H_
 #define LOOPER_APP_H_
 
+#include "CardReels.h"
 #include "Pages.h"
 #include "Project.h"
 #include "SystemPages.h"
@@ -51,6 +52,8 @@ class App
     Gfx gfx_;
     Ui ui_;
     Project project_;
+    Pager pager_;
+    CardReels reels_;
 
     HomePage home_;
     ChainPage chain_;

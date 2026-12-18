@@ -45,7 +45,9 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     ui_.gfx = &gfx_;
     ui_.platform = platform;
     ui_.reset();
-    project_.init(&ui_, platform->getFileSystem());
+    pager_.init(&engine_, reels_.init(platform->getFileSystem()) ? &reels_ : nullptr);
+    project_.init(&ui_, platform->getFileSystem(), &pager_);
+    system_.setPager(&pager_);
     file_.init(&project_);
     system_.init("Tracker Looper " LOOPER_VERSION, bytes - scratchBytes, scratch + ((HomePage::kScratchBytes + 3) & ~3u));
 
@@ -86,6 +88,7 @@ void App::update()
 {
     ui_.nowMs = ui_.platform->getTimer()->millis();
     engine_.service();
+    pager_.update(ui_.nowMs);
     const bool busy = project_.update();
 
     // While a save, load or copy runs the panel is locked: the engine only promises a loop
@@ -333,8 +336,10 @@ void App::drawTopBar()
         gfx_.colour(colour::kText);
         gfx_.text(kFontRegular14, 640, 6, text, kRight);
         const uint32_t seconds = view.freeFrames.load() / 44100;
-        snprintf(text, sizeof(text), "%u:%02u left", (unsigned)(seconds / 60), (unsigned)(seconds % 60));
-        gfx_.colour(seconds < 10 ? colour::kRed : colour::kMid);
+        // With a card behind it memory isn't the limit, so it isn't shown as one.
+        snprintf(text, sizeof(text), pager_.enabled() ? "%u:%02u mem" : "%u:%02u left", (unsigned)(seconds / 60),
+                 (unsigned)(seconds % 60));
+        gfx_.colour(seconds < 10 && !pager_.enabled() ? colour::kRed : colour::kMid);
         gfx_.text(kFontRegular14, Gfx::kWidth - 16, 6, text, kRight);
     }
     gfx_.colour(colour::kDim);

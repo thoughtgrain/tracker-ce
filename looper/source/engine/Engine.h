@@ -42,6 +42,8 @@ struct TrackView
     std::atomic<bool> muted{ false };
     std::atomic<bool> closing{ false };  // recording on to the bar line
     std::atomic<uint32_t> countIn{ 0 };  // frames of count-in left
+    std::atomic<uint32_t> generation{ 0 }; // changes when the track is cleared
+    std::atomic<uint32_t> underruns{ 0 };  // blocks the head spent on audio still on the card
 };
 
 struct EngineView
@@ -73,6 +75,12 @@ class Engine
         kClearAll,
         kReserve, // track, a = frames: take memory for a load; the track becomes kLoading
         kLoaded,  // track, a = length in frames, b = bar length or 0: the load is a loop now
+        // Paging (Pager.h): pieces of a loop moving between memory and the card.
+        kAdopt,    // track: an empty track becomes kLoading with no memory; kInstall fills it
+        kInstall,  // track, a = chunk of the loop, b = pool chunk holding its audio
+        kEvict,    // track, a = chunk of the loop to let go of (refused if it's in use)
+        kLend,     // hand the main loop one free pool chunk (claim() picks it up)
+        kDropUndo, // track: give up the kept overdub to free its memory
     };
 
     // Bytes of `memory` the engine keeps for itself before the loop pool starts.
@@ -83,6 +91,8 @@ class Engine
 
     // Main loop. False if the queue is full (the command is dropped and counted).
     bool post(Command command, uint8_t track = 0, int32_t a = 0, int32_t b = 0);
+    // Room left in the queue: for callers that would rather wait a pass than drop a command.
+    uint32_t queueRoom() const { return kQueue - (queueWrite_.load() - queueRead_.load()); }
     // Main loop, every pass. True while there is still background work to do.
     bool service();
 
@@ -105,6 +115,25 @@ class Engine
     // Filling a loop in. Post kReserve, wait for the track's state to read kLoading, write
     // the audio with loadWrite from the main loop, then post kLoaded.
     bool loadWrite(int track, uint32_t start, const int16_t* frames, uint32_t count);
+
+    // -- for the pager (main loop) ------------------------------------------------------------
+    // Which pool chunk holds chunk `c` of a loop, or kNoChunk: inside a loop that means the
+    // audio is on the card, not in memory.
+    uint16_t chunkOf(int track, uint32_t c) const { return tracks_[track].tape.chunk[c]; }
+    bool hasUndo(int track, uint32_t c) const { return tracks_[track].tape.undo[c] != kNoChunk; }
+    int16_t* chunkMemory(uint16_t poolChunk) const { return pool_.data(poolChunk); }
+    // A pool chunk asked for with kLend, once the audio side has handed it over.
+    bool claim(uint16_t& poolChunk) { return lent_.pop(poolChunk); }
+    // Set by whatever writes to a loop's chunk; the pager clears it before copying the chunk
+    // to the card, so a write that lands during the copy leaves it set again.
+    bool isDirty(int track, uint32_t c) const { return dirty_[track][c].load(std::memory_order_relaxed) != 0; }
+    void clearDirty(int track, uint32_t c) { dirty_[track][c].store(0, std::memory_order_relaxed); }
+    void markDirty(int track, uint32_t c) { dirty_[track][c].store(1, std::memory_order_relaxed); }
+    void setPeak(int track, uint32_t cell, uint8_t value) { peaks_[track][cell] = value; }
+    uint32_t poolFree() const { return pool_.ready() + pool_.pending(); }
+    // With a pager behind it the engine never stops an overdub for lack of undo memory: it
+    // gives the undo up and carries on.
+    void setPaging(bool on) { paging_ = on; }
 
   private:
     struct Message
@@ -152,6 +181,7 @@ class Engine
         bool undoStarted = false;
         uint32_t undoStart = 0, undoCount = 0; // the run of frames whose old audio was kept
         bool undoValid = false, undone = false;
+        bool undoLost = false; // this overdub ran out of room to keep what was underneath
         uint32_t fixChunk[2] = { 0, 0 };
         int fixCount = 0;
         uint32_t fixCursor = 0;
@@ -221,6 +251,11 @@ class Engine
     std::atomic<uint32_t> queueRead_{ 0 };
 
     uint8_t inputPeak_ = 0, outputPeak_ = 0;
+
+    std::atomic<uint8_t> dirty_[kTracks][kMaxChunks];
+    ChunkQueue<8> lent_;
+    bool paging_ = false;
+    void dropUndo(Track& t);
 };
 
 } // namespace looper

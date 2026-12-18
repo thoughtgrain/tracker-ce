@@ -315,6 +315,26 @@ void SystemPage::draw(Ui& ui)
     {
         row("Card speed", testFailed_ ? "Test failed" : "Not tested yet");
     }
+    if (pager_ != nullptr)
+    {
+        // Long loops: how much of them is on the card, and whether the card keeps up.
+        uint32_t away = 0, gaps = 0;
+        for (int t = 0; t < kTracks; t++)
+        {
+            away += pager_->away(t);
+            gaps += ui.engine->track(t).underruns.load();
+        }
+        if (!pager_->enabled())
+            snprintf(text, sizeof(text), "Off: no card at start-up");
+        else
+            snprintf(text, sizeof(text), "%u s on card, %u gaps", (unsigned)(away * kChunkFrames / 44100), (unsigned)gaps);
+        row("Long loops", text);
+        if (pager_->failures() > 0)
+        {
+            snprintf(text, sizeof(text), "%u card errors", (unsigned)pager_->failures());
+            row("", text);
+        }
+    }
     if (view.dropped.load() > 0 || g.overflows() > 0)
     {
         snprintf(text, sizeof(text), "%u commands, %u frames", (unsigned)view.dropped.load(), (unsigned)g.overflows());

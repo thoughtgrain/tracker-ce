@@ -62,6 +62,8 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
         for (int p = 0; p < kParamCount; p++)
             params_[i][p].store(kParams[p].def);
         rescan_[i].store(0);
+        for (uint32_t c = 0; c < kMaxChunks; c++)
+            dirty_[i][c].store(0);
     }
     for (int g = 0; g < kGlobalCount; g++)
         globals_[g].store(kGlobals[g].def);
@@ -93,9 +95,10 @@ bool Engine::service()
         uint32_t cell = rescanCell_[i];
         for (int n = 0; n < 32 && cell < cells; n++, cell++)
         {
-            uint8_t peak = 0;
             const int16_t* frame = frameAt(tracks_[i].tape, cell << kPeakShift);
-            if (frame != nullptr)
+            if (frame == nullptr)
+                continue; // that part is on the card: its picture stays as it was
+            uint8_t peak = 0;
             {
                 // A cell never crosses a chunk, so this run is contiguous. Every 4th frame
                 // is plenty for a picture.
@@ -163,6 +166,7 @@ bool Engine::loadWrite(int track, uint32_t start, const int16_t* frames, uint32_
         if (dest == nullptr)
             return false;
         memcpy(dest, frames, n * 4);
+        markDirty(track, start >> kChunkShift);
         frames += 2 * n;
         start += n;
         count -= n;
@@ -230,6 +234,15 @@ void Engine::handle(const Message& m)
                     clear(i);
                 else if (t.state == TrackState::kOverdubbing)
                     t.dubbing = false;
+                // Stopped, a loop waits where it will start: bar 1. (It's what the screen
+                // should show, and it lets a long loop's opening be fetched from the card
+                // before Play is pressed.)
+                if (t.length > 0)
+                {
+                    t.position = t.startPhase;
+                    t.head = (int64_t)t.position << 32;
+                    t.declick = kDeclickFrames;
+                }
             }
         }
         else
@@ -243,6 +256,13 @@ void Engine::handle(const Message& m)
                 tracks_[i].declick = kDeclickFrames;
             }
         }
+        return;
+    }
+    if (m.command == kLend)
+    {
+        const uint16_t c = pool_.take();
+        if (c != kNoChunk && !lent_.push(c))
+            pool_.give(c);
         return;
     }
     if (m.command == kClearAll)
@@ -267,7 +287,7 @@ void Engine::handle(const Message& m)
                 return;
             }
             const uint32_t last = (length - 1) >> kChunkShift;
-            for (uint32_t c = last + 1; c < kMaxChunks && t.tape.chunk[c] != kNoChunk; c++)
+            for (uint32_t c = last + 1; c < kMaxChunks; c++)
             {
                 pool_.give(t.tape.chunk[c]);
                 t.tape.chunk[c] = kNoChunk;
@@ -288,6 +308,28 @@ void Engine::handle(const Message& m)
         {
             clear(m.track);
         }
+        else if (m.command == kInstall)
+        {
+            const uint32_t c = (uint32_t)m.a;
+            if (c < kMaxChunks && t.tape.chunk[c] == kNoChunk)
+                t.tape.chunk[c] = (uint16_t)m.b;
+            else
+                pool_.give((uint16_t)m.b);
+        }
+        else if (m.command == kEvict)
+        {
+            const uint32_t c = (uint32_t)m.a;
+            if (c < kMaxChunks && !isDirty(m.track, c))
+            {
+                pool_.give(t.tape.chunk[c]);
+                t.tape.chunk[c] = kNoChunk;
+            }
+        }
+        return;
+    }
+    if (m.command == kInstall && t.state == TrackState::kEmpty)
+    {
+        pool_.give((uint16_t)m.b); // the track was cleared while its audio was being read
         return;
     }
 
@@ -317,6 +359,7 @@ void Engine::handle(const Message& m)
                         const uint16_t swap = t.tape.chunk[c];
                         t.tape.chunk[c] = t.tape.undo[c];
                         t.tape.undo[c] = swap;
+                        markDirty(m.track, c); // the card's copy is of the other one
                     }
                 }
                 t.undone = !t.undone;
@@ -342,6 +385,53 @@ void Engine::handle(const Message& m)
                 const int32_t max = kParams[m.a].max;
                 params_[m.track][m.a].store((uint8_t)(m.b < 0 ? 0 : (m.b > max ? max : m.b)));
             }
+            break;
+        case kAdopt:
+            if (t.state == TrackState::kEmpty)
+                t.state = TrackState::kLoading;
+            break;
+        case kInstall: {
+            const uint32_t c = (uint32_t)m.a;
+            if (t.length > 0 && c <= (t.length - 1) >> kChunkShift && t.tape.chunk[c] == kNoChunk)
+                t.tape.chunk[c] = (uint16_t)m.b;
+            else
+                pool_.give((uint16_t)m.b);
+            break;
+        }
+        case kEvict: {
+            const uint32_t c = (uint32_t)m.a;
+            if (c >= kMaxChunks || t.tape.chunk[c] == kNoChunk || t.tape.undo[c] != kNoChunk || isDirty(m.track, c))
+                break;
+            if (t.state == TrackState::kRecording)
+            {
+                // Only what the take has left well behind: the chunk being written and the
+                // one before it stay (the loop point is blended from them), and so does the
+                // first, which that blend writes to.
+                if (c == 0 || c + 2 > t.recorded >> kChunkShift)
+                    break;
+            }
+            else if (t.length > 0)
+            {
+                // Never the audio under the head or the write position, or next to them.
+                const uint32_t n = ((t.length - 1) >> kChunkShift) + 1;
+                const uint32_t heads[2] = { (uint32_t)(t.head >> 32) >> kChunkShift, t.position >> kChunkShift };
+                bool near = t.blend > 0 && c == 0;
+                for (uint32_t h : heads)
+                    near = near || c == h || c == (h + 1) % n || c == (h + n - 1) % n;
+                if (near)
+                    break;
+            }
+            else
+            {
+                break;
+            }
+            pool_.give(t.tape.chunk[c]);
+            t.tape.chunk[c] = kNoChunk;
+            break;
+        }
+        case kDropUndo:
+            if (!t.dubbing && t.dubGain <= 0.0f && t.fixCount == 0)
+                dropUndo(t);
             break;
         case kReserve:
             if (t.state == TrackState::kEmpty)
@@ -492,8 +582,9 @@ void Engine::closeTake(int index, uint32_t length, uint32_t offset)
     }
     t.blend = kBlendFrames - blended;
 
+    markDirty(index, 0);
     const uint32_t last = (length - 1) >> kChunkShift;
-    for (uint32_t c = last + 1; c < kMaxChunks && t.tape.chunk[c] != kNoChunk; c++)
+    for (uint32_t c = last + 1; c <= t.recorded >> kChunkShift && c < kMaxChunks; c++)
     {
         pool_.give(t.tape.chunk[c]);
         t.tape.chunk[c] = kNoChunk;
@@ -530,6 +621,7 @@ void Engine::startOverdub(Track& t)
     t.fixCount = 0;
     t.undoCount = 0;
     t.undoStarted = false;
+    t.undoLost = false;
     t.dubbing = true;
     t.state = TrackState::kOverdubbing;
 }
@@ -540,6 +632,12 @@ void Engine::finishUndo(Track& t)
 {
     t.fixCount = 0;
     t.fixCursor = 0;
+    if (t.undoLost)
+    {
+        t.undoLost = false;
+        t.undoCount = 0;
+        return;
+    }
     if (t.undoCount == 0)
         return;
     if (t.undoCount < t.length)
@@ -585,6 +683,20 @@ void Engine::fixUndoEdges(Track& t)
     }
 }
 
+void Engine::dropUndo(Track& t)
+{
+    for (uint32_t c = 0; c < kMaxChunks; c++)
+    {
+        if (t.tape.undo[c] != kNoChunk)
+        {
+            pool_.give(t.tape.undo[c]);
+            t.tape.undo[c] = kNoChunk;
+        }
+    }
+    t.undoValid = t.undone = false;
+    t.undoCount = 0;
+}
+
 void Engine::clear(int index)
 {
     Track& t = tracks_[index];
@@ -615,6 +727,7 @@ void Engine::clear(int index)
     for (int g = 0; g < kGrains; g++)
         t.grains[g].active = false;
     views_[index].peakSerial.fetch_add(1);
+    views_[index].generation.fetch_add(1);
     if (!anyLoop())
     {
         barFrames_ = 0;
@@ -666,6 +779,8 @@ void Engine::writeInput(int index, const float* inL, const float* inR)
                 }
                 t.tape.chunk[p >> kChunkShift] = c;
             }
+            if (i == 0 || (p & kChunkMask) == 0)
+                markDirty(index, p >> kChunkShift);
             int16_t* frame = frameAt(t.tape, p);
             frame[0] = saturate((int32_t)(inL[i] * 32767.0f));
             frame[1] = saturate((int32_t)(inR[i] * 32767.0f));
@@ -697,6 +812,7 @@ void Engine::writeInput(int index, const float* inL, const float* inR)
                 int16_t* frame = frameAt(t.tape, lp);
                 if (frame != nullptr)
                 {
+                    markDirty(index, 0);
                     const float w = (float)lp * (1.0f / kBlendFrames);
                     frame[0] = saturate((int32_t)((float)frame[0] * w + inL[i] * 32767.0f * (1.0f - w)));
                     frame[1] = saturate((int32_t)((float)frame[1] * w + inR[i] * 32767.0f * (1.0f - w)));
@@ -742,7 +858,15 @@ void Engine::writeInput(int index, const float* inL, const float* inR)
             {
                 if (t.tape.undo[c] == kNoChunk)
                     t.tape.undo[c] = pool_.take();
-                if (t.tape.undo[c] == kNoChunk)
+                if (t.tape.undo[c] == kNoChunk && paging_)
+                {
+                    // A loop longer than memory can't keep a whole pass of what was
+                    // underneath. The overdub goes on; this pass just can't be undone.
+                    dropUndo(t);
+                    t.undoLost = true;
+                    t.undoCount = t.length;
+                }
+                else if (t.tape.undo[c] == kNoChunk)
                 {
                     // No memory to keep what's underneath: stop rather than lose the undo.
                     t.dubbing = false;
@@ -759,6 +883,7 @@ void Engine::writeInput(int index, const float* inL, const float* inR)
             }
             if (saved)
             {
+                markDirty(index, c);
                 frame[0] = saturate(frame[0] + (int32_t)(inL[i] * t.dubGain * 32767.0f));
                 frame[1] = saturate(frame[1] + (int32_t)(inR[i] * t.dubGain * 32767.0f));
                 const uint8_t v = peakOf(frame[0], frame[1]);
@@ -1311,6 +1436,8 @@ void Engine::publish()
         v.muted.store(t.muted, std::memory_order_relaxed);
         v.closing.store(t.target != 0, std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
+        if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)
+            v.underruns.fetch_add(1, std::memory_order_relaxed);
     }
     view_.running.store(running_, std::memory_order_relaxed);
     view_.barFrames.store(barFrames_, std::memory_order_relaxed);

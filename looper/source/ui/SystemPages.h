@@ -40,6 +40,7 @@ class SystemPage final : public Page
         loopBytes_ = loopBytes;
         buffer_ = buffer;
     }
+    void setPager(Pager* pager) { pager_ = pager; }
     const char* title() const override { return "System"; }
     void enter(Ui&) override;
     bool key(Ui&, int index, bool down) override;
@@ -58,6 +59,7 @@ class SystemPage final : public Page
     uint32_t armedMs_ = 0;
 
     void testCard(Ui&);
+    Pager* pager_ = nullptr;
     uint8_t* buffer_ = nullptr;
     uint32_t writeKbs_ = 0, readKbs_ = 0; // 0 until the test has run
     bool testFailed_ = false;

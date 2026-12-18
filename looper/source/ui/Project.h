@@ -12,6 +12,7 @@
 #define LOOPER_PROJECT_H_
 
 #include "Ui.h"
+#include "engine/Pager.h"
 
 class FileSystem;
 
@@ -22,7 +23,7 @@ class Project
   public:
     static constexpr int kSlots = 32;
 
-    void init(Ui* ui, FileSystem* fs);
+    void init(Ui* ui, FileSystem* fs, Pager* pager);
 
     // Each starts a job and returns false, with a hint on screen, if it can't.
     bool save(int slot);
@@ -54,6 +55,7 @@ class Project
         kLoadTrack,
         kLoadWaitReserve,
         kLoadData,
+        kLoadFinish,
         kLoadWaitStopped,
         kLoadStart,
         kCopyWaitReserve,
@@ -72,6 +74,8 @@ class Project
 
     Ui* ui_ = nullptr;
     FileSystem* fs_ = nullptr;
+    Pager* pager_ = nullptr;
+    uint16_t pending_ = kNoChunk; // a filled chunk the engine's queue had no room for yet
     Phase phase_ = kIdle;
     char status_[32] = "";
     uint32_t used_ = 0;

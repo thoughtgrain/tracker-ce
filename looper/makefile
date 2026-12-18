@@ -24,6 +24,9 @@ test:
 	$(CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isource \
 	  tests/engine_test.cpp source/engine/Engine.cpp source/engine/Fx.cpp -o build-test/engine_test
 	./build-test/engine_test
+	$(CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isource \
+	  tests/pager_test.cpp source/engine/Engine.cpp source/engine/Fx.cpp source/engine/Pager.cpp -o build-test/pager_test
+	./build-test/pager_test
 
 sim:
 	$(MAKE) -C host
