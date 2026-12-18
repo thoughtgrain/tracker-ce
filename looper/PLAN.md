@@ -45,7 +45,7 @@ These are the parts that make it a good looper, and they're design decisions rat
 - **Split `app.cpp`.** One 4,280-line class with a flag per page is where every control change turns into a hunt. Each page becomes its own object with `enter`, `leave`, `onInput`, `draw`.
 - **Split `engine.cpp`.** Clock, track, recorder, readers (direct, interpolated, grain) and performance effects are separate things with separate tests.
 - **A versioned project format from day one**, with a size-checked header, so the first release doesn't paint the second into a corner.
-- **Scope.** Retrack grew granular modes, a sound board, a manual, an FM radio input. I'd rather ship a small looper that doesn't glitch and add from there (section 7).
+- **Scope.** Retrack grew granular modes, a sound board and an on-device manual. I'd rather ship a small looper that doesn't glitch and add from there (section 8).
 
 ## 3. The licence problem, which decides the approach
 
@@ -77,7 +77,7 @@ So the looper is a **second application on the same platform**: it links `platfo
 | Origin | Reverse-engineered | Polyend's drivers |
 | Proven on devices | Beta | Shipping firmware |
 | Display | Its own FT81x layer | `core/libs/NewDisplay`, with the frame budget rules already written down |
-| SD card | ADMA2 multi-block, up to 256 KB per command | To measure (section 8) |
+| SD card | ADMA2 multi-block, up to 256 KB per command | To measure (section 9) |
 | Simulator | Its own | `platforms/host`, which I just built, IMX-only for now |
 
 What the looper reuses from `core/`:
@@ -91,7 +91,77 @@ What it doesn't use: the sequencer, the instrument and sample engine, the patter
 
 One thing to settle early: how much of `core/` can be linked without dragging the tracker in. `core/makefile` compiles every `.cpp` under its directories, so the looper needs its own source list. If a piece I want is tangled with the tracker app, I copy the idea into `looper/` instead of untangling `core/` (no changes to tracker code for the looper's sake, so the three tracker images stay byte-identical).
 
-## 5. Architecture
+## 5. Built for the panel
+
+The looper has to feel like the Tracker was made for it. Every control on the panel has a job, the job matches what's printed on the key wherever a looper has an equivalent, and nothing needs a manual to find. Retrack gets a lot of this right; a few keys there do things their labels don't say (Insert is undo, Song is the manual, Instr duplicates Perform), and its looper code never handles the Params or S.Rec keys at all. This is the part of the design I'd spend the most care on.
+
+### Rules
+
+1. **A printed label keeps its meaning.** Rec records. Play is the transport. Delete clears. Copy duplicates. Master is the mixer. If a looper has no real use for a label, the key gets the nearest one and the screen says so; it never gets an unrelated function because it happened to be free.
+2. **No dead keys.** On every page, every control either acts or shows that it doesn't (a dimmed label, a one-line hint). A press that does nothing and says nothing is a bug.
+3. **The pad grid is the four tracks.** The grid is 12 by 4 and there are four tracks, so a row is a track, on every page. That's the one mapping I'd never break: your hand learns that the third row is the third loop.
+4. **Recording works without looking.** The actions you do mid-performance (record, overdub, stop, mute, undo) are on pads and large keys, in the same place on every page, and the pad LEDs alone tell you each track's state.
+5. **The screen keys are always labelled.** The eight keys under the screen do what the label above them says, act on the selected track, and Shift visibly relabels them. No hidden second functions.
+6. **Hold a key and turn the encoder.** The encoder edits whatever you're holding: hold FX1 and turn for the selected track's send to that effect, hold a screen key for the value it names. Released with no turn, the same key is a tap. One gesture, everywhere.
+7. **Tracker muscle memory carries over.** Arrows move, Shift modifies, Insert and Delete do what they do in the tracker, the page keys open pages and Pattern is home. Someone who knows the Tracker should guess most of the looper right.
+8. **Pads only have brightness, so brightness is a language.** Off, dim, lit, bright, slow blink, fast blink, each with one meaning across the whole grid, written down once and never reused for something else.
+
+### A first map
+
+A proposal to argue with, not a final layout. "Later" marks functions that arrive after 0.1; until then those keys show a hint.
+
+| Control | Looper job | Why here |
+| :--- | :--- | :--- |
+| **Pads, one row per track** | Column 1 record / overdub, 2 play / stop, 3 mute, 4 undo for that track; columns 5–12 jump to that eighth of the loop (later: performance effects) | A row is a track. The four transport columns sit under the left hand |
+| **Screen keys 1–8** | The selected track's actions and options, labelled on screen; Shift shows the second layer | They're the only keys with a display above them |
+| **Encoder** | The value being held; on Home with nothing held, the selected track's level | It's the only continuous control, so it always edits what's under your finger |
+| **Encoder push** | Tap tempo | A tap is a push; it's under the hand that sets tempo |
+| **Rec** | Record / overdub the selected track; Shift + Rec replace (later) | Printed label |
+| **Play** | Transport: all tracks stop, or start from bar 1; Shift + Play metronome | Printed label |
+| **Copy** | Duplicate the selected track into the next empty one | Printed label |
+| **Insert** | Insert silence or a pasted selection in the editor (later); on Home, a hint | Printed label. Undo moves to the pads and a screen key |
+| **Delete** | Clear the selected track (press twice); Shift + Delete clear all | Printed label |
+| **Arrows** | Up / Down select a track; Left / Right move between knobs, strips or markers | Same as the tracker |
+| **Shift** | Second layer, shown on screen while held | Same as the tracker |
+| **Pattern** | Home: the four lanes, from anywhere | It's the tracker's home page |
+| **Song** | Scenes: which tracks play together (later) | A song is an arrangement of patterns; a scene is an arrangement of loops |
+| **Note** | Playback mode for the selected track (later: reverse, half speed, pitch) | Note is pitch in the tracker |
+| **Instr** | Track options: start, stop, length, channels | The track is the looper's instrument |
+| **FX1 / FX2** | That send effect's page; hold + encoder: the selected track's send to it | Printed label |
+| **Params** | The selected track's parameters: sends, filter, pan | It's Instrument Parameters in the tracker |
+| **Perform** | Performance mode on the pads (later) | Printed label |
+| **Master** | The mixer | Printed label |
+| **File** | Projects and WAV export | Printed label |
+| **Config** | Settings, latency measurement, MIDI, the way back to the tracker firmware | Printed label |
+| **S.Load** | Load a WAV into the selected track (later) | Printed label |
+| **S.Play** | One-shot samples over the loops (later) | Printed label |
+| **S.Edit** | The loop editor: trim, cut, erase (later) | Printed label |
+| **S.Rec** | The Input page: source, gain, monitoring, metronome, count-in | It's where the tracker sets up recording |
+| **Power** | Hold to switch off, after saving | Same as the tracker |
+
+Sockets count as controls too. Line in, the mic input and the FM radio are all selectable sources on the Input page (sampling the radio into a loop is a very Tracker thing to do). MIDI in and out carry clock and footswitch actions, so the looper can be run hands-free with a pedal through a MIDI controller.
+
+### One table drives everything
+
+The map above doesn't live in a document. It lives in code as a binding table: per page, per control, the action, the on-screen label and a one-line description. Four things read that one table:
+
+- the input handler, so a key does what the table says;
+- the screen-key labels and hints, so the screen can't disagree with the handler;
+- the generated control reference and the on-device help, so the docs can't go stale;
+- a simulator test that walks every page and presses every control, and fails if any control has neither an action nor a declared "inactive here" entry.
+
+That last test is rule 2 enforced by CI. Retrack keeps its controls in step across four hand-edited places; this makes it one.
+
+### How I'll know it feels right
+
+A table can be complete and still feel wrong, so:
+
+- **In the simulator first.** The window's key map follows the panel layout, so flows can be tried before any hardware exists: record four loops, overdub, undo, mix, save, without touching the mouse.
+- **The blind test on a device.** Record, overdub, mute and undo on all four tracks while not looking at the screen. If the pads' LEDs aren't enough, the pad language is wrong.
+- **The newcomer test.** Someone who knows the Tracker but hasn't read anything records a loop and overdubs it. Every wrong guess they make is a note against the map.
+- **Changes to the map go through a discussion**, the same as the tracker firmware's rule for anything that moves muscle memory.
+
+## 6. Architecture
 
 ```
 platforms/mk66 drivers ──┐
@@ -107,7 +177,7 @@ platforms/host stand-ins ┘            │
 
 - **Engine (audio interrupt).** `Clock` (frame counter, bar length, tempo), four `Track`s (state machine: empty, count-in, recording, playing, overdubbing, stopped), a `Recorder` (latency offset, loop-point blend, punch ramps), a `Reader` per mode, a `Mixer` with two sends. Fixed memory, no heap, no SD access, no `double`, per `AGENTS.md` section 2.
 - **Command queue.** Single producer (main loop), single consumer (audio block). Commands are small fixed structs. A value read back right after a post is still the old one; the UI draws from the published view, never from what it just asked for.
-- **Pages (main loop).** One class per page: Home (four lanes), Mixer, FX, Input, Files, Config. A page router owns which one is up. Holding Shift is a layer on the current page, not a page.
+- **Pages (main loop).** One class per page: Home (four lanes), Mixer, FX, Input, Files, Config. A page router owns which one is up. Holding Shift is a layer on the current page, not a page. Each page's controls come from the binding table in section 5.
 - **Jobs (main loop).** Anything slow is a job with a `step()` that does a bounded slice: clearing a track's memory, saving a project, loading a WAV.
 - **Hardware seam.** `looper::Hardware` is the only thing the looper sees. The device fills it from `platforms/mk66`; the simulator fills it from `platforms/host`.
 
@@ -120,7 +190,7 @@ looper/
   makefile                links platforms/mk66 + the looper + the chosen core pieces
   source/
     engine/               Clock, Track, Recorder, Reader, Mixer, Commands, Views
-    pages/                Home, Mixer, Fx, Input, Files, Config, PageRouter
+    pages/                Home, Mixer, Fx, Input, Files, Config, PageRouter, Bindings (the control table)
     jobs/                 ClearJob, SaveJob, LoadJob, ExportJob
     files/                ProjectFormat (versioned), Wav
     Hardware.h            the seam
@@ -132,7 +202,7 @@ looper/
 
 It lives outside every directory `core/makefile` globs, so none of it lands in the tracker firmware.
 
-## 6. What the hardware gives us
+## 7. What the hardware gives us
 
 Numbers I've read from source, not measured:
 
@@ -141,9 +211,9 @@ Numbers I've read from source, not measured:
 - **Longer loops** mean streaming from the SD card. Retrack gets to 5 minutes a track that way, with two preallocated contiguous files per track and a card formatted with 32 KB clusters. That's a phase of its own (phase 5).
 - **Display:** FT812, 800×480, with the 8,172-byte frame budget for controls. Four waveform lanes with a moving playhead is the heaviest screen; waveforms go up as bitmaps to RAM_G, not as display-list lines.
 - **Pads:** single colour, brightness only. State is brightness and blink rate.
-- **Flash:** Retrack refuses any image that extends past the stock 1.9.2 image (877,664 bytes) or changes the flash-security bytes, so it can't lock the chip. The CE image for the original is 920,316 bytes, already past that line, and it works on devices. I need to understand which of those two is the real limit before the looper's first flash (section 8).
+- **Flash:** Retrack refuses any image that extends past the stock 1.9.2 image (877,664 bytes) or changes the flash-security bytes, so it can't lock the chip. The CE image for the original is 920,316 bytes, already past that line, and it works on devices. I need to understand which of those two is the real limit before the looper's first flash (section 9).
 
-## 7. Scope
+## 8. Scope
 
 **First release (0.1): a looper that doesn't glitch.**
 
@@ -154,6 +224,7 @@ Numbers I've read from source, not measured:
 - Mixer: level per track, two sends, master. Two send effects from the Perform modules (delay and reverb to start).
 - Home page with four waveform lanes; Mixer, FX, Input, Files and Config pages.
 - Save and load projects, WAV export. Versioned format.
+- Every control on the panel mapped by the rules in section 5, with the every-control test passing.
 - A way back: flash the tracker firmware from the Config page, and a documented recovery if the looper won't boot.
 
 **Later, each as its own change:**
@@ -167,7 +238,7 @@ Numbers I've read from source, not measured:
 - Time-stretch and pitch modes; granular (Clouds from Mutable Instruments).
 - WAV import, sound board.
 
-## 8. Things I have to find out first
+## 9. Things I have to find out first
 
 These are measurements and reads, and each one can change a later phase:
 
@@ -178,24 +249,24 @@ These are measurements and reads, and each one can change a later phase:
 5. **Codec round-trip latency** on the original, with a cable, so the default compensation is right.
 6. **The host simulator for the original.** `platforms/host` models the IMX devices. The looper only needs the FT812 model, the FAT card, input and audio, all of which exist; the plan's phase 7 (MK66 configuration) may not be needed for it at all.
 
-## 9. Phases
+## 10. Phases
 
 Each phase ends with something that runs and a check that proves it.
 
 | Phase | What | Proves it |
 | :--- | :--- | :--- |
-| 0. Groundwork | Ask math0ne about a licence. Answer the six questions in section 8. Write the engine's spec from Retrack's documented behaviour. | Written answers in this folder; a yes or no on the licence |
+| 0. Groundwork | Ask math0ne about a licence. Answer the six questions in section 9. Write the engine's spec from Retrack's documented behaviour. | Written answers in this folder; a yes or no on the licence |
 | 1. Engine on the host | Clock, Track, Recorder, direct Reader, Mixer, command queue. No hardware, no UI. | Plain `g++` tests with ASan and UBSan: a take loops with no click at the seam (sample-exact check), overdub sums, undo restores bit-exact, four tracks stay phase-locked over an hour of simulated time |
-| 2. Looper in the simulator | `looper::Hardware` on `platforms/host`, Home page with lanes, keys and pads. | Sim scripts with `expect_*` checks and golden screenshots; CI job |
+| 2. Looper in the simulator | `looper::Hardware` on `platforms/host`, Home page with lanes, keys and pads. | Sim scripts with `expect_*` checks and golden screenshots; the every-control-on-every-page test from section 5; CI job |
 | 3. First boot on a Tracker | MK66 entry point, `.ptf`, the way back to the tracker firmware. | Boots, shows Home, returns to the tracker firmware. On a device I can afford to recover with the pinhole |
 | 4. Recording on the device | Audio in and out, latency measurement, metronome, the 0.1 feature list. | `Profiler` audio load per block with four tracks overdubbing; a listening test, written up step by step |
 | 5. Files | Project format, save, load, WAV export, as jobs. | Round-trip tests on the host (byte-identical save, load, save); no audio dropout while saving, measured on the device |
 | 6. Release 0.1 | README, reference, device test checklist. | The checklist, run on hardware |
-| 7 onward | The "later" list in section 7, one change each. | Per change |
+| 7 onward | The "later" list in section 8, one change each. | Per change |
 
 Phases 1 and 2 need no device, so most of the looper exists and is tested before anything is flashed.
 
-## 10. Safety
+## 11. Safety
 
 A looper firmware replaces the tracker firmware on someone's instrument. So:
 
@@ -204,7 +275,7 @@ A looper firmware replaces the tracker firmware on someone's instrument. So:
 - **The looper never writes the tracker's files.** Its projects live in their own folder on the card; it doesn't touch `mtConfig`, projects or instruments.
 - **Releases say what they were tested on.** The same rule as the tracker firmware's PR template: never claim a test that wasn't run.
 
-## 11. Open decisions
+## 12. Open decisions
 
 My defaults are in bold; say if you want any of them different.
 
