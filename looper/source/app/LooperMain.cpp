@@ -8,7 +8,8 @@
 #include <cstring>
 
 #ifndef LOOPER_MEMORY_BYTES
-#define LOOPER_MEMORY_BYTES (15u * 1024u * 1024u)
+// The SDRAM is 16 MB; the platform keeps a few KB of it for USB audio.
+#define LOOPER_MEMORY_BYTES (0xFF0000u)
 #endif
 
 namespace

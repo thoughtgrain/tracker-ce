@@ -32,10 +32,13 @@ class FilePage final : public Page
 class SystemPage final : public Page
 {
   public:
-    void init(const char* version, uint32_t loopBytes)
+    // `buffer` is working room for the card test: 4-byte aligned, kTestBlock bytes.
+    static constexpr uint32_t kTestBlock = 16 * 1024;
+    void init(const char* version, uint32_t loopBytes, uint8_t* buffer)
     {
         version_ = version;
         loopBytes_ = loopBytes;
+        buffer_ = buffer;
     }
     const char* title() const override { return "System"; }
     void enter(Ui&) override;
@@ -53,6 +56,11 @@ class SystemPage final : public Page
     int count_ = 0, selected_ = 0;
     bool armed_ = false;
     uint32_t armedMs_ = 0;
+
+    void testCard(Ui&);
+    uint8_t* buffer_ = nullptr;
+    uint32_t writeKbs_ = 0, readKbs_ = 0; // 0 until the test has run
+    bool testFailed_ = false;
 };
 
 } // namespace looper

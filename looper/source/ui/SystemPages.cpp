@@ -191,6 +191,11 @@ bool SystemPage::key(Ui& ui, int index, bool down)
 {
     if (!down)
         return true;
+    if (index == 0)
+    {
+        testCard(ui);
+        return true;
+    }
     if (index != 7)
         return false;
     if (count_ == 0)
@@ -210,6 +215,60 @@ bool SystemPage::key(Ui& ui, int index, bool down)
     armedMs_ = ui.nowMs;
     ui.say("Press again to flash it. Unsaved loops are lost");
     return true;
+}
+
+// How fast this card moves audio, measured the way the looper uses it: one file, big aligned
+// blocks. Stereo 16-bit audio is 172 KB a second per track, so this is the number that says
+// how many tracks could play from the card instead of from memory. It blocks the panel for a
+// few seconds; the loops keep playing, which is the load the number should be measured under.
+void SystemPage::testCard(Ui& ui)
+{
+    constexpr char kFile[] = "/Looper/cardtest.tmp";
+    constexpr uint32_t kBlocks = 128; // 2 MB
+    FileSystem* fs = ui.platform->getFileSystem();
+    Timer* timer = ui.platform->getTimer();
+    writeKbs_ = readKbs_ = 0;
+    testFailed_ = true;
+    if (!fs->isSdCardInserted())
+    {
+        ui.say("No SD card");
+        return;
+    }
+    fs->mkdir(0, "/Looper");
+    if (fs->exists(kFile))
+        fs->remove(kFile);
+    for (uint32_t i = 0; i < kTestBlock; i++)
+        buffer_[i] = (uint8_t)(i * 31 + 7);
+
+    auto [okWrite, out] = fs->openFile(kFile, FileSystem::kWriteCreateNew);
+    if (!okWrite)
+    {
+        ui.say("Can't write to the card");
+        return;
+    }
+    uint32_t started = timer->millis();
+    bool ok = true;
+    for (uint32_t b = 0; b < kBlocks && ok; b++)
+        ok = fs->writeFile(buffer_, kTestBlock, out) == (int32_t)kTestBlock;
+    fs->closeFile(out);
+    uint32_t took = timer->millis() - started;
+    if (ok)
+        writeKbs_ = kBlocks * (kTestBlock / 1024) * 1000 / (took ? took : 1);
+
+    auto [okRead, in] = fs->openFile(kFile, FileSystem::kRead);
+    if (ok && okRead)
+    {
+        started = timer->millis();
+        for (uint32_t b = 0; b < kBlocks && ok; b++)
+            ok = fs->readFile(buffer_, kTestBlock, in) == (int32_t)kTestBlock;
+        took = timer->millis() - started;
+        fs->closeFile(in);
+        if (ok)
+            readKbs_ = kBlocks * (kTestBlock / 1024) * 1000 / (took ? took : 1);
+    }
+    fs->remove(kFile);
+    testFailed_ = !ok;
+    ui.say(ok ? "Card test done" : "The card test failed");
 }
 
 bool SystemPage::encoder(Ui&, int delta)
@@ -244,6 +303,18 @@ void SystemPage::draw(Ui& ui)
     row("SD card", ui.platform->getFileSystem()->isSdCardInserted() ? "In" : "None");
     snprintf(text, sizeof(text), "%u of 2040 words", (unsigned)g.lastWords());
     row("Screen", text);
+    if (writeKbs_ > 0 || readKbs_ > 0)
+    {
+        // 172 KB/s is one stereo track.
+        snprintf(text, sizeof(text), "write %u, read %u KB/s", (unsigned)writeKbs_, (unsigned)readKbs_);
+        row("Card speed", text);
+        snprintf(text, sizeof(text), "%u tracks' worth of reading", (unsigned)(readKbs_ / 172));
+        row("", text);
+    }
+    else
+    {
+        row("Card speed", testFailed_ ? "Test failed" : "Not tested yet");
+    }
     if (view.dropped.load() > 0 || g.overflows() > 0)
     {
         snprintf(text, sizeof(text), "%u commands, %u frames", (unsigned)view.dropped.load(), (unsigned)g.overflows());
@@ -274,6 +345,7 @@ void SystemPage::draw(Ui& ui)
 void SystemPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
     const bool live = armed_ && ui.nowMs - armedMs_ < 3000;
+    copyLabel(text[0], "Card test");
     copyLabel(text[7], live ? "Sure?" : "Flash");
     lit[7] = live;
 }

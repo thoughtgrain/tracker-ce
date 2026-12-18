@@ -34,6 +34,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     // The first slice of the loop memory is working room for the screen: decompressing the
     // fonts once, then one lane's waveform picture.
     uint8_t* scratch = memory;
+    static_assert(Gfx::kScratchBytes >= HomePage::kScratchBytes + SystemPage::kTestBlock, "scratch too small");
     const uint32_t scratchBytes = (Gfx::kScratchBytes + 3) & ~3u;
     engine_.init(memory + scratchBytes, bytes - scratchBytes);
 
@@ -46,7 +47,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     ui_.reset();
     project_.init(&ui_, platform->getFileSystem());
     file_.init(&project_);
-    system_.init("Tracker Looper " LOOPER_VERSION, bytes - scratchBytes);
+    system_.init("Tracker Looper " LOOPER_VERSION, bytes - scratchBytes, scratch + ((HomePage::kScratchBytes + 3) & ~3u));
 
     Sgtl5000* codec = platform->getCodecAudio();
     codec->setInputType(Sgtl5000::kLineIn);

@@ -57,6 +57,8 @@ screenshot 14-saving.png
 wait 3000
 screenshot 15-saved.png
 press config
+press s1
+wait 200
 wait 200
 screenshot 16-system.png
 press perform
