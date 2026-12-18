@@ -1,0 +1,228 @@
+// The looper's audio engine: four stereo tracks on one bar clock, each with its own chain
+// (Tape > Grain > Filter > Color > Echo), one shared reverb, a metronome and the input.
+//
+// Threads. render() runs in the audio interrupt. The main loop talks to it only through
+// post(), a single-producer queue drained at the top of each block, and reads the published
+// views. A value read back right after a post() is still the old one: draw from the views,
+// never from what you just asked for. service() is the main loop's half: it zeroes returned
+// memory and rebuilds waveform peaks, a slice at a time.
+//
+// Time. A loop's length is a whole number of bars and its position advances by exactly the
+// block size while the transport runs, so tracks can't drift apart: there is no per-track
+// clock to drift. The first take sets the bar (or the tempo does, with the metronome on).
+#ifndef LOOPER_ENGINE_H_
+#define LOOPER_ENGINE_H_
+
+#include "Fx.h"
+#include "Params.h"
+#include "Tape.h"
+
+namespace looper
+{
+enum class TrackState : uint8_t
+{
+    kEmpty,
+    kCountIn,    // the first take is waiting for its bar of click
+    kRecording,  // first take; `closing` in the view once the end is decided
+    kPlaying,
+    kOverdubbing,
+    kStopped,
+    kLoading, // the main loop is filling the track from a file
+};
+
+// What the main loop can see of a track. All written by the audio interrupt.
+struct TrackView
+{
+    std::atomic<TrackState> state{ TrackState::kEmpty };
+    std::atomic<uint32_t> length{ 0 };   // frames; while recording, frames so far
+    std::atomic<uint32_t> position{ 0 }; // where the tape head reads
+    std::atomic<uint32_t> peakSerial{ 0 }; // changes whenever the waveform peaks did
+    std::atomic<uint8_t> level{ 0 };     // output meter, 0..255
+    std::atomic<uint8_t> undo{ 0 };      // 0 nothing, 1 can undo, 2 can redo
+    std::atomic<bool> muted{ false };
+    std::atomic<bool> closing{ false };  // recording on to the bar line
+    std::atomic<uint32_t> countIn{ 0 };  // frames of count-in left
+};
+
+struct EngineView
+{
+    std::atomic<bool> running{ true };
+    std::atomic<uint32_t> barFrames{ 0 };   // 0 until something sets the bar
+    std::atomic<uint32_t> barPosition{ 0 }; // frames into the current bar
+    std::atomic<uint16_t> tempoTenths{ 1200 };
+    std::atomic<uint8_t> inputLevel{ 0 };
+    std::atomic<uint8_t> outputLevel{ 0 };
+    std::atomic<uint32_t> freeFrames{ 0 }; // recording room left in memory
+    std::atomic<uint32_t> dropped{ 0 };    // commands lost to a full queue (should stay 0)
+};
+
+class Engine
+{
+  public:
+    enum Command : uint8_t
+    {
+        kRecord,    // track: record, close the take, overdub, stop overdubbing
+        kPlayStop,  // track
+        kMute,      // track
+        kClear,     // track
+        kUndo,      // track: undo or redo the last overdub
+        kJump,      // track, a = eighth of the loop to jump to, staying in time
+        kSetParam,  // track, a = Param, b = value
+        kSetGlobal, // a = Global, b = value
+        kTransport, // stop everything, or start from bar 1
+        kClearAll,
+        kReserve, // track, a = frames: take memory for a load; the track becomes kLoading
+        kLoaded,  // track, a = length in frames, b = bar length or 0: the load is a loop now
+    };
+
+    // Bytes of `memory` the engine keeps for itself before the loop pool starts.
+    static uint32_t reservedBytes();
+
+    // Main loop, before the first render(). `memory` is 4-byte aligned and stays valid.
+    void init(uint8_t* memory, uint32_t bytes);
+
+    // Main loop. False if the queue is full (the command is dropped and counted).
+    bool post(Command command, uint8_t track = 0, int32_t a = 0, int32_t b = 0);
+    // Main loop, every pass. True while there is still background work to do.
+    bool service();
+
+    // Audio interrupt. `input` is kBlock interleaved stereo frames, or nullptr for silence.
+    void render(const int16_t* input, int16_t* left, int16_t* right);
+
+    // Main loop, read-only.
+    const TrackView& track(int index) const { return views_[index]; }
+    const EngineView& view() const { return view_; }
+    uint8_t param(int track, Param id) const { return params_[track][id].load(std::memory_order_relaxed); }
+    int16_t global(Global id) const { return globals_[id].load(std::memory_order_relaxed); }
+    // Loudest sample of each waveform cell (kPeakFrames frames), 0..255.
+    const uint8_t* peaks(int track) const { return peaks_[track]; }
+    static constexpr uint32_t kPeakShift = 9;
+    static constexpr uint32_t kPeakFrames = 1u << kPeakShift;
+
+    // Reading a loop out, for saving. Only while the track isn't recording or overdubbing;
+    // a playing track's chunk table doesn't change under a reader (don't undo meanwhile).
+    bool readFrames(int track, uint32_t start, int16_t* dest, uint32_t frames) const;
+    // Filling a loop in. Post kReserve, wait for the track's state to read kLoading, write
+    // the audio with loadWrite from the main loop, then post kLoaded.
+    bool loadWrite(int track, uint32_t start, const int16_t* frames, uint32_t count);
+
+  private:
+    struct Message
+    {
+        uint8_t command;
+        uint8_t track;
+        int32_t a;
+        int32_t b;
+    };
+
+    struct Grain
+    {
+        bool active = false;
+        int64_t at = 0;   // read position in frames, 32.32
+        int64_t step = 0; // frames per frame, 32.32
+        uint32_t age = 0, length = 0;
+        float panL = 0.5f, panR = 0.5f;
+    };
+    static constexpr int kGrains = 6;
+
+    struct Track
+    {
+        TrackState state = TrackState::kEmpty;
+        Tape tape;
+        uint32_t length = 0;     // frames in the loop
+        uint32_t position = 0;   // the bar clock's place in the loop, at the block's first frame
+        uint32_t startPhase = 0; // position when the transport starts from bar 1
+        uint32_t recorded = 0;   // frames written in the take so far
+        uint32_t target = 0;     // take length once it's decided, else 0
+        uint32_t countIn = 0;    // frames of count-in left
+        uint32_t blend = 0;      // frames of the loop start still to blend with the live input
+
+        // tape head
+        int64_t head = 0; // frames, 32.32
+        uint32_t sliceStart = 0, sliceLength = 0;
+        bool locked = true;
+        float lastL = 0.0f, lastR = 0.0f; // what a jump fades out from
+        uint32_t declick = 0;
+        float wowPhase = 0.0f, flutterPhase = 0.0f;
+        float playGain = 0.0f; // fades the tape in and out on play and stop
+
+        // overdub
+        float dubGain = 0.0f; // ramps 0..1 at the punch points
+        bool dubbing = false; // the gain is heading up, not down
+        bool undoStarted = false;
+        uint32_t undoStart = 0, undoCount = 0; // the run of frames whose old audio was kept
+        bool undoValid = false, undone = false;
+        uint32_t fixChunk[2] = { 0, 0 };
+        int fixCount = 0;
+        uint32_t fixCursor = 0;
+
+        uint8_t peakNow = 0;
+        uint8_t meter = 0;
+
+        // chain
+        Grain grains[kGrains];
+        float grainClock = 0.0f;
+        Filter filter;
+        Color color;
+        Echo echo;
+        Motion motion;
+        Rng rng;
+        float gainL = 0.0f, gainR = 0.0f, send = 0.0f;
+        bool muted = false;
+    };
+
+    void drain();
+    void handle(const Message& m);
+    void record(int index);
+    void closeTake(int index, uint32_t length, uint32_t offset);
+    void startOverdub(Track& t);
+    void finishUndo(Track& t);
+    void fixUndoEdges(Track& t);
+    void clear(int index);
+    void setBar(uint32_t frames);
+    bool anyLoop() const;
+    bool anyOtherLoop(int index) const;
+    float value(int track, Param id, float motion, Param target) const;
+
+    void writeInput(int index, const float* inL, const float* inR);
+    void readTape(int index, float* left, float* right, float motion, Param target);
+    void addGrains(int index, float mix, float* left, float* right, float motion, Param target);
+    void click(float* left, float* right);
+    int16_t* frameAt(const Tape& tape, uint32_t frame) const;
+    void sampleAt(const Track& t, int64_t at, float& left, float& right) const;
+    void publish();
+
+    Pool pool_;
+    Track tracks_[kTracks];
+    TrackView views_[kTracks];
+    EngineView view_;
+    std::atomic<uint8_t> params_[kTracks][kParamCount];
+    std::atomic<int16_t> globals_[kGlobalCount];
+    uint8_t* peaks_[kTracks] = {};
+    std::atomic<uint8_t> rescan_[kTracks]; // main loop: rebuild this track's peaks
+    uint32_t rescanCell_[kTracks] = {};
+
+    Space space_;
+
+    // bar clock
+    bool running_ = true;
+    uint64_t clock_ = 0; // frames since the transport started
+    uint32_t barFrames_ = 0;
+    uint32_t barPosition_ = 0;
+    bool barFromTempo_ = false;
+    float clickPhase_ = 0.0f;
+    float clickFreq_ = 0.0f;
+    uint32_t clickAge_ = 100000;
+
+    // command queue (single producer: the main loop)
+    static constexpr uint32_t kQueue = 64;
+    Message queue_[kQueue];
+    std::atomic<uint32_t> queueWrite_{ 0 };
+    std::atomic<uint32_t> queueRead_{ 0 };
+
+    uint8_t inputPeak_ = 0, outputPeak_ = 0;
+};
+
+} // namespace looper
+
+#endif

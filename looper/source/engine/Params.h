@@ -1,0 +1,122 @@
+// Every knob a track has, in one table. The engine reads the values, the pages draw the
+// names and the pads step through them, so a parameter is added here and nowhere else.
+//
+// Values are 0..max integers (mostly 0..100, the way the Tracker shows them). The ids are
+// stored in project files: add new ones at the end of their group's range, never reorder.
+#ifndef LOOPER_PARAMS_H_
+#define LOOPER_PARAMS_H_
+
+#include <cstdint>
+
+namespace looper
+{
+// A track's chain, in signal order. Mix comes last and Motion modulates the others.
+enum Device : uint8_t
+{
+    kDevTape,
+    kDevGrain,
+    kDevFilter,
+    kDevColor,
+    kDevEcho,
+    kDevMotion,
+    kDevMix,
+    kDeviceCount
+};
+
+enum Param : uint8_t
+{
+    kTapeSpeed,  // 0..100: -2x .. +2x, 50 = stopped, 75 = as recorded
+    kTapeSlice,  // 0 off, 1..5: repeat 1/2, 1/4, 1/8, 1/16, 1/32 of the loop
+    kTapeWow,    // tape wobble depth
+    kGrainMix,   // 0 = the tape alone, 100 = grains alone
+    kGrainSize,  // 20..400 ms
+    kGrainDensity,
+    kGrainSpread, // how far from the playhead grains start
+    kGrainPitch,  // 0..48: -24..+24 semitones
+    kFilterCutoff,
+    kFilterReso,
+    kFilterMode, // 0 low-pass, 1 band-pass, 2 high-pass
+    kColorDrive,
+    kColorCrush,
+    kColorTilt, // 50 = flat; below darker, above brighter
+    kEchoMix,
+    kEchoTime, // 0..7: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4, 1 bar
+    kEchoFeedback,
+    kEchoTone,
+    kMotionRate,
+    kMotionDepth,
+    kMotionShape,  // 0 sine, 1 triangle, 2 steps (random), 3 drift (smoothed random)
+    kMotionTarget, // 0 off, then kMotionTargets[]
+    kLevel,
+    kPan, // 50 = centre
+    kSpaceSend,
+    kParamCount
+};
+
+struct ParamInfo
+{
+    const char* name;
+    Device device;
+    uint8_t def;
+    uint8_t max;
+};
+
+// What Motion can move. Index 0 is "off".
+constexpr Param kMotionTargets[] = { kParamCount, kFilterCutoff, kTapeSpeed, kGrainSpread,
+                                     kGrainPitch, kPan,          kEchoMix,   kLevel,
+                                     kColorCrush, kGrainSize };
+constexpr int kMotionTargetCount = sizeof(kMotionTargets) / sizeof(kMotionTargets[0]);
+
+constexpr ParamInfo kParams[kParamCount] = {
+    { "Speed", kDevTape, 75, 100 },     { "Slice", kDevTape, 0, 5 },
+    { "Wow", kDevTape, 0, 100 },        { "Mix", kDevGrain, 0, 100 },
+    { "Size", kDevGrain, 40, 100 },     { "Density", kDevGrain, 50, 100 },
+    { "Spread", kDevGrain, 20, 100 },   { "Pitch", kDevGrain, 24, 48 },
+    { "Cutoff", kDevFilter, 100, 100 }, { "Reso", kDevFilter, 0, 100 },
+    { "Mode", kDevFilter, 0, 2 },       { "Drive", kDevColor, 0, 100 },
+    { "Crush", kDevColor, 0, 100 },     { "Tilt", kDevColor, 50, 100 },
+    { "Mix", kDevEcho, 0, 100 },        { "Time", kDevEcho, 3, 7 },
+    { "Feedback", kDevEcho, 40, 100 },  { "Tone", kDevEcho, 60, 100 },
+    { "Rate", kDevMotion, 30, 100 },    { "Depth", kDevMotion, 0, 100 },
+    { "Shape", kDevMotion, 0, 3 },      { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
+    { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
+    { "Space", kDevMix, 0, 100 },
+};
+
+constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",  "Filter", "Color",
+                                                     "Echo",  "Motion", "Mix" };
+
+// Settings shared by all tracks (Engine::kSetGlobal).
+enum Global : uint8_t
+{
+    kTempo,       // 40..240 bpm; only sets the bar while no loop exists
+    kMetronome,   // 0 off, 1 on: click, a one-bar count-in and whole-bar first takes
+    kClickLevel,  // 0..100
+    kInputGain,   // 0..100, 50 = unity
+    kMonitor,     // 0 off, 1 on: the input goes to the output
+    kSpaceSize,   // reverb decay
+    kSpaceDamp,
+    kSpaceReturn,
+    kMasterLevel,
+    kLatency, // frames an overdub is placed back by (the codec's round trip)
+    kGlobalCount
+};
+
+struct GlobalInfo
+{
+    const char* name;
+    int16_t def;
+    int16_t min;
+    int16_t max;
+};
+
+constexpr GlobalInfo kGlobals[kGlobalCount] = {
+    { "Tempo", 120, 40, 240 },    { "Metronome", 0, 0, 1 },  { "Click", 60, 0, 100 },
+    { "Input", 50, 0, 100 },      { "Monitor", 1, 0, 1 },    { "Size", 60, 0, 100 },
+    { "Damp", 40, 0, 100 },       { "Return", 80, 0, 100 },  { "Master", 80, 0, 100 },
+    { "Latency", 0, 0, 2000 },
+};
+
+} // namespace looper
+
+#endif

@@ -1,0 +1,150 @@
+// The effects in a track's chain after the tape and grains, and the reverb all tracks share.
+//
+// Everything here runs in the audio interrupt: single-precision floats only, no heap, no
+// library calls that could turn into double maths. Delay memory is handed in by the engine
+// (it lives in external RAM), so nothing here owns a buffer.
+#ifndef LOOPER_FX_H_
+#define LOOPER_FX_H_
+
+#include "Tape.h"
+
+#include <cmath>
+
+namespace looper
+{
+#ifdef LOOPER_SAMPLE_RATE
+constexpr float kSampleRate = LOOPER_SAMPLE_RATE;
+#else
+constexpr float kSampleRate = 44100.0f;
+#endif
+
+inline float clampf(float v, float lo, float hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+// Cheap, smooth saturation: exactly x for small x, levels off at +-1.
+inline float softClip(float x)
+{
+    if (x > 1.5f)
+        return 1.0f;
+    if (x < -1.5f)
+        return -1.0f;
+    return x - (4.0f / 27.0f) * x * x * x;
+}
+
+// 2^(semitones/12) without powf: good to a few cents over +-24 semitones.
+float pitchRatio(float semitones);
+
+struct Rng
+{
+    uint32_t s = 0x2545F491u;
+    uint32_t next()
+    {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        return s;
+    }
+    float unit() { return (float)(next() >> 8) * (1.0f / 16777216.0f); } // 0..1
+    float bipolar() { return unit() * 2.0f - 1.0f; }
+};
+
+// State-variable filter (trapezoidal), stereo. Stable at any cutoff and resonance.
+class Filter
+{
+  public:
+    // cutoff and reso 0..1, mode 0 low-pass, 1 band-pass, 2 high-pass
+    void set(float cutoff, float reso, int mode);
+    void process(float* left, float* right);
+    void reset() { ic1_[0] = ic1_[1] = ic2_[0] = ic2_[1] = 0.0f; }
+
+  private:
+    float g_ = 0.0f, k_ = 2.0f;
+    float a1_ = 0.0f, a2_ = 0.0f, a3_ = 0.0f;
+    float ic1_[2] = {}, ic2_[2] = {};
+    int mode_ = 0;
+    bool bypass_ = true;
+};
+
+// Drive (saturation), Crush (sample-rate reduction) and Tilt (dark/bright).
+class Color
+{
+  public:
+    void set(float drive, float crush, float tilt);
+    void process(float* left, float* right);
+
+  private:
+    float pre_ = 1.0f, post_ = 1.0f;
+    float hold_ = 1.0f, phase_ = 0.0f;
+    float heldL_ = 0.0f, heldR_ = 0.0f;
+    float lowGain_ = 1.0f, highGain_ = 1.0f;
+    float lpL_ = 0.0f, lpR_ = 0.0f;
+    bool drive_ = false, crush_ = false, tilt_ = false;
+};
+
+// Stereo delay whose time glides like tape when it changes.
+class Echo
+{
+  public:
+    static constexpr uint32_t kFrames = 65536; // 1.49 s, a power of two
+    void init(int16_t* memory) // kFrames * 2 samples, zeroed
+    {
+        line_ = memory;
+    }
+    void set(float mix, float delayFrames, float feedback, float tone);
+    void process(float* left, float* right);
+    bool idle() const { return mix_ <= 0.0f && target_ <= 0.0f && tail_ == 0; }
+
+  private:
+    int16_t* line_ = nullptr;
+    uint32_t write_ = 0;
+    float delay_ = 11025.0f, wantDelay_ = 11025.0f;
+    float mix_ = 0.0f, target_ = 0.0f;
+    float feedback_ = 0.0f, toneCoef_ = 1.0f;
+    float lpL_ = 0.0f, lpR_ = 0.0f;
+    uint32_t tail_ = 0; // blocks left to run after the mix reaches zero, so repeats die out
+};
+
+// Slow modulation source: one per track.
+class Motion
+{
+  public:
+    // rate 0..1 (0.05 Hz .. 12 Hz), shape 0 sine, 1 triangle, 2 steps, 3 drift. Returns -1..1.
+    float next(float rate, int shape);
+
+  private:
+    float phase_ = 0.0f;
+    float held_ = 0.0f, from_ = 0.0f;
+    Rng rng_;
+};
+
+// The reverb every track sends to: four delay lines feeding each other, two diffusers in
+// front. Small enough for an M4, long enough to sit behind four loops.
+class Space
+{
+  public:
+    static constexpr uint32_t kMemoryFloats = 16384;
+    void init(float* memory); // kMemoryFloats floats, zeroed
+    void set(float size, float damp);
+    // in: the summed sends; out: the wet signal, added to left and right
+    void process(const float* inLeft, const float* inRight, float* left, float* right, float gain);
+
+  private:
+    struct Line
+    {
+        float* data;
+        uint32_t length;
+        uint32_t pos;
+    };
+    Line lines_[4];
+    Line diffusers_[2];
+    float feedback_ = 0.7f, damp_ = 0.3f;
+    float lp_[4] = {};
+    bool silent_ = true;
+    uint32_t quiet_ = 0;
+};
+
+} // namespace looper
+
+#endif
