@@ -1,5 +1,127 @@
-# Looper
+# Tracker Looper
 
-A plan for a 4-track looper firmware for the original Polyend Tracker, built on this repo's `platforms/mk66` hardware layer.
+A four-track looper firmware for the original Polyend Tracker. It replaces the tracker firmware while it's flashed (the bootloader is untouched, so you can always go back), and it's written from scratch on this repo's `platforms/mk66` hardware layer. [Retrack](https://github.com/math0ne/retrack-tracker) was the inspiration for what a looper on this panel could be; none of its code is here. [`PLAN.md`](PLAN.md) has the reasoning.
 
-Nothing is built yet. Start with [`PLAN.md`](PLAN.md): what it is, why it's written from scratch on the CE core, with Retrack as the inspiration, the architecture, what I have to measure first, and the phases.
+## Where it stands
+
+It runs. In the host simulator I can record four loops, overdub, undo, run each one through its own effect chain, save a project, load it back, and record a loop longer than the Tracker's memory. The firmware image for the original Tracker builds and fits with lots of room.
+
+**It has not run on a real Tracker yet.** I don't have one on this side of the screen, so everything below is what I could prove without hardware:
+
+| Check | Result |
+| :--- | :--- |
+| Engine tests on the host (ASan, UBSan, `-Werror`) | 60 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect |
+| Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
+| Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page |
+| Simulator: long loop (`tests/sim/long.txt`) | 40 s recorded into 15 s of memory, saved, cleared, loaded, played: no holes in the audio or the saved WAV |
+| ARM build, original Tracker | Flash 189 KB of 1 MB, RAM 111 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
+| On a Tracker | **Not done.** Boot, display, pads, codec levels, CPU load and SD speed are all unmeasured |
+
+The simulated hardware is the Tracker+ board (that's what `platforms/host` models). The looper only talks to the `Platform` interface, which is the same on both, but "it works in the simulator" is not "it works on an OG".
+
+### What I'd check first on a device
+
+1. **Does it boot and draw.** If the screen stays black, use the Tracker's own firmware recovery (the pinhole) and flash the tracker firmware again; nothing here touches the bootloader.
+2. **System page → Card test.** It measures your card's read and write speed. One stereo track is 172 KB/s; the number tells you how many long tracks the card can feed.
+3. **CPU.** Four tracks with every device on is a lot of float maths for a 180 MHz Cortex-M4 reading from SDRAM. If audio breaks up, it shows first with Grain on all four tracks.
+4. **Latency.** Input page → Latency moves overdubs earlier by the codec's round trip. It's 0 until someone measures it.
+5. **Input level.** Line in is set to the codec's lowest gain step. That may be too quiet.
+
+## Build it
+
+```sh
+make -C looper test      # engine and pager tests
+make -C looper sim       # looper/host/build/looper-sim (headless)
+looper/tests/sim/run.sh  # the scripted sessions, with screenshots in looper/build-test/sim
+make -C looper device TOOLCHAIN=/path/to/gcc-arm-none-eabi-10.3-2021.10/bin/arm-none-eabi-
+```
+
+The device build writes `looper/build-device/TrackerLooper_0.1-dev.ptf`. CI builds it on every push to the looper (the `Looper` workflow, artifact `tracker-looper-original`).
+
+To try it in a window with your keyboard as the panel: `make -C looper/host WINDOW=1` (needs SDL2), then `looper/host/build-window/looper-sim --card card.img`. `platforms/host/README.md` has the key map and how to make a card image.
+
+To flash: put the `.ptf` in `/Firmware` on the SD card and flash it from the tracker firmware's Config page, like any firmware. To go back: Config key → System page → pick a `.ptf` → Flash, twice.
+
+## How it's played
+
+The pad grid is the four tracks: **a row is a track, on every page.**
+
+| Control | What it does |
+| :--- | :--- |
+| Pads, column 1 | Record. Press again to close the loop; again to overdub; again to stop overdubbing |
+| Pads, column 2 | Play / stop that track |
+| Pads, column 3 | Mute |
+| Pads, column 4 | Undo / redo the last overdub |
+| Pads, columns 5–12 | The track's strip. On most pages: jump to that eighth of the loop, in time. On a chain page: eight positions of the selected knob for that track |
+| Screen keys | What the label above them says, for the selected track |
+| Encoder | The value in focus (on Loops: the track's level, or tempo after tapping) |
+| Up / Down | Select a track (pressing any pad of a row selects it too) |
+| Left / Right | On a chain page: previous / next device |
+| Rec | Record / overdub the selected track |
+| Play | Transport: stop everything, or start it all from bar 1. Shift + Play: metronome |
+| Delete | Clear the selected track (press twice). Shift + Delete: clear all |
+| Copy | Duplicate the selected track into the next empty one, effects and all |
+| Pattern | Loops (home) |
+| Note / Instr | Tape / Grain |
+| FX1 / FX2 | Filter, then Color / Echo, then Motion |
+| Master | Mix, then Space (the shared reverb) and master level |
+| Params | Walk the whole chain, device by device |
+| S.Rec | Input: gain, monitoring, metronome, tempo, latency |
+| File | Projects: 32 slots |
+| Config | System: card test, memory, the way back to the tracker firmware |
+
+Perform, Song, S.Load, S.Play, S.Edit and Insert don't have their function yet. They say so on screen when pressed: no key does nothing silently.
+
+Pad lights mean one thing each: off is nothing there, dim is there and idle, lit is on, bright is happening now, blinking is waiting for the bar line.
+
+**The first loop sets the bar.** With the metronome off, whatever you record becomes 1, 2, 4… bars at a playable tempo. With it on, you get a one-bar count-in and whole-bar takes at the tempo you set. Every later take is rounded to the nearest whole bar and keeps recording up to the bar line if you press early, so loops can't drift: there is one clock, and a loop's position is derived from it.
+
+## The chain
+
+Each track has its own chain, in this order, and every knob is per track:
+
+**Tape → Grain → Filter → Color → Echo → Mix**, with **Motion** modulating one parameter of your choice, and one shared **Space** reverb fed by each track's send.
+
+- **Tape** is the loop's own playback head: speed from −2× to +2× through zero (the strip's eight pads are −2, −1, −½, stop, ½, 1, 1½, 2), Slice (repeat a half, quarter… thirty-second of the loop from where the head is), and Wow.
+- **Grain** plays six grains out of the loop itself: mix, size, density, spread, pitch (±2 octaves).
+- **Filter** is a state-variable filter: cutoff, resonance, low/band/high-pass.
+- **Color** is drive, crush and a tilt EQ.
+- **Echo** is a tape-style delay whose times are divisions of the bar, with feedback and tone.
+- **Motion** is a slow modulator (sine, triangle, steps, drift) aimed at cutoff, speed, grain spread or pitch, pan, echo mix, level, crush or grain size.
+
+A chain page shows one device for all four tracks at once: rows are tracks, columns are knobs. Shift + encoder turns the knob on all four; key 8 resets the device (Shift: on all tracks). That matrix, with a pad strip per track, is the part that's meant to feel like this hardware and nothing else.
+
+Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
+
+## Long loops
+
+The Tracker has 16 MB of loop memory: about 83 seconds of stereo shared by four tracks and their undo. That's fine for bar loops and nowhere near enough for long takes, so loops can be longer than memory:
+
+- The engine keeps a loop as a table of 0.37 s chunks. A pager in the main loop keeps the chunks near each tape head in memory and moves the rest to a working file per track on the card (`/Looper/live/`). It reads ahead of the head in whichever direction it's moving.
+- Nothing touches the card until memory runs low. Short loops behave exactly as they would without it.
+- A chunk only leaves memory when the card holds an identical copy, and the audio side refuses to let go of anything under a head. An overdub pass longer than memory carries on without undo rather than stopping.
+- The longest loop is 6 min 20 s per track (the size of the chunk table).
+
+What it costs: a jump (pad strip, slice) to audio that's on the card plays a short gap until it's fetched, and grains only see the part of a long loop that's in memory. The System page counts gaps. How well this holds up with four long tracks depends on the card's real speed, which is exactly what the card test is for.
+
+## Projects
+
+A project is a folder on the card, `/Looper/01` … `/Looper/32`: one stereo 16-bit WAV per track and a `project.txt` with every knob. The WAVs are ordinary files: they open in a DAW and load as samples in the tracker firmware. Saving and loading run in slices while the loops keep playing.
+
+## What isn't here yet
+
+- MIDI (clock in and out, foot-switch actions), the mic and FM radio as sources, codec gain control.
+- The pages behind Perform, Song, S.Load, S.Play and S.Edit.
+- The plan's "hold a key and turn" gesture, and its single binding table that generates the control reference; the controls currently live in `source/ui/App.cpp` and the pages.
+- A card pulled while long loops are playing from it: the audio that was on the card is gone, and the looper doesn't yet say so.
+
+## Layout
+
+```
+looper/
+  source/engine/   Engine (tracks, clock, record/overdub/undo), Fx, Pager, Params. No hardware, no heap.
+  source/ui/       Gfx (display lists), pages, App (the panel), Project, CardReels
+  source/app/      LooperMain: the Tracker interface platforms/mk66 links against
+  host/            the simulator build (platforms/host with the looper in place of core/)
+  tests/           engine_test, pager_test, sim/ scripts
+```
