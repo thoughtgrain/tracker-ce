@@ -137,6 +137,10 @@ Module* resolve(const char* name, void* storage, size_t storageBytes, int slot, 
     snprintf(path, sizeof(path), "%s/%s", folder(fs).c_str(), name);
 
     alignas(4) PtfxHeader header;
+#ifdef TRACKER_HOST
+    // A .ptfx is ARM machine code; the host simulator can't run it, so the slot shows "missing".
+    return nullptr;
+#endif
     FileSystem::FileHandle file = nullptr;
     if (!readHeader(fs, path, header, &file))
         return nullptr;

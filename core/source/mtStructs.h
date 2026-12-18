@@ -597,6 +597,16 @@ enum SaturationType
     kSaturationTypeEnd
 };
 
+// strInstrument is written to .pti and project files as raw bytes, pointer included, so the
+// pointer has to stay 4 bytes. On the device it's a plain int16_t*. The host simulator runs on
+// 64-bit machines, so it uses a 4-byte stand-in that converts to and from int16_t*
+// (platforms/host/source/HostSamplePtr.h).
+#ifdef TRACKER_HOST
+#include "HostSamplePtr.h"
+#else
+typedef int16_t* SamplePtr;
+#endif
+
 //----------------------------------------------------------------------------------
 //----------------------------------------------------------------------------------
 //----------------------------------------------------------------------------------
@@ -609,7 +619,7 @@ struct strInstrument
         uint8_t type; //;
         char file_name[32];
 
-        int16_t* address;
+        SamplePtr address;
         uint32_t length; // = 0;
 
         uint16_t wavetable_window_size; // = 2048;

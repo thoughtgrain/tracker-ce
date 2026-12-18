@@ -49,9 +49,13 @@ static constexpr uint32_t kFileNamesPoolBytes =
 
 static_assert(kSampleLoaderScratchBaseOffset >= kSdStreamReservedBytes,
               "Sample Loader scratch overlaps sdStream audio preview buffer");
+// On a 64-bit host the pointer table doubles and the string pool shrinks to fit; the layout
+// checks are for the device.
+#ifndef TRACKER_HOST
 static_assert(kExplorerPtrsBytes == 32 * 1024, "Expected 32 KB pointer table");
 static_assert(kFileSelectionBytes == 8 * 1024, "Expected 8 KB selection bitmap");
 static_assert(kFileNamesPoolBytes == 408 * 1024, "Expected 408 KB packed string pool");
+#endif
 static_assert(kSampleLoaderScratchBaseOffset + kTotalSampleLoaderScratchBytes <=
                 SHARED_SCRATCH_MEMORY_SIZE,
               "Sample Loader scratch exceeds SHARED_SCRATCH_MEMORY_SIZE");

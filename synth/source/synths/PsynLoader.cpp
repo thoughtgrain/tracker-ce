@@ -40,7 +40,9 @@ class ArenaAllocator
         int32_t ownerPluginIdx;
         uint32_t pad;
     };
+#ifndef TRACKER_HOST // 64 bytes with 64-bit pointers; still a multiple of the alignment
     static_assert(sizeof(BlockHeader) == 32, "BlockHeader must be 32 bytes");
+#endif
 
     static constexpr uint32_t kBlockMagic = 0x5053424Cu; // "PSBL"
 
@@ -1193,6 +1195,10 @@ const PsynPluginApi* ensurePluginLoaded(PluginRecord& rec)
     {
         return nullptr;
     }
+#ifdef TRACKER_HOST
+    // A .psyn is ARM machine code; the host simulator can't run it (platforms/host/README.md).
+    return nullptr;
+#endif
 
     size_t loadedSize =
       rec.header.code_size + rec.header.rodata_size + rec.header.data_size;

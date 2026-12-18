@@ -418,6 +418,9 @@ static void cleanInvalidateDCache(void* addr, uint32_t size)
 
 void PtfxLoader::syncInstructionCache([[maybe_unused]] void* addr, [[maybe_unused]] uint32_t size)
 {
+#ifdef TRACKER_HOST
+    return;
+#endif
     asm volatile("dsb 0xf" ::: "memory");
     asm volatile("isb 0xf" ::: "memory");
 
@@ -486,6 +489,10 @@ bool PtfxLoader::loadPlugin(const char* filepath,
     outInit         = nullptr;
     outSetParam     = nullptr;
     outProcessBlock = nullptr;
+#ifdef TRACKER_HOST
+    // A .ptfx is ARM machine code; the host simulator can't run it (platforms/host/README.md).
+    return false;
+#endif
 
     FileSystem* fs = getFileSystem();
     if (!filepath || !fs)

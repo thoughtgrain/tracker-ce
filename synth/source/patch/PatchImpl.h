@@ -80,7 +80,7 @@ class PatchImpl final : public Patch
     static constexpr auto kPowerCurveCoeff = 2.5f;
     static constexpr auto kMacroDeltaThreshold = 0.1f;
 
-#if defined(UNIT_TESTS) || defined(REGRESSION_TESTS) || defined(__clang__)
+#if defined(UNIT_TESTS) || defined(REGRESSION_TESTS) || defined(__clang__) || defined(TRACKER_HOST)
     using optional_macrovalue_short_t = std::optional<paramvalue_short_t>;
 #else
     using optional_macrovalue_short_t = tiny::optional<paramvalue_short_t, 32768>;

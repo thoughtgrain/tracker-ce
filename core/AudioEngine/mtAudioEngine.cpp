@@ -1663,7 +1663,7 @@ playerEngine::playerEngine()
 {
     // bazuje na zadeklarowanych wyzej obiektach silnika i na tym ze obiekty playerEngine beda
     // umieszczone w tablicy(instrumentPlayer) na tej podstawie jest wyznaczany index(nChannel)
-    nChannel = ((uint32_t)this - (uint32_t)instrumentPlayer) / sizeof(playerEngine);
+    nChannel = ((uintptr_t)this - (uintptr_t)instrumentPlayer) / sizeof(playerEngine);
 
     for (int channel = 0; channel < AudioVoice::VoiceChannels::kChannelsCount; channel++)
     {

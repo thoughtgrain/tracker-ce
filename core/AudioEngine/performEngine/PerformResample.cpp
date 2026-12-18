@@ -45,7 +45,8 @@ uint8_t* firstFreeSampleByte()
             continue;
         uint32_t frames = sm.isStreamed ? sm.ramFrames : (sm.ramFrames > 0 ? sm.ramFrames : in.sample.length);
         uint32_t ch = (sm.isStereo || sm.address[strSampleMemory::kRight] != sm.address[strSampleMemory::kLeft]) ? 2 : 1;
-        uint8_t* e = reinterpret_cast<uint8_t*>(in.sample.address) + frames * ch * sizeof(int16_t);
+        uint8_t* e = reinterpret_cast<uint8_t*>(static_cast<int16_t*>(in.sample.address)) +
+                     frames * ch * sizeof(int16_t);
         if (e > end)
             end = e;
     }
