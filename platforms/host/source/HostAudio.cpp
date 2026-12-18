@@ -3,6 +3,7 @@
 #include "HostRuntime.h"
 #include "Tracker.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -17,6 +18,8 @@ uint32_t gInput[hostRuntime::kBlockSamples];
 std::vector<int16_t> gRecording;
 bool gRecordingOn = false;
 int gPeak = 0;
+float gToneHz = 0.0f, gToneLevel = 0.0f;
+double gTonePhase = 0.0, gTonePhaseRight = 0.0;
 
 void put16(FILE* f, uint16_t v)
 {
@@ -37,10 +40,30 @@ void init(Tracker* tracker)
     gTracker = tracker;
 }
 
+void setInputTone(float hz, float level)
+{
+    gToneHz = hz;
+    gToneLevel = level;
+}
+
 void renderBlock()
 {
     if (gTracker == nullptr)
         return;
+    for (int i = 0; i < hostRuntime::kBlockSamples; i++)
+    {
+        int16_t left = 0, right = 0;
+        if (gToneHz > 0.0f)
+        {
+            left = (int16_t)(std::sin(gTonePhase * 6.283185307179586) * gToneLevel * 32767.0);
+            right = (int16_t)(std::sin(gTonePhaseRight * 6.283185307179586) * gToneLevel * 32767.0);
+            gTonePhase += gToneHz / 44100.0;
+            gTonePhaseRight += gToneHz * 1.5 / 44100.0;
+            gTonePhase -= std::floor(gTonePhase);
+            gTonePhaseRight -= std::floor(gTonePhaseRight);
+        }
+        gInput[i] = (uint16_t)left | ((uint32_t)(uint16_t)right << 16);
+    }
     gTracker->updateInputAudioBuffers(gInput, nullptr, hostRuntime::kBlockSamples);
 
     UsbAudio* usbAudio = hostPlatform().getUsbAudio();

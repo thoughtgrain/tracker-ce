@@ -7,7 +7,6 @@ namespace
 constexpr uint32_t kBlendFrames = 256;  // 5.8 ms: the loop end runs into the live input
 constexpr uint32_t kDeclickFrames = 64; // 1.5 ms: bridges a jump of the tape head
 constexpr float kRampStep = 1.0f / 128.0f; // punch in and out, play and stop: 2.9 ms
-constexpr uint32_t kMinTakeFrames = 2048; // a shorter take is a slip of the finger
 constexpr uint32_t kPeakCells = kMaxFrames >> Engine::kPeakShift;
 constexpr uint32_t kEchoBytes = Echo::kFrames * 2 * sizeof(int16_t);
 constexpr uint32_t kSpaceBytes = Space::kMemoryFloats * sizeof(float);
@@ -274,10 +273,14 @@ void Engine::handle(const Message& m)
                 t.tape.chunk[c] = kNoChunk;
             }
             t.length = length;
-            t.position = 0;
+            // In step with the bar clock, as if it had been playing since the transport
+            // started: a copied or loaded loop lines up with the ones already running.
+            t.position = (uint32_t)(clock_ % length);
             t.startPhase = 0;
-            t.head = 0;
+            t.head = (int64_t)t.position << 32;
+            t.locked = true;
             t.state = TrackState::kStopped;
+            rescan_[m.track].store(1);
             if (barFrames_ == 0 || !anyOtherLoop(m.track))
                 setBar(m.b > 0 ? (uint32_t)m.b : length);
         }

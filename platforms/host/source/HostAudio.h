@@ -24,6 +24,9 @@ const int16_t* lastBlock();
 void startRecording();
 bool stopRecording(const std::string& path); // false if the file can't be written
 bool isRecording();
+// What's "plugged into" the line input: a sine at `hz` (the right channel a fifth above, so
+// stereo mistakes show), or silence for 0. `level` is 0..1 of full scale.
+void setInputTone(float hz, float level);
 // Peak level of the last block, 0..32768 (the headless runner prints it).
 int peak();
 } // namespace hostAudio

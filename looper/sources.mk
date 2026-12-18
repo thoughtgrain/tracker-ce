@@ -1,0 +1,13 @@
+# What the looper is made of, shared by the device build (makefile) and the simulator build
+# (host/makefile). Paths are relative to looper/ and to core/.
+LOOPER_SOURCES := source/engine/Engine.cpp source/engine/Fx.cpp \
+  source/ui/Gfx.cpp source/ui/Ui.cpp source/ui/Pages.cpp source/ui/SystemPages.cpp \
+  source/ui/Project.cpp source/ui/App.cpp source/app/LooperMain.cpp
+
+# The few files of the tracker firmware the looper uses as they are: the fonts, their
+# decompressor, and the card-path helpers the platform code calls.
+LOOPER_CORE_SOURCES := libs/NewDisplay/CompressionRLE.cpp \
+  libs/fonts/RobotoMono-Bold_17_L4.cpp libs/fonts/RobotoMono-Light_14_L4.cpp \
+  libs/fonts/RobotoMono-Light_17_L4.cpp libs/fonts/RobotoMono-Regular_12_L4.cpp \
+  libs/fonts/RobotoMono-Regular_14_L4.cpp \
+  source/SdPaths.cpp source/SdTextFile.cpp source/util_string.cpp

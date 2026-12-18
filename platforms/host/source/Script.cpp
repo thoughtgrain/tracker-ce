@@ -28,7 +28,7 @@ std::string trim(const std::string& s)
 bool knownVerb(const std::string& v)
 {
     static const char* kVerbs[] = { "wait",     "press",  "hold", "release", "turn", "screenshot",
-                                    "dumplist", "record", "card", "echo" };
+                                    "dumplist", "record", "card", "echo",    "input" };
     for (const char* k : kVerbs)
         if (v == k)
             return true;
@@ -208,6 +208,11 @@ bool Script::run(const Command& c, uint64_t nowMs)
         hostAudio::startRecording();
         recordPath_ = outPath(c.arg2);
         resumeAtMs_ = nowMs + strtoull(c.arg.c_str(), nullptr, 10);
+    }
+    else if (c.verb == "input")
+    {
+        const float hz = strtof(c.arg.c_str(), nullptr);
+        hostAudio::setInputTone(hz, c.arg2.empty() ? 0.5f : strtof(c.arg2.c_str(), nullptr));
     }
     else if (c.verb == "card")
     {

@@ -25,7 +25,7 @@ enum Device : uint8_t
 
 enum Param : uint8_t
 {
-    kTapeSpeed,  // 0..100: -2x .. +2x, 50 = stopped, 75 = as recorded
+    kTapeSpeed,  // 0..160: -2x .. +2x in steps of 0.025; 80 = stopped, 120 = as recorded
     kTapeSlice,  // 0 off, 1..5: repeat 1/2, 1/4, 1/8, 1/16, 1/32 of the loop
     kTapeWow,    // tape wobble depth
     kGrainMix,   // 0 = the tape alone, 100 = grains alone
@@ -68,7 +68,7 @@ constexpr Param kMotionTargets[] = { kParamCount, kFilterCutoff, kTapeSpeed, kGr
 constexpr int kMotionTargetCount = sizeof(kMotionTargets) / sizeof(kMotionTargets[0]);
 
 constexpr ParamInfo kParams[kParamCount] = {
-    { "Speed", kDevTape, 75, 100 },     { "Slice", kDevTape, 0, 5 },
+    { "Speed", kDevTape, 120, 160 },    { "Slice", kDevTape, 0, 5 },
     { "Wow", kDevTape, 0, 100 },        { "Mix", kDevGrain, 0, 100 },
     { "Size", kDevGrain, 40, 100 },     { "Density", kDevGrain, 50, 100 },
     { "Spread", kDevGrain, 20, 100 },   { "Pitch", kDevGrain, 24, 48 },

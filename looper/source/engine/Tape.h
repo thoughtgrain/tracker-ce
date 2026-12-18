@@ -26,6 +26,7 @@ constexpr uint32_t kChunkMask = kChunkFrames - 1;
 constexpr uint32_t kChunkBytes = kChunkFrames * 4; // stereo, 16-bit
 constexpr uint32_t kMaxChunks = 1024;              // per track: 6 min 20 s
 constexpr uint32_t kMaxFrames = kMaxChunks * kChunkFrames;
+constexpr uint32_t kMinTakeFrames = 2048; // a shorter take is a slip of the finger
 constexpr uint16_t kNoChunk = 0xFFFF;
 
 // One writer, one reader, no locks. Capacity must be a power of two.

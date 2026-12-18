@@ -1,0 +1,67 @@
+# A walk through the looper: record, overdub, a second track, every page.
+wait 400
+screenshot 01-empty.png
+input 220 0.4
+press pad0
+wait 2000
+press pad0
+wait 300
+screenshot 02-first-loop.png
+input 330 0.3
+press pad0
+wait 1500
+screenshot 03-overdub.png
+press pad0
+wait 600
+input 110 0.4
+press pad12
+wait 3500
+screenshot 04-second-recording.png
+press pad12
+wait 2500
+input 0
+screenshot 05-two-loops.png
+press note
+wait 200
+press pad9
+wait 200
+screenshot 06-tape.png
+press instr
+turn 40
+wait 200
+screenshot 07-grain.png
+press fx1
+press s1
+turn -45
+wait 200
+screenshot 08-filter.png
+press fx2
+turn 50
+wait 200
+screenshot 09-echo.png
+press master
+wait 200
+screenshot 10-mix.png
+press master
+wait 200
+screenshot 11-space.png
+press samplerec
+wait 200
+screenshot 12-input.png
+press file
+wait 200
+screenshot 13-projects.png
+press s1
+wait 100
+screenshot 14-saving.png
+wait 3000
+screenshot 15-saved.png
+press config
+wait 200
+screenshot 16-system.png
+press perform
+wait 100
+screenshot 17-hint.png
+press pattern
+record 3000 mix.wav
+screenshot 18-home.png

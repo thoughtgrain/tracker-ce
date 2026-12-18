@@ -1,0 +1,101 @@
+// Projects on the SD card, and anything else that moves a whole loop around.
+//
+// A project is a folder, /Looper/NN/, with one stereo 16-bit WAV per track that has a loop
+// and a small text file for the settings. The WAVs are ordinary files: they open in a DAW
+// and load as samples in the tracker firmware.
+//
+// Nothing here blocks. Saving and loading a few minutes of audio takes seconds on this card
+// interface, so every job is cut into slices and update() does one slice per main-loop pass
+// while the loops keep playing. The panel is locked while a job runs (App does that): the
+// engine only promises a loop's memory stays put while nobody records or undoes on it.
+#ifndef LOOPER_PROJECT_H_
+#define LOOPER_PROJECT_H_
+
+#include "Ui.h"
+
+class FileSystem;
+
+namespace looper
+{
+class Project
+{
+  public:
+    static constexpr int kSlots = 32;
+
+    void init(Ui* ui, FileSystem* fs);
+
+    // Each starts a job and returns false, with a hint on screen, if it can't.
+    bool save(int slot);
+    bool load(int slot);
+    bool copyTrack(int from); // into the next empty track
+    // Immediate.
+    bool remove(int slot);
+
+    // Main loop, every pass. True while a job is running.
+    bool update();
+    bool busy() const { return phase_ != kIdle; }
+    const char* status() const { return status_; }
+    int percent() const;
+
+    bool cardPresent() const;
+    // Which slots hold a project; rescan() reads the card (call on entering the File page).
+    void rescan();
+    bool used(int slot) const { return (used_ >> slot) & 1u; }
+    int current() const { return current_; } // the slot last saved or loaded, or -1
+
+  private:
+    enum Phase : uint8_t
+    {
+        kIdle,
+        kSaveTrack,
+        kSaveData,
+        kLoadWaitEmpty,
+        kLoadSettings,
+        kLoadTrack,
+        kLoadWaitReserve,
+        kLoadData,
+        kLoadWaitStopped,
+        kLoadStart,
+        kCopyWaitReserve,
+        kCopyData,
+        kCopySettings,
+    };
+
+    void path(char* out, int size, int slot, const char* file) const;
+    bool tracksQuiet() const;
+    void finish(const char* message);
+    bool writeSettings(int slot);
+    bool readSettings(int slot);
+    bool openWav(int slot, int track, uint32_t& frames);
+    void nextSaveTrack();
+    void nextLoadTrack();
+
+    Ui* ui_ = nullptr;
+    FileSystem* fs_ = nullptr;
+    Phase phase_ = kIdle;
+    char status_[32] = "";
+    uint32_t used_ = 0;
+    int current_ = -1;
+
+    int slot_ = 0;
+    int track_ = 0, source_ = 0;
+    uint32_t cursor_ = 0, total_ = 0;
+    uint32_t doneFrames_ = 0, allFrames_ = 0; // for the progress bar
+    uint32_t waitUntilMs_ = 0, retryAtMs_ = 0;
+    void* file_ = nullptr;
+    int settingsIndex_ = 0;
+    uint32_t loadedBar_ = 0;
+    uint8_t loadedParams_[kTracks][kParamCount];
+    int16_t loadedGlobals_[kGlobalCount];
+    bool loadedTrack_[kTracks] = {};
+    int skipped_ = 0;
+
+    // One slice of audio: 2,048 frames. 4-byte aligned, which the card driver needs to
+    // write more than a sector at a time.
+    static constexpr uint32_t kSliceFrames = 2048;
+    alignas(4) int16_t io_[kSliceFrames * 2];
+};
+
+} // namespace looper
+
+#endif
