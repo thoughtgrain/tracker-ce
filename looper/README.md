@@ -96,7 +96,7 @@ A chain page shows one device for all four tracks at once: rows are tracks, colu
 
 Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
 
-**The lanes are the audio.** A loop short enough that a pixel covers less than 512 frames (about eight seconds across the screen) is drawn from its samples, lowest and highest per column, like a sample editor. Longer loops, and loops that are partly on the card, are drawn from a peak table instead, which is coarser and symmetric.
+**The lanes are the audio, simplified.** A loop is drawn as 64 rounded bars, eight to a step, each as tall as that slice is loud: the pattern editor's sample strip turned on its side. The Note and FX pages draw four to a step, the way the strip is four to a row. It reads at a glance, lines up with the pads, and costs no bitmap upload. System → **Lanes** switches to a waveform instead: a loop short enough that a pixel covers less than 512 frames (about eight seconds across the screen) is drawn from its samples like a sample editor; longer ones, and loops partly on the card, from a coarser peak table.
 
 ## Step locks: Note, FX1, FX2
 

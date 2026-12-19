@@ -68,6 +68,11 @@ class Gfx
     void rect(int x, int y, int w, int h);
     void outline(int x, int y, int w, int h);
     void line(int x0, int y0, int x1, int y1, int width16 = 16);
+    // A run of lines with round ends, `width16` sixteenths of a pixel from centre to edge. A
+    // line of no length is a dot. Colours may change between segments.
+    void beginLines(int width16);
+    void segment(int x0, int y0, int x1, int y1);
+    void endLines();
     void text(Font font, int x, int y, const char* string, Align align = kLeft);
     int textWidth(Font font, const char* string) const;
     int fontHeight(Font font) const { return fonts_[font - 1].height; }

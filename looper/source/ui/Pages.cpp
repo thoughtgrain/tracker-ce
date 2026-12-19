@@ -82,6 +82,58 @@ uint32_t HomePage::span(Ui& ui, int track) const
     return window;
 }
 
+// How tall a sample of a given size is drawn (index: its magnitude / 256). A gentle curve, so
+// quiet playing is visible without flattening loud playing into a block.
+static const uint8_t* heightCurve()
+{
+    static uint8_t curve[129];
+    if (curve[128] == 0)
+    {
+        for (int i = 0; i <= 128; i++)
+            curve[i] =
+              (uint8_t)(powf((float)i / 128.0f, 0.6f) * (float)(HomePage::kLaneHeight / 2 - 1) +
+                        0.5f);
+    }
+    return curve;
+}
+
+// The simplified picture: the loop as kBars rounded bars, each as tall as that slice is loud.
+// It's the pattern editor's sample strip turned on its side, and it costs no bitmap upload.
+void HomePage::buildBars(Ui& ui, int track, uint32_t length, uint32_t frames)
+{
+    const Engine& engine = *ui.engine;
+    const uint8_t* curve = heightCurve();
+    const uint8_t* peaks = engine.peaks(track);
+    const uint32_t stride = frames / kBars / 96 + 1; // at most 96 samples a bar
+    for (int b = 0; b < kBars; b++)
+    {
+        const uint32_t from = (uint32_t)((uint64_t)b * frames / kBars);
+        uint32_t to = (uint32_t)((uint64_t)(b + 1) * frames / kBars);
+        to = to > length ? length : to;
+        int loudest = 0;
+        bool sampled = from < to;
+        for (uint32_t f = from; f < to && sampled; f += stride)
+        {
+            const uint16_t chunk = engine.chunkOf(track, f >> kChunkShift);
+            if (chunk == kNoChunk)
+            {
+                sampled = false; // on the card: the peak table knows
+                break;
+            }
+            const int16_t* frame = engine.chunkMemory(chunk) + 2 * (f & kChunkMask);
+            const int v = (frame[0] + frame[1]) / 2;
+            loudest = (v < 0 ? -v : v) > loudest ? (v < 0 ? -v : v) : loudest;
+        }
+        if (!sampled && from < to)
+        {
+            loudest = 0;
+            for (uint32_t c = from >> Engine::kPeakShift; c <= (to - 1) >> Engine::kPeakShift; c++)
+                loudest = peaks[c] * 128 > loudest ? peaks[c] * 128 : loudest;
+        }
+        bars_[track][b] = curve[(loudest > 32767 ? 32767 : loudest) >> 8];
+    }
+}
+
 // A lane short enough that a pixel is less than one peak cell is drawn from the audio itself:
 // the lowest and highest sample of each column, the way a sample editor draws a waveform. The
 // peak table (one loudest value per 512 frames, no sign) is for loops too long for that, and
@@ -90,14 +142,7 @@ bool HomePage::buildLaneFromSamples(Ui& ui, int track, uint32_t length, uint32_t
 {
     if (frames / kLaneWidth >= Engine::kPeakFrames || frames < (uint32_t)kLaneWidth)
         return false;
-    // A gentle curve, so quiet playing is visible without flattening loud playing into a bar.
-    static uint8_t curve[129];
-    if (curve[128] == 0)
-    {
-        for (int i = 0; i <= 128; i++)
-            curve[i] =
-              (uint8_t)(powf((float)i / 128.0f, 0.6f) * (float)(kLaneHeight / 2 - 1) + 0.5f);
-    }
+    const uint8_t* curve = heightCurve();
     const Engine& engine = *ui.engine;
     const int middle = kLaneHeight / 2;
     // At most 48 samples a column: enough to catch the shape, cheap enough for one pass.
@@ -150,9 +195,14 @@ bool HomePage::buildLaneFromSamples(Ui& ui, int track, uint32_t length, uint32_t
 
 void HomePage::buildLane(Ui& ui, int track)
 {
-    memset(bits_, 0, kLaneBytes);
     const uint32_t length = ui.engine->track(track).length.load();
     const uint32_t frames = span_[track];
+    memset(bars_[track], 0, sizeof(bars_[track]));
+    if (length > 0 && frames >= (uint32_t)kBars)
+        buildBars(ui, track, length, frames);
+    if (barsStyle(ui))
+        return; // no picture to make or send
+    memset(bits_, 0, kLaneBytes);
     if (length > 0 && frames > 0 && buildLaneFromSamples(ui, track, length, frames))
     {
         // drawn
@@ -313,6 +363,13 @@ bool HomePage::strip(Ui& ui, int track, int step, bool down)
 
 void HomePage::refreshLanes(Ui& ui)
 {
+    // The waveform pictures aren't kept up while the bars are showing: make them again.
+    if (style_ != ui.globals[kLaneStyle])
+    {
+        style_ = ui.globals[kLaneStyle];
+        for (uint32_t& serial : serial_)
+            serial = ~serial;
+    }
     // At most one lane's picture is rebuilt per frame: an upload is a few milliseconds.
     for (int n = 0; n < kTracks; n++)
     {
@@ -333,12 +390,33 @@ void HomePage::refreshLanes(Ui& ui)
     }
 }
 
-bool HomePage::drawLane(Ui& ui, int track, int x, int y)
+bool HomePage::drawLane(Ui& ui, int track, int x, int y, int bars)
 {
     if (ui.engine->track(track).length.load() == 0 || span_[track] == 0)
         return false;
-    ui.gfx->bitmap1(
-      Gfx::kBitmapBase + (uint32_t)track * 0x2000, x, y, kLaneWidth, kLaneHeight, kLaneStride);
+    Gfx& g = *ui.gfx;
+    if (!barsStyle(ui))
+    {
+        g.bitmap1(
+          Gfx::kBitmapBase + (uint32_t)track * 0x2000, x, y, kLaneWidth, kLaneHeight, kLaneStride);
+        return true;
+    }
+    // Each bar is a line with round ends, a little over half its slot wide. The ends add the
+    // line's own half width, so the line itself stops that much short.
+    const int group = kBars / bars, slot = kLaneWidth / bars;
+    const int radius16 = slot * 16 * 3 / 10, radius = (radius16 + 8) / 16;
+    const int middle = y + kLaneHeight / 2;
+    g.beginLines(radius16);
+    for (int b = 0; b < bars; b++)
+    {
+        int half = 0;
+        for (int i = 0; i < group; i++)
+            half = bars_[track][b * group + i] > half ? bars_[track][b * group + i] : half;
+        half = half > radius ? half - radius : 0;
+        const int cx = x + (b * kLaneWidth + kLaneWidth / 2) / bars;
+        g.segment(cx, middle - half, cx, middle + half);
+    }
+    g.endLines();
     return true;
 }
 
@@ -401,14 +479,18 @@ void HomePage::draw(Ui& ui)
         }
 
         const int waveY = y + 17;
-        g.colour(colour::kDim);
-        g.rect(kWaveX, waveY + HomePage::kLaneHeight / 2, kLaneWidth, 1);
+        if (!barsStyle(ui) || length == 0)
+        {
+            g.colour(colour::kDim);
+            g.rect(kWaveX, waveY + HomePage::kLaneHeight / 2, kLaneWidth, 1);
+        }
         if (length > 0 && span_[i] > 0)
         {
             g.colour(red ? colour::kRed : (muted || state == TrackState::kStopped ? colour::kMid : colour::kText));
-            g.bitmap1(Gfx::kBitmapBase + (uint32_t)i * 0x2000, kWaveX, waveY, kLaneWidth, kLaneHeight, kLaneStride);
-            // Bar lines are cut out of the waveform, so they show however loud it is.
-            if (bar > 0 && span_[i] / bar <= 32)
+            drawLane(ui, i, kWaveX, waveY);
+            // Bar lines are cut out of the waveform, so they show however loud it is. (The
+            // rounded bars already fall on the steps; lines through them would only be noise.)
+            if (!barsStyle(ui) && bar > 0 && span_[i] / bar <= 32)
             {
                 g.colour(selected ? colour::kPanel : colour::kBlack);
                 for (uint32_t b = 1; b * bar < span_[i]; b++)

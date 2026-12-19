@@ -196,6 +196,11 @@ bool SystemPage::key(Ui& ui, int index, bool down)
         testCard(ui);
         return true;
     }
+    if (index == 1)
+    {
+        ui.setGlobal(kLaneStyle, ui.globals[kLaneStyle] ? 0 : 1);
+        return true;
+    }
     if (index != 7)
         return false;
     if (count_ == 0)
@@ -366,6 +371,7 @@ void SystemPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
     const bool live = armed_ && ui.nowMs - armedMs_ < 3000;
     copyLabel(text[0], "Card test");
+    copyLabel(text[1], ui.globals[kLaneStyle] ? "Lanes: wave" : "Lanes: bars");
     copyLabel(text[7], live ? "Sure?" : "Flash");
     lit[7] = live;
 }

@@ -31,7 +31,10 @@ class HomePage final : public Page
     // The lanes' waveform pictures, for any page that draws them. refreshLanes() rebuilds at
     // most one a frame; drawLane() draws a track's picture in the current colour.
     void refreshLanes(Ui&);
-    bool drawLane(Ui&, int track, int x, int y);
+    // In the bars style `bars` is how many to draw (kBars or a whole fraction of it).
+    bool drawLane(Ui&, int track, int x, int y, int bars = kBars);
+    static bool barsStyle(const Ui& ui) { return ui.globals[kLaneStyle] == 0; }
+    static constexpr int kBars = 64; // eight to a step
     static constexpr int kWaveX = 112;
 
   private:
@@ -39,6 +42,9 @@ class HomePage final : public Page
     bool buildLaneFromSamples(Ui&, int track, uint32_t length, uint32_t frames);
     uint32_t span(Ui&, int track) const;
 
+    void buildBars(Ui&, int track, uint32_t length, uint32_t frames);
+    uint8_t bars_[kTracks][kBars] = {}; // half heights in pixels
+    int style_ = -1;
     uint8_t* bits_ = nullptr;
     uint32_t serial_[kTracks] = { ~0u, ~0u, ~0u, ~0u };
     uint32_t span_[kTracks] = {};

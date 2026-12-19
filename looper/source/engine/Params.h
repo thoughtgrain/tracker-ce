@@ -89,16 +89,18 @@ constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",  "Filter"
 // Settings shared by all tracks (Engine::kSetGlobal).
 enum Global : uint8_t
 {
-    kTempo,       // 40..240 bpm; only sets the bar while no loop exists
-    kMetronome,   // 0 off, 1 on: click, a one-bar count-in and whole-bar first takes
-    kClickLevel,  // 0..100
-    kInputGain,   // 0..100, 50 = unity
-    kMonitor,     // 0 off, 1 on: the input goes to the output
-    kSpaceSize,   // reverb decay
+    kTempo,      // 40..240 bpm; only sets the bar while no loop exists
+    kMetronome,  // 0 off, 1 on: click, a one-bar count-in and whole-bar first takes
+    kClickLevel, // 0..100
+    kInputGain,  // 0..100, 50 = unity
+    kMonitor,    // 0 off, 1 on: the input goes to the output
+    kSpaceSize,  // reverb decay
     kSpaceDamp,
     kSpaceReturn,
     kMasterLevel,
-    kLatency, // frames an overdub is placed back by (the codec's round trip)
+    kLatency,   // frames an overdub is placed back by (the codec's round trip)
+    kLaneStyle, // how the screen draws a loop: 0 rounded bars, 1 the waveform (the engine ignores
+                // it)
     kGlobalCount
 };
 
@@ -111,10 +113,10 @@ struct GlobalInfo
 };
 
 constexpr GlobalInfo kGlobals[kGlobalCount] = {
-    { "Tempo", 120, 40, 240 },    { "Metronome", 0, 0, 1 },  { "Click", 60, 0, 100 },
-    { "Input", 50, 0, 100 },      { "Monitor", 1, 0, 1 },    { "Size", 60, 0, 100 },
-    { "Damp", 40, 0, 100 },       { "Return", 80, 0, 100 },  { "Master", 80, 0, 100 },
-    { "Latency", 0, 0, 2000 },
+    { "Tempo", 120, 40, 240 }, { "Metronome", 0, 0, 1 }, { "Click", 60, 0, 100 },
+    { "Input", 50, 0, 100 },   { "Monitor", 1, 0, 1 },   { "Size", 60, 0, 100 },
+    { "Damp", 40, 0, 100 },    { "Return", 80, 0, 100 }, { "Master", 80, 0, 100 },
+    { "Latency", 0, 0, 2000 }, { "Lanes", 0, 0, 1 },
 };
 
 // -- step locks --------------------------------------------------------------------------------

@@ -211,6 +211,24 @@ void Gfx::line(int x0, int y0, int x1, int y1, int width16)
         put(lineWidth(16));
 }
 
+void Gfx::beginLines(int width16)
+{
+    put(lineWidth((uint32_t)width16));
+    put(beginPrim(kLines));
+}
+
+void Gfx::segment(int x0, int y0, int x1, int y1)
+{
+    put(vertex2f(x0, y0));
+    put(vertex2f(x1, y1));
+}
+
+void Gfx::endLines()
+{
+    put(endPrim());
+    put(lineWidth(16));
+}
+
 int Gfx::textWidth(Font font, const char* string) const
 {
     const FontInfo& f = fonts_[font - 1];

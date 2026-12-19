@@ -133,3 +133,12 @@ screenshot 25-scene-launched.png
 press pattern
 record 3000 mix.wav
 screenshot 18-home.png
+# The other lane style: the waveform instead of the rounded bars.
+press config
+press s2
+press pattern
+wait 600
+screenshot 26-loops-wave.png
+press note
+wait 300
+screenshot 27-note-wave.png

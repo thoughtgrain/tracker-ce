@@ -148,6 +148,7 @@ void formatGlobal(Global id, int value, char* out, int size)
         case kTempo: snprintf(out, size, "%d", value); break;
         case kMetronome:
         case kMonitor: snprintf(out, size, "%s", value ? "On" : "Off"); break;
+        case kLaneStyle: snprintf(out, size, "%s", value ? "Wave" : "Bars"); break;
         case kLatency: snprintf(out, size, "%d.%d ms", value * 10 / 441, (value * 100 / 441) % 10); break;
         default: snprintf(out, size, "%d", value); break;
     }

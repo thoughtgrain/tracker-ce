@@ -183,11 +183,15 @@ void StepsPage::draw(Ui& ui)
         }
 
         // The loop itself, faint, cut into its eight steps: the locks are written on the tape.
+        // (As bars it's four to a step, the way the tracker's sample strip is four to a row.)
         g.colour(colour::kDim);
-        home_->drawLane(ui, t, x0, y + 9);
-        g.colour(back);
-        for (int s = 1; s < kSteps; s++)
-            g.rect(x0 + s * kCell - 1, y + 9, 2, HomePage::kLaneHeight);
+        home_->drawLane(ui, t, x0, y + 9, 4 * kSteps);
+        if (!HomePage::barsStyle(ui))
+        {
+            g.colour(back);
+            for (int s = 1; s < kSteps; s++)
+                g.rect(x0 + s * kCell - 1, y + 9, 2, HomePage::kLaneHeight);
+        }
 
         const uint8_t playing = view.step.load();
         if (playing < kSteps)
