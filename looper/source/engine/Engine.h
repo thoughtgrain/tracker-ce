@@ -262,6 +262,7 @@ class Engine
         Grain grains[kGrains];
         float grainClock = 0.0f;
         Filter filter;
+        Ring resonators;
         Color color;
         Echo echo;
         Motion motion;

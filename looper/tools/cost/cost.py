@@ -178,7 +178,7 @@ class Machine:
 # behaviour below: a scenario that doesn't end up in the state it expects stops the run).
 RECORD, PLAYSTOP, SETPARAM, SETGLOBAL, SETPUNCH = 0, 1, 6, 7, 21
 P = dict(speed=0, slice=1, wow=2, grain=3, cutoff=8, reso=9, drive=11, crush=12, echo=14, feedback=16,
-         motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27)
+         motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27, ring=29, ring_decay=30)
 G = dict(metronome=1, monitor=4, mod_type=11)
 PLAYING, OVERDUBBING = 3, 4
 
@@ -244,7 +244,7 @@ class Rig:
 
 def chain(rig, tracks, *names):
     values = dict(filter=('cutoff', 60), reso=('reso', 40), drive=('drive', 50), crush=('crush', 40), echo=('echo', 50),
-                  grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40))
+                  grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40), ring=('ring', 70))
     for track in range(tracks):
         for name in names:
             if name in values:
@@ -260,6 +260,7 @@ def scenarios():
     def one(r): r.loops(1)
     def four(r): r.loops(4)
     def four_filter(r): r.loops(4); chain(r, 4, 'filter', 'reso')
+    def four_ring(r): r.loops(4); chain(r, 4, 'filter', 'reso', 'ring')
     def four_color(r): r.loops(4); chain(r, 4, 'drive', 'crush')
     def four_echo(r): r.loops(4); chain(r, 4, 'echo')
     def four_space(r): r.loops(4); chain(r, 4, 'space')
@@ -285,7 +286,7 @@ def scenarios():
         chain(r, 4, 'filter', 'reso', 'drive', 'echo', 'space')
     return [
         ('Nothing playing', idle), ('1 loop', one), ('4 loops', four), ('4 loops at double speed', double_speed),
-        ('4 loops, Filter on each', four_filter), ('4 loops, Color on each', four_color),
+        ('4 loops, Filter on each', four_filter), ('4 loops, Filter with Ring on each', four_ring), ('4 loops, Color on each', four_color),
         ('4 loops, Echo on each', four_echo), ('4 loops, all sending to Space', four_space),
         ('4 loops, all sending to Mod', four_mod), ('1 loop, Grain', one_grain), ('4 loops, Grain on each', four_grain),
         ('4 loops, Filter Color Echo Motion Space', four_chain), ('The same plus Wow and Mod', four_all),

@@ -1857,10 +1857,18 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         const bool silent = !unrecorded && t.playGain <= 0.0f && t.lastL == 0.0f && t.lastR == 0.0f;
         if (!silent || !t.echo.idle() || echoMix > 0.0f)
         {
-            t.filter.set(value(index, kFilterCutoff, motion, target),
-                         value(index, kFilterReso, motion, target),
-                         params_[index][kFilterMode].load(std::memory_order_relaxed));
+            const float cutoff = value(index, kFilterCutoff, motion, target);
+            const int mode = params_[index][kFilterMode].load(std::memory_order_relaxed);
+            t.resonators.set(value(index, kFilterRing, motion, target),
+                             value(index, kFilterDecay, motion, target),
+                             (int)params_[index][kFilterPitch].load(std::memory_order_relaxed) - 24,
+                             params_[index][kFilterScale].load(std::memory_order_relaxed),
+                             cutoff,
+                             mode);
+            t.resonators.feed(l, r);
+            t.filter.set(cutoff, value(index, kFilterReso, motion, target), mode);
             t.filter.process(l, r);
+            t.resonators.process(l, r);
             t.color.set(value(index, kColorDrive, motion, target),
                         value(index, kColorCrush, motion, target),
                         value(index, kColorTilt, motion, target));

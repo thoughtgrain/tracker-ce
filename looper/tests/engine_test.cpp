@@ -1199,6 +1199,74 @@ void testResample()
     CHECK(loudest == 0);
 }
 
+void testRing()
+{
+    printf("ring: the filter's bank of tuned resonators\n");
+    const std::vector<int16_t> source = lockSource();
+    auto tape = [&](uint32_t i) { return (int)source[2 * (i % kLockLoop)]; };
+    const uint32_t L = kLockLoop;
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kTransport);
+    rig.keep = true;
+    auto pass = [&](int from)
+    {
+        int bad = 0, loud = 0;
+        for (uint32_t i = (uint32_t)from * L + 512; i < (uint32_t)(from + 1) * L; i++)
+        {
+            bad += differs(rig.out[2 * i], tape(i)) ? 1 : 0;
+            loud = std::max(loud, std::abs((int)rig.out[2 * i]));
+        }
+        return std::make_pair(bad, loud);
+    };
+    rig.run((int)(2 * L / 128));
+    CHECK(pass(1).first == 0); // Ring at nothing: the loop alone
+    for (int scale = 0; scale < Ring::kScales; scale++)
+    {
+        // Every tuning, at the longest ring and both ends of the pitch, is heard and stays
+        // inside full scale.
+        rig.press(Engine::kSetParam, 0, kFilterScale, scale);
+        rig.press(Engine::kSetParam, 0, kFilterDecay, 100);
+        rig.press(Engine::kSetParam, 0, kFilterPitch, scale % 2 == 0 ? 0 : 48);
+        rig.press(Engine::kSetParam, 0, kFilterRing, 100);
+        const int from = (int)(rig.out.size() / 2 / L);
+        rig.run((int)(2 * L / 128));
+        const auto heard = pass(from + 1);
+        CHECK(heard.first > 1000);
+        CHECK(heard.second > 200 && heard.second < 32000);
+    }
+    // Back to nothing, and after the glide it's the loop alone again.
+    rig.press(Engine::kSetParam, 0, kFilterRing, 0);
+    const int from = (int)(rig.out.size() / 2 / L);
+    rig.run((int)(2 * L / 128));
+    CHECK(pass(from + 1).first == 0);
+
+    // The bank on its own: the filter's cutoff decides which resonators the sound reaches,
+    // and a long decay rings on after the sound stops.
+    auto energy = [](float cutoff, int mode, float decay, bool tail)
+    {
+        Ring ring;
+        Rng noise;
+        double sum = 0.0;
+        for (int b = 0; b < 600; b++)
+        {
+            float l[kBlock], r[kBlock];
+            for (int i = 0; i < kBlock; i++)
+                l[i] = r[i] = tail && b >= 300 ? 0.0f : 0.25f * noise.bipolar();
+            ring.set(1.0f, decay, 0, 1, cutoff, mode);
+            ring.feed(l, r);
+            ring.process(l, r);
+            for (int i = 0; i < kBlock && (!tail || b >= 320); i++)
+                sum += (double)l[i] * l[i] + (double)r[i] * r[i];
+        }
+        return sum;
+    };
+    const double open = energy(1.0f, 0, 0.5f, false);
+    CHECK(energy(0.1f, 0, 0.5f, false) < open * 0.2);  // low-pass closed: the high ones starve
+    CHECK(energy(0.9f, 2, 0.5f, false) < open * 0.05); // high-pass far above them all
+    CHECK(energy(1.0f, 0, 1.0f, true) > 100.0 * (energy(1.0f, 0, 0.0f, true) + 1e-9));
+}
+
 void testMod()
 {
     printf("mod: the tracker firmware's modulation module on a send\n");
@@ -1263,6 +1331,7 @@ int main()
     testPunches();
     testLiveRing();
     testMod();
+    testRing();
     testResample();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;

@@ -680,7 +680,8 @@ namespace
 // Knobs that rest in the middle and go both ways from it.
 bool bipolar(Param id)
 {
-    return id == kTapeSpeed || id == kGrainPitch || id == kColorTilt || id == kPan;
+    return id == kTapeSpeed || id == kGrainPitch || id == kFilterPitch || id == kColorTilt ||
+           id == kPan;
 }
 
 // The Tracker's own parameter bar: a dark track with a white block rising from the bottom,

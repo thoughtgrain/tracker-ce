@@ -16,7 +16,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
 | Simulator: long loop (`tests/sim/long.txt`) | 40 s recorded into 15 s of memory, saved, cleared, loaded, played, on a simulated card of 4 MB/s read and 2 MB/s write with pauses: no holes in the audio or the saved WAV. It also holds at 1 MB/s and 0.5 MB/s, and breaks up at 0.3 MB/s |
 | ARM build, original Tracker | Flash 233 KB of 1 MB, RAM 137 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
-| Estimated audio load on the original (`make cost`) | 4 loops: about 18% of a block. Filter, Color, Echo, Motion and Space on all 4: about 67%. Every device on every loop with Grain: about 138%, so that would break up. An estimate from emulated ARM code, not a measurement |
+| Estimated audio load on the original (`make cost`) | 4 loops: about 18% of a block. Filter, Color, Echo, Motion and Space on all 4: about 67%. Ring on all 4 adds about 31%. Every device on every loop with Grain: about 138%, so that would break up. An estimate from emulated ARM code, not a measurement |
 | On a Tracker | **Not done.** Boot, display, pads, codec levels, CPU load and SD speed are all unmeasured |
 
 The simulated hardware is the Tracker+ board (that's what `platforms/host` models). The looper only talks to the `Platform` interface, which is the same on both, but "it works in the simulator" is not "it works on an OG".
@@ -119,7 +119,13 @@ Each track has its own chain, in this order, and every knob is per track:
 
 - **Tape** is the loop's own playback head: speed from −2× to +2× through zero (the strip's eight pads are −2, −1, −½, stop, ½, 1, 1½, 2), Slice (repeat a half, quarter… thirty-second of the loop from where the head is), and Wow.
 - **Grain** plays six grains out of the loop itself: mix, size, density, spread, pitch (±2 octaves).
-- **Filter** is a state-variable filter: cutoff, resonance, low/band/high-pass.
+- **Filter** is two things on one page. The first three knobs are a state-variable filter: cutoff, resonance, low/band/high-pass. The other four are **Ring**, a bank of eight tuned resonators that the loop excites and that ring on after it, in the line of the S-4's Ring device but sized for this processor (the S-4 runs 48 bands; eight a loop is what four loops can carry here, at an estimated 8% of a block each).
+  - **Ring** crossfades from the filter alone to the resonators alone.
+  - **Decay** is how long they ring, from 30 ms (a comb-like colour) to about 4 s (the loop turns into a chord).
+  - **Pitch** moves the bank's root ±24 semitones from C2.
+  - **Scale** is how the eight are tuned above the root: the harmonic series, stacked fifths, a major or minor chord, a pentatonic, or whole tones.
+  - **Cutoff and Mode shape the bank too**: they decide which resonators the loop reaches, so with Ring up, sweeping the cutoff walks up the chord instead of up the spectrum. Motion on Cutoff does the same on its own.
+  - What the S-4's Ring has that this doesn't yet: a continuous low/band/high morph (Mode is three steps here), Tilt, and the Waves and Noise movement of single bands.
 - **Color** is drive, crush and a tilt EQ.
 - **Echo** is a tape-style delay whose times are divisions of the bar, with feedback and tone.
 - **Motion** is a slow modulator (sine, triangle, steps, drift) aimed at cutoff, speed, grain spread or pitch, pan, echo mix, level, crush or grain size.

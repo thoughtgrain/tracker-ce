@@ -67,6 +67,32 @@ class Filter
     bool bypass_ = true;
 };
 
+// A bank of tuned resonators beside the filter: the loop excites eight two-pole resonators
+// tuned to a scale above a root, and they ring on after it. The filter's cutoff and mode decide
+// which of them are fed, so sweeping the cutoff walks up the chord instead of up the spectrum.
+// Eight bands a loop, not dozens, is what this processor can carry on four loops at once.
+class Ring
+{
+  public:
+    static constexpr int kBands = 8;
+    static constexpr int kScales = 6; // harmonics, fifths, major, minor, pentatonic, whole tone
+    // Call before the filter, with the block the filter is about to change.
+    void feed(const float* left, const float* right);
+    // amount, decay and cutoff 0..1; pitch in semitones from C2; mode as the filter's
+    void set(float amount, float decay, int pitch, int scale, float cutoff, int mode);
+    // Call after the filter: crossfades the filtered block towards the bank.
+    void process(float* left, float* right);
+    bool on() const { return on_; }
+
+  private:
+    float in_[kBlock];
+    float c1_[kBands] = {}, c2_[kBands] = {}, norm_[kBands] = {}, hz_[kBands] = {};
+    float drive_[kBands] = {}, y1_[kBands] = {}, y2_[kBands] = {};
+    float amount_ = 0.0f, last_ = 0.0f, decay_ = -1.0f;
+    int pitch_ = -1000, scale_ = -1;
+    bool on_ = false;
+};
+
 // Drive (saturation), Crush (sample-rate reduction) and Tilt (dark/bright).
 class Color
 {

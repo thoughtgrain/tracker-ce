@@ -77,6 +77,128 @@ void Filter::process(float* left, float* right)
     }
 }
 
+// -- Ring --------------------------------------------------------------------------------------
+namespace
+{
+// Semitones above the root for each resonator. The first row is the harmonic series (1..8).
+const float kRingScales[Ring::kScales][Ring::kBands] = {
+    { 0.0f, 12.0f, 19.02f, 24.0f, 27.86f, 31.02f, 33.69f, 36.0f },
+    { 0.0f, 7.0f, 12.0f, 19.0f, 24.0f, 31.0f, 36.0f, 43.0f },
+    { 0.0f, 7.0f, 12.0f, 16.0f, 19.0f, 24.0f, 28.0f, 31.0f },
+    { 0.0f, 7.0f, 12.0f, 15.0f, 19.0f, 24.0f, 27.0f, 31.0f },
+    { 0.0f, 12.0f, 14.0f, 16.0f, 19.0f, 21.0f, 24.0f, 28.0f },
+    { 0.0f, 12.0f, 14.0f, 16.0f, 18.0f, 20.0f, 22.0f, 24.0f },
+};
+constexpr float kRingRootHz = 65.406f; // C2
+} // namespace
+
+void Ring::feed(const float* left, const float* right)
+{
+    if (!on_)
+        return;
+    for (int i = 0; i < kBlock; i++)
+        in_[i] = 0.5f * (left[i] + right[i]);
+}
+
+void Ring::set(float amount, float decay, int pitch, int scale, float cutoff, int mode)
+{
+    amount_ = amount;
+    const bool on = amount > 0.001f || last_ > 0.001f;
+    if (!on)
+    {
+        if (on_)
+        {
+            for (int k = 0; k < kBands; k++)
+                y1_[k] = y2_[k] = drive_[k] = 0.0f;
+        }
+        on_ = false;
+        return;
+    }
+    on_ = true;
+    scale = scale < 0 ? 0 : (scale >= kScales ? kScales - 1 : scale);
+    if (pitch != pitch_ || scale != scale_ || decay != decay_)
+    {
+        // Only when a knob moves: the tuning and the ring time of each resonator.
+        pitch_ = pitch;
+        scale_ = scale;
+        decay_ = decay;
+        // 30 ms .. 3.8 s to fall 60 dB; 1 - r = 1 - exp(-x) from its series, x is small.
+        const float seconds = 0.03f * pitchRatio(decay * 84.0f);
+        const float x = 6.908f / (seconds * kSampleRate);
+        const float gap = x - 0.5f * x * x;
+        const float r = 1.0f - gap;
+        // A narrow resonator passes little of a broad sound, so make up some of it: between
+        // constant peak gain (gap) and constant noise power (sqrt of gap).
+        const float root = sqrtf(gap);
+        const float makeup = root * sqrtf(root) * 3.0f;
+        for (int k = 0; k < kBands; k++)
+        {
+            hz_[k] = kRingRootHz * pitchRatio((float)pitch + kRingScales[scale][k]);
+            const float w = 2.0f * kPi * hz_[k] / kSampleRate; // under 0.5 rad at the top
+            const float w2 = w * w;
+            const float cosine = 1.0f - w2 * (0.5f - w2 * (0.0416667f - w2 * 0.00138889f));
+            const float sine = w * (1.0f - w2 * (0.166667f - w2 * 0.00833333f));
+            c1_[k] = 2.0f * r * cosine;
+            c2_[k] = r * r;
+            norm_[k] = makeup * 2.0f * sine;
+        }
+    }
+    // How much of the loop reaches each resonator: the filter's shape, read at its pitch.
+    const float fc = 30.0f * pitchRatio(cutoff * 110.7f);
+    for (int k = 0; k < kBands; k++)
+    {
+        const float ratio = hz_[k] / fc, square = ratio * ratio, fourth = square * square;
+        float weight;
+        if (mode == 0)
+            weight = 1.0f / (1.0f + fourth);
+        else if (mode == 2)
+            weight = fourth / (1.0f + fourth);
+        else
+            weight = square / (square + (square - 1.0f) * (square - 1.0f));
+        drive_[k] = norm_[k] * weight;
+    }
+}
+
+void Ring::process(float* left, float* right)
+{
+    if (!on_)
+        return;
+    float odd[kBlock], even[kBlock];
+    for (int i = 0; i < kBlock; i++)
+        odd[i] = even[i] = 0.0f;
+    for (int k = 0; k < kBands; k++)
+    {
+        const float c1 = c1_[k], c2 = c2_[k], drive = drive_[k];
+        float y1 = y1_[k], y2 = y2_[k];
+        float* sum = (k & 1) != 0 ? odd : even;
+        for (int i = 0; i < kBlock; i++)
+        {
+            const float y = in_[i] * drive + c1 * y1 - c2 * y2;
+            y2 = y1;
+            y1 = y;
+            sum[i] += y;
+        }
+        // Hot input on a long ring can build without limit in theory: keep the state sane.
+        y1_[k] = clampf(y1, -16.0f, 16.0f);
+        y2_[k] = clampf(y2, -16.0f, 16.0f);
+    }
+    // Alternate resonators lean left and right; the amount glides across the block.
+    float amount = last_;
+    const float step = (amount_ - last_) * (1.0f / kBlock);
+    for (int i = 0; i < kBlock; i++)
+    {
+        float l = even[i] + 0.4f * odd[i], r = odd[i] + 0.4f * even[i];
+        // A loop that sits right on a resonator drives it many times over: round that off
+        // so it can never pass one and a half times full scale, and quiet sound barely changes.
+        l = l / (1.0f + 0.667f * (l < 0.0f ? -l : l));
+        r = r / (1.0f + 0.667f * (r < 0.0f ? -r : r));
+        amount += step;
+        left[i] += amount * (l - left[i]);
+        right[i] += amount * (r - right[i]);
+    }
+    last_ = amount_;
+}
+
 // -- Color -------------------------------------------------------------------------------------
 void Color::set(float drive, float crush, float tilt)
 {

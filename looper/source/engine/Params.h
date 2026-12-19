@@ -54,6 +54,10 @@ enum Param : uint8_t
     kTapeLive,      // 1 = with no loop on it, the track plays the input through its chain
     kModSend,       // into the shared modulation effect (chorus, flanger, phaser...)
     kRecordFrom,    // RecordFrom below: what a take or an overdub on this track records
+    kFilterRing,    // 0 = the filter alone, 100 = the bank of tuned resonators alone
+    kFilterDecay,   // how long the resonators ring: 30 ms .. 4 s
+    kFilterPitch,   // 0..48: the bank's root, -24..+24 semitones from C2
+    kFilterScale,   // RingScale below: how the eight resonators are tuned above the root
     kParamCount
 };
 
@@ -105,7 +109,9 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
     { "Space", kDevMix, 0, 100 },       { "Direction", kDevTape, 0, 3 },
     { "Source", kDevTape, 0, 1 },       { "Mod", kDevMix, 0, 100 },
-    { "Rec from", kDevTape, 0, 2 },
+    { "Rec from", kDevTape, 0, 2 },     { "Ring", kDevFilter, 0, 100 },
+    { "Decay", kDevFilter, 30, 100 },   { "Pitch", kDevFilter, 24, 48 },
+    { "Scale", kDevFilter, 0, 5 },
 };
 
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",  "Filter", "Color",
