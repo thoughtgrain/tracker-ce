@@ -84,6 +84,7 @@ class ChainPage final : public Page
     bool strip(Ui&, int track, int step, bool down) override;
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
+    bool values(Ui&, char text[8][14]) override;
     void leds(Ui&, uint8_t level[kTracks][8]) override;
 
   private:
@@ -103,6 +104,7 @@ class SettingsPage final : public Page
     bool encoder(Ui&, int delta) override;
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
+    bool values(Ui&, char text[8][14]) override;
     void leds(Ui&, uint8_t level[kTracks][8]) override;
 
   private:

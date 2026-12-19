@@ -43,6 +43,10 @@ constexpr uint32_t kText = 0xC8C8C8;
 constexpr uint32_t kWhite = 0xFFFFFF;
 constexpr uint32_t kRed = 0xE8432E;
 constexpr uint32_t kAmber = 0xD9A441;
+// Measured off the Tracker's own parameter pages, for the pages laid out like them.
+constexpr uint32_t kFrame = 0xCD1818;   // the frame on what the encoder turns
+constexpr uint32_t kLabel = 0x777777;   // a parameter's name in the footer
+constexpr uint32_t kDivider = 0x414141; // between footer cells
 } // namespace colour
 
 class Gfx

@@ -477,18 +477,34 @@ void App::drawTopBar()
 
 void App::drawLabels()
 {
-    char text[8][14];
+    char text[8][14], value[8][14];
     bool lit[8] = {};
     memset(text, 0, sizeof(text));
+    memset(value, 0, sizeof(value));
     page_->labels(ui_, text, lit);
+    // With values the footer is the Tracker's: taller, each key's name in grey over what it's
+    // set to in white.
+    const bool tall = page_->values(ui_, value);
+    const int top = tall ? kLabelTop - 16 : kLabelTop;
 
     gfx_.colour(colour::kDim);
-    gfx_.rect(0, kLabelTop - 1, Gfx::kWidth, 1);
+    gfx_.rect(0, top - 1, Gfx::kWidth, 1);
+    gfx_.colour(colour::kDivider);
+    for (int k = 1; k < 8; k++)
+        gfx_.rect(k * 100 - 1, top + 9, 2, Gfx::kHeight - top - 14);
     for (int k = 0; k < 8; k++)
     {
         if (text[k][0] == 0)
             continue;
         const int x = k * 100;
+        if (tall && value[k][0] != 0)
+        {
+            gfx_.colour(colour::kLabel);
+            gfx_.text(kFontRegular14, x + 50, top + 5, text[k], kCentre);
+            gfx_.colour(colour::kWhite);
+            gfx_.text(kFontLight17, x + 50, top + 24, value[k], kCentre);
+            continue;
+        }
         if (lit[k])
         {
             gfx_.colour(colour::kWhite);
@@ -499,7 +515,7 @@ void App::drawLabels()
         {
             gfx_.colour(colour::kText);
         }
-        gfx_.text(kFontRegular14, x + 50, kLabelTop + 9, text[k], kCentre);
+        gfx_.text(kFontRegular14, x + 50, tall ? top + 17 : kLabelTop + 9, text[k], kCentre);
     }
 }
 

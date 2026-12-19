@@ -683,178 +683,124 @@ bool bipolar(Param id)
     return id == kTapeSpeed || id == kGrainPitch || id == kColorTilt || id == kPan;
 }
 
-// One cell's meter, drawn in the loop page's language: a row of small rounded bars. A knob
-// with a range fills up (or out from the middle, if that's where it rests); a knob that picks
-// from a few choices shows one pip per choice with the chosen one lit. Call inside a
-// beginRound(2) run.
-constexpr int kMeterBars = 12, kMeterWidth = 80, kMeterHeight = 14;
-void meter(Gfx& g, int x, int y, Param id, int value, uint32_t on)
+// The Tracker's own parameter bar: a dark track with a white block rising from the bottom,
+// and a thin line where the block would have no height. `rest` >= 0 is a knob that rests
+// part of the way up and fills away from there, the way Panning and Tune do.
+constexpr int kBarInset = 11, kBarWidth = 78;
+void bar(Gfx& g, int x, int y, int height, int value, int max, int rest, uint32_t on)
 {
-    const int max = kParams[id].max;
-    if (max <= 8)
+    g.colour(colour::kPanel);
+    g.rect(x + kBarInset, y, kBarWidth, height);
+    int from = 0, to = value * height / max;
+    if (rest >= 0)
     {
-        const int pitch = kMeterWidth / (max + 1) > 20 ? 20 : kMeterWidth / (max + 1);
-        g.colour(colour::kDim);
-        for (int i = 0; i <= max; i++)
-            if (i != value)
-                g.roundRect(x + i * pitch, y, pitch - 3, kMeterHeight);
-        // A choice is a selection, not an amount: it reads at full strength even at rest.
-        g.colour(on == colour::kMid ? colour::kText : on);
-        g.roundRect(x + value * pitch, y, pitch - 3, kMeterHeight);
-        return;
+        from = rest * height / max;
+        if (to < from)
+        {
+            const int swap = from;
+            from = to;
+            to = swap;
+        }
     }
-    int from = 0, to = (value * kMeterBars + max / 2) / max;
-    if (to == 0 && value > 0)
-        to = 1;
-    if (bipolar(id))
-    {
-        const int rest = kParams[id].def, half = kMeterBars / 2;
-        const int reach = value >= rest ? ((value - rest) * half + (max - rest) - 1) / (max - rest)
-                                        : -(((rest - value) * half + rest - 1) / rest);
-        from = reach < 0 ? half + reach : half;
-        to = reach < 0 ? half : half + reach;
-    }
-    const int pitch = kMeterWidth / kMeterBars;
-    g.colour(colour::kDim);
-    for (int i = 0; i < kMeterBars; i++)
-        if (i < from || i >= to)
-            g.roundRect(x + i * pitch, y, 4, kMeterHeight);
+    if (to - from < 2)
+        to = from + 2 > height ? (from = height - 2, height) : from + 2;
     g.colour(on);
-    for (int i = from; i < to; i++)
-        g.roundRect(x + i * pitch, y, 4, kMeterHeight);
-    if (bipolar(id) && from == to)
-    {
-        // At rest: a mark where the middle is.
-        g.colour(colour::kMid);
-        g.roundRect(x + (kMeterBars / 2) * pitch - 3, y, 2, kMeterHeight);
-    }
+    g.rect(x + kBarInset, y + height - to, kBarWidth, to - from);
 }
 } // namespace
 
-// The chain pages: one device, all four loops. A row is a loop, a column is a knob and sits
-// over its screen key. Every cell is a tile; the white border is always and only what the
-// encoder will turn (all four in the column while Shift is held). Amber is a knob that has
-// been moved off where it rests, so what's shaping the sound shows without reading numbers.
+// The chain pages: one device, all four loops, drawn the way the Tracker draws its own
+// parameter pages. A column is a knob and sits over its screen key; the footer names it and
+// gives the selected loop's value. A row is a loop. The red frame is what the encoder turns:
+// one cell, or the whole column while Shift is held. The selected loop's bars are white and
+// the others grey, so the numbers in the footer are never in doubt about whose they are.
 void ChainPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
     Param list[8];
     const int count = columns(list);
-    const int top = kBodyTop + 44, rowStep = 90, rowHeight = 84;
+    const int top = kBodyTop + 36, rowStep = 89, rowHeight = 86;
     const int focusColumn = column_[device_];
 
-    // The chain along the top, in signal order: the device on show is the filled tab, and a
-    // dot marks every device that's doing something to the selected loop.
+    // The chain along the top, in signal order. The device on show has the white frame the
+    // Tracker puts on a chosen list item; a device doing nothing to the selected loop is
+    // greyed, as the Tracker greys a parameter that isn't in effect.
     bool active[6] = {};
     chainActivity(ui.params[ui.track], active);
-    g.beginRound(6);
-    g.colour(colour::kWhite);
-    g.roundRect(
-      6 + device_ * 112, kBodyTop + 2, g.textWidth(kFontBold17, kDeviceNames[device_]) + 22, 30);
-    g.endRound();
-    g.beginRound(3);
-    g.colour(colour::kAmber);
-    for (int d = 0; d < 6; d++)
-        if (active[d] && d != device_)
-            g.roundRect(6 + d * 112, kBodyTop + 14, 6, 6);
-    g.endRound();
     for (int d = 0; d < kDeviceCount; d++)
     {
-        g.colour(d == device_ ? colour::kBlack : colour::kMid);
-        g.text(
-          d == device_ ? kFontBold17 : kFontLight17, 17 + d * 112, kBodyTop + 6, kDeviceNames[d]);
+        const bool shown = d == device_;
+        g.colour(shown ? colour::kWhite : (d < 6 && active[d] ? colour::kText : colour::kLabel));
+        g.text(kFontLight17, 12 + d * 112, kBodyTop + 5, kDeviceNames[d]);
+        if (shown)
+            g.outline(
+              3 + d * 112, kBodyTop + 2, g.textWidth(kFontLight17, kDeviceNames[d]) + 18, 28);
     }
 
-    // Tiles first, then meters, then text: each kind is one run on the display chip.
-    g.beginRound(6);
+    char text[16];
     for (int t = 0; t < kTracks; t++)
     {
         const int y = top + t * rowStep;
         const bool row = t == ui.track, off = t >= ui.trackCount();
-        const uint32_t fill = row ? colour::kFaint : colour::kPanel;
+        const uint32_t ink = row || ui.shift ? colour::kWhite : colour::kMid;
+        const TrackView& view = ui.engine->track(t);
         for (int c = 0; c < count && !off; c++)
         {
-            const int x = c * 100 + 2;
-            if (c == focusColumn && (row || ui.shift))
+            const Param id = list[c];
+            const int value = ui.params[t][id], max = kParams[id].max;
+            if (max <= 8)
             {
-                g.colour(colour::kWhite);
-                g.roundRect(x, y, 96, rowHeight);
-                g.colour(fill);
-                g.roundRect(x + 2, y + 2, 92, rowHeight - 4);
+                // A choice, not an amount: its name.
+                formatParam(id, value, text, sizeof(text));
+                g.colour(ink);
+                g.text(kFontLight17, c * 100 + 49, y + 31, text, kCentre);
             }
             else
             {
-                g.colour(fill);
-                g.roundRect(x, y, 96, rowHeight);
+                bar(g,
+                    c * 100,
+                    y + 6,
+                    rowHeight - 12,
+                    value,
+                    max,
+                    bipolar(id) ? kParams[id].def : -1,
+                    ink);
             }
         }
-        if (row)
-        {
-            g.colour(colour::kFaint);
-            g.roundRect(702, y, 96, rowHeight);
-        }
-    }
-    g.endRound();
 
-    g.beginRound(2);
-    for (int t = 0; t < ui.trackCount(); t++)
-    {
-        const int y = top + t * rowStep;
-        for (int c = 0; c < count; c++)
-        {
-            const Param id = list[c];
-            const int value = ui.params[t][id];
-            meter(g,
-                  c * 100 + 10,
-                  y + 56,
-                  id,
-                  value,
-                  value != kParams[id].def ? colour::kAmber : colour::kMid);
-        }
-        // How loud the loop is right now, so the page isn't deaf to what the knobs do.
-        const TrackView& view = ui.engine->track(t);
-        const int level = view.level.load() * 80 / 255;
-        g.colour(colour::kDim);
-        g.roundRect(710, y + 62, 80, 4);
-        if (level > 3)
-        {
-            g.colour(view.muted.load() ? colour::kMid : colour::kText);
-            g.roundRect(710, y + 62, level, 4);
-        }
-    }
-    g.endRound();
-
-    for (int t = 0; t < kTracks; t++)
-    {
-        const int y = top + t * rowStep;
-        const bool row = t == ui.track, off = t >= ui.trackCount();
-        const TrackView& view = ui.engine->track(t);
-        const TrackState state = view.state.load();
-        char text[16];
-        for (int c = 0; c < count && !off; c++)
-        {
-            const Param id = list[c];
-            const bool focus = row && c == focusColumn;
-            const bool moved = ui.params[t][id] != kParams[id].def;
-            formatParam(id, ui.params[t][id], text, sizeof(text));
-            g.colour(focus ? colour::kWhite : (moved ? colour::kText : colour::kMid));
-            g.text(
-              focus || (row && moved) ? kFontBold17 : kFontLight17, c * 100 + 11, y + 14, text);
-        }
+        // The loop this row is, what it's doing and how loud it is right now, so the page
+        // isn't deaf to what the knobs do.
         snprintf(text, sizeof(text), "%d", t + 1);
-        g.colour(off ? colour::kDim : (row ? colour::kWhite : colour::kMid));
-        g.text(kFontBold17, 712, y + 14, text);
+        g.colour(off ? colour::kDim : (row ? colour::kWhite : colour::kLabel));
+        g.text(kFontBold17, 712, y + 12, text);
+        const TrackState state = view.state.load();
         const bool red = state == TrackState::kRecording || state == TrackState::kOverdubbing ||
                          state == TrackState::kCountIn;
         const bool live = view.live.load() && state == TrackState::kEmpty;
-        g.colour(off ? colour::kDim
-                     : (red ? colour::kRed : (live ? colour::kAmber : colour::kMid)));
+        g.colour(off ? colour::kDim : (red ? colour::kRed : colour::kLabel));
         g.text(kFontRegular14,
                736,
-               y + 16,
+               y + 14,
                off ? "Off"
                    : (live ? "Live" : stateWord(state, view.closing.load(), view.muted.load())));
+        if (!off)
+        {
+            const int level = view.level.load() * 78 / 255;
+            g.colour(colour::kPanel);
+            g.rect(711, y + 60, 78, 4);
+            if (level > 3)
+            {
+                g.colour(view.muted.load() ? colour::kMid : colour::kWhite);
+                g.rect(711, y + 60, level, 4);
+            }
+        }
     }
+
+    g.colour(colour::kFrame);
+    if (ui.shift)
+        g.outline(focusColumn * 100, top, 98, 3 * rowStep + rowHeight);
+    else if (ui.track < ui.trackCount())
+        g.outline(focusColumn * 100, top + ui.track * rowStep, 98, rowHeight);
 }
 
 void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
@@ -862,11 +808,18 @@ void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
     Param list[8];
     const int count = columns(list);
     for (int c = 0; c < count; c++)
-    {
         copyLabel(text[c], kParams[list[c]].name);
-        lit[c] = c == column_[device_];
-    }
+    (void)lit; // the frame on the page says which is chosen, as on the Tracker
     copyLabel(text[7], "Reset");
+}
+
+bool ChainPage::values(Ui& ui, char text[8][14])
+{
+    Param list[8];
+    const int count = columns(list);
+    for (int c = 0; c < count && ui.track < ui.trackCount(); c++)
+        formatParam(list[c], ui.params[ui.track][list[c]], text[c], 14);
+    return true;
 }
 
 void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
@@ -933,93 +886,58 @@ bool SettingsPage::encoder(Ui& ui, int delta)
     return true;
 }
 
-// The pages of settings shared by all loops (Input, Space): a column per screen key, each a
-// tile with its value over a stack of rounded bars. As on the chain pages, the white border
-// is the one the encoder turns.
+// The pages of settings shared by all loops (Input, Space), laid out as a Tracker parameter
+// page: a column per screen key with its name and value in the footer, a bar for an amount, a
+// list with the chosen item framed in white for a choice, and the red frame on the column
+// the encoder turns.
 void SettingsPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
-    const int top = kBodyTop + 8, height = 400;
-    g.beginRound(6);
-    for (int c = 0; c < count_; c++)
-    {
-        const int x = c * 100 + 2;
-        if (c == column_)
-        {
-            g.colour(colour::kWhite);
-            g.roundRect(x, top, 96, height);
-            g.colour(colour::kFaint);
-            g.roundRect(x + 2, top + 2, 92, height - 4);
-        }
-        else
-        {
-            g.colour(colour::kPanel);
-            g.roundRect(x, top, 96, height);
-        }
-    }
-    g.endRound();
-
-    constexpr int kBars = 20, kPitch = 15, kBottom = kBodyTop + 388;
-    g.beginRound(3);
+    const int top = kBodyTop + 2, height = 390;
+    char text[16];
     for (int c = 0; c < count_; c++)
     {
         const Global id = ids_[c];
-        const int x = c * 100 + 30;
+        const int x = c * 100;
         const int range = kGlobals[id].max - kGlobals[id].min,
                   value = ui.globals[id] - kGlobals[id].min;
-        const bool moved = ui.globals[id] != kGlobals[id].def;
-        const uint32_t on = moved ? colour::kAmber : colour::kMid;
-        if (range <= 8)
+        if (range > 8)
         {
-            // A few choices: one block each, the chosen one lit.
-            const int block =
-              (kBars * kPitch) / (range + 1) > 60 ? 60 : (kBars * kPitch) / (range + 1);
-            for (int i = 0; i <= range; i++)
-            {
-                g.colour(i == value ? (moved ? colour::kAmber : colour::kText) : colour::kDim);
-                g.roundRect(x, kBottom - (i + 1) * block + 4, 40, block - 4);
-            }
+            bar(g, x, top + 8, height - 16, value, range, -1, colour::kWhite);
             continue;
         }
-        int filled = (value * kBars + range / 2) / range;
-        if (filled == 0 && value > 0)
-            filled = 1;
-        g.colour(colour::kDim);
-        for (int i = filled; i < kBars; i++)
-            g.roundRect(x, kBottom - (i + 1) * kPitch + 4, 40, kPitch - 4);
-        g.colour(on);
-        for (int i = 0; i < filled; i++)
-            g.roundRect(x, kBottom - (i + 1) * kPitch + 4, 40, kPitch - 4);
+        for (int i = 0; i <= range; i++)
+        {
+            formatGlobal(id, kGlobals[id].min + i, text, sizeof(text));
+            g.colour(i == value ? colour::kWhite : colour::kText);
+            g.text(kFontLight17, x + 13, top + 9 + i * 27, text);
+        }
+        g.colour(colour::kWhite);
+        g.outline(x + 4, top + 5 + value * 27, 90, 27);
     }
-    g.endRound();
+    g.colour(colour::kFrame);
+    g.outline(column_ * 100, top, 98, height);
 
-    for (int c = 0; c < count_; c++)
-    {
-        const Global id = ids_[c];
-        const bool focus = c == column_;
-        char text[16];
-        formatGlobal(id, ui.globals[id], text, sizeof(text));
-        g.colour(focus ? colour::kWhite
-                       : (ui.globals[id] != kGlobals[id].def ? colour::kText : colour::kMid));
-        g.text(focus ? kFontBold17 : kFontLight17, c * 100 + 50, top + 16, text, kCentre);
-    }
     // The input meter, where the eye already is when setting the gain.
     const int meter = ui.engine->view().inputLevel.load() * 310 / 255;
     if (meter > 0)
     {
-        g.colour(meter > 290 ? colour::kRed : colour::kAmber);
-        g.rect(Gfx::kWidth - 3, kBodyTop + 380 - meter, 3, meter);
+        g.colour(meter > 290 ? colour::kRed : colour::kText);
+        g.rect(Gfx::kWidth - 2, kBodyTop + 380 - meter, 2, meter);
     }
 }
 
-void SettingsPage::labels(Ui& ui, char text[8][14], bool lit[8])
+void SettingsPage::labels(Ui&, char text[8][14], bool[8])
 {
     for (int c = 0; c < count_; c++)
-    {
         copyLabel(text[c], kGlobals[ids_[c]].name);
-        const Global id = ids_[c];
-        lit[c] = kGlobals[id].max - kGlobals[id].min == 1 ? ui.globals[id] != 0 : c == column_;
-    }
+}
+
+bool SettingsPage::values(Ui& ui, char text[8][14])
+{
+    for (int c = 0; c < count_; c++)
+        formatGlobal(ids_[c], ui.globals[ids_[c]], text[c], 14);
+    return true;
 }
 
 void SettingsPage::leds(Ui& ui, uint8_t level[kTracks][8])

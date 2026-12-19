@@ -151,6 +151,10 @@ class Page
     virtual void draw(Ui&) = 0;                              // between y = 28 and y = 440
     // Text over each screen key ("" for none). `lit` marks keys that show a state as on.
     virtual void labels(Ui&, char text[8][14], bool lit[8]) = 0;
+    // A page laid out as a Tracker parameter page returns true and fills in what each key's
+    // parameter is set to. The footer then grows to the Tracker's two lines, name over
+    // value, and the page draws no lower than y = 424.
+    virtual bool values(Ui&, char[8][14]) { return false; }
     virtual void leds(Ui&, uint8_t level[kTracks][8]) = 0;
 };
 
