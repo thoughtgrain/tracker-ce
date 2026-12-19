@@ -16,6 +16,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
 | Simulator: long loop (`tests/sim/long.txt`) | 40 s recorded into 15 s of memory, saved, cleared, loaded, played: no holes in the audio or the saved WAV |
 | ARM build, original Tracker | Flash 231 KB of 1 MB, RAM 133 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
+| Estimated audio load on the original (`make cost`) | 4 loops: about 39% of a block. Full chain on 4 loops: about 142%, so it would break up. An estimate from emulated ARM code, not a measurement |
 | On a Tracker | **Not done.** Boot, display, pads, codec levels, CPU load and SD speed are all unmeasured |
 
 The simulated hardware is the Tracker+ board (that's what `platforms/host` models). The looper only talks to the `Platform` interface, which is the same on both, but "it works in the simulator" is not "it works on an OG".
@@ -27,6 +28,10 @@ The simulated hardware is the Tracker+ board (that's what `platforms/host` model
 3. **CPU.** Four tracks with every device on is a lot of float maths for a 180 MHz Cortex-M4 reading from SDRAM. The System page has an **Audio load** row for this: how much of each audio block's time the looper used, averaged, and the worst block since you opened the page. Anything near 100% is a dropout. I'd read it with four loops playing, then with Grain on all four, then with a Mod send open. It reads 0% in the simulator, which doesn't model the processor's speed. Better than reading it: switch the **Log** on (next section) and send me the file.
 4. **Latency.** Input page → Latency moves overdubs earlier by the codec's round trip. It's 0 until someone measures it.
 5. **Input level.** Line in is set to the codec's lowest gain step. That may be too quiet.
+
+### An estimate before anyone flashes it
+
+`make cost` runs the engine's real ARM code in a Cortex-M4 emulator and estimates what a block costs on the original Tracker, scenario by scenario, with a profile of where it goes. It's a range, not a reading, and [`tools/cost/README.md`](tools/cost/README.md) says which parts are solid. Its first run says four plain loops fit comfortably (about 39% of a block) and the full chain on all four doesn't (about 142%, and more with Grain), with four specific causes that look fixable. Read that before trusting the looper on stage.
 
 ### The load log
 
