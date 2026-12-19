@@ -1,0 +1,75 @@
+name: Looper
+
+# The Tracker Looper (looper/): host tests, the simulator sessions, and the firmware image for
+# the original Tracker. Runs when the looper or anything it's built on changes.
+on:
+  push:
+    paths: [ 'looper/**', 'platforms/host/**', 'platforms/mk66/**', 'core/include/**', 'core/libs/fonts/**', '.github/workflows/looper.yml' ]
+  pull_request:
+    branches: [ main ]
+    paths: [ 'looper/**', 'platforms/host/**', 'platforms/mk66/**', 'core/include/**', 'core/libs/fonts/**', '.github/workflows/looper.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Engine and pager tests (AddressSanitizer, UBSan)
+        run: make -C looper test
+
+      - name: Simulator sessions (every page; a loop longer than memory)
+        run: looper/tests/sim/run.sh
+
+      - name: Upload screenshots and recordings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: looper-sim-output
+          path: |
+            looper/build-test/sim/tour/
+            looper/build-test/sim/long/*.png
+            looper/build-test/sim/long/*.wav
+
+  device:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache GNU Arm Embedded Toolchain 10.3-2021.10
+        id: cache-toolchain
+        uses: actions/cache@v4
+        with:
+          path: agt/10.3
+          key: arm-none-eabi-10.3-2021.10-linux-x86_64
+
+      - name: Install GNU Arm Embedded Toolchain 10.3-2021.10
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget bzip2 make
+          wget -q https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
+          mkdir -p agt/10.3
+          tar -xjf gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2 -C agt/10.3 --strip-components=1
+          rm gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
+
+      - name: Build the image for the original Tracker
+        run: |
+          export PATH="$PWD/agt/10.3/bin:$PATH"
+          make -C looper -j"$(nproc)" device | tee looper-build.log
+          {
+            echo '### Tracker Looper, original Tracker'
+            echo '```'
+            grep -A4 'Memory region' looper-build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracker-looper-original
+          path: looper/build-device/TrackerLooper_*.ptf

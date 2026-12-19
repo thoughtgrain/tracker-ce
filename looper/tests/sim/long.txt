@@ -1,0 +1,40 @@
+# A loop longer than memory (run on a build with MEMORY=4194304: about 15 s of loop memory).
+# Record 40 s, play it, save it, clear, load it back, play again.
+wait 400
+input 220 0.4
+press pad0
+wait 40000
+press pad0
+wait 1000
+input 0
+screenshot long-1-recorded.png
+record 42000 long-play.wav
+press config
+wait 300
+screenshot long-2-system.png
+press file
+turn 4
+wait 100
+press s1
+wait 30000
+screenshot long-3-saved.png
+press pattern
+hold shift
+press s5
+wait 100
+press s5
+release shift
+wait 2000
+screenshot long-4-cleared.png
+press file
+press s2
+wait 200
+press s2
+wait 30000
+press pattern
+wait 500
+screenshot long-5-loaded.png
+record 42000 long-loaded.wav
+press config
+wait 300
+screenshot long-6-system.png

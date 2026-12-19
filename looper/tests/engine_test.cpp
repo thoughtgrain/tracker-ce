@@ -1,0 +1,1102 @@
+// Engine tests: the real engine code, built with plain g++ (AddressSanitizer and UBSan on),
+// driven a block at a time the way the audio interrupt drives it.
+//
+//   make -C looper test
+#include "engine/Engine.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+using namespace looper;
+
+namespace
+{
+int gFailures = 0;
+int gChecks = 0;
+
+#define CHECK(cond)                                                              \
+    do                                                                           \
+    {                                                                            \
+        gChecks++;                                                               \
+        if (!(cond))                                                             \
+        {                                                                        \
+            gFailures++;                                                         \
+            printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);             \
+        }                                                                        \
+    } while (0)
+
+struct Rig
+{
+    std::vector<uint8_t> memory;
+    Engine* engine;
+    double phase = 0.0;
+    double hz = 0.0;        // 0 = silence in
+    double amplitude = 8000.0;
+    std::vector<int16_t> out; // interleaved, everything rendered while `keep` is set
+    bool keep = false;
+
+    explicit Rig(uint32_t megabytes = 8) : memory(megabytes * 1024 * 1024), engine(new Engine)
+    {
+        engine->init(memory.data(), (uint32_t)memory.size());
+        while (engine->service())
+        {
+        }
+        // Tests listen to the loops, not to the input passed through.
+        engine->post(Engine::kSetGlobal, 0, kMonitor, 0);
+        run(1);
+    }
+    ~Rig() { delete engine; }
+
+    void run(int blocks)
+    {
+        int16_t in[kBlock * 2], l[kBlock], r[kBlock];
+        for (int b = 0; b < blocks; b++)
+        {
+            for (int i = 0; i < kBlock; i++)
+            {
+                const int16_t s = hz > 0.0 ? (int16_t)(amplitude * sin(phase)) : 0;
+                phase += 2.0 * M_PI * hz / 44100.0;
+                in[2 * i] = s;
+                in[2 * i + 1] = s;
+            }
+            engine->render(in, l, r);
+            engine->service();
+            if (keep)
+            {
+                for (int i = 0; i < kBlock; i++)
+                {
+                    out.push_back(l[i]);
+                    out.push_back(r[i]);
+                }
+            }
+        }
+    }
+    void press(Engine::Command c, int track = 0, int a = 0, int b = 0)
+    {
+        engine->post(c, (uint8_t)track, a, b);
+    }
+    TrackState state(int t) { return engine->track(t).state.load(); }
+    uint32_t length(int t) { return engine->track(t).length.load(); }
+    std::vector<int16_t> tape(int t)
+    {
+        std::vector<int16_t> v(length(t) * 2);
+        engine->readFrames(t, 0, v.data(), length(t));
+        return v;
+    }
+    // Largest step between neighbouring output samples (left channel).
+    int maxStep()
+    {
+        int worst = 0;
+        for (size_t i = 2; i < out.size(); i += 2)
+            worst = std::max(worst, std::abs(out[i] - out[i - 2]));
+        return worst;
+    }
+};
+
+void testFreeTakeLoopsWithoutAClick()
+{
+    printf("free first take, loop point\n");
+    Rig rig;
+    rig.hz = 220.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(345); // just over a second: not a whole number of cycles, so an unblended seam would step
+    CHECK(rig.state(0) == TrackState::kRecording);
+    rig.press(Engine::kRecord, 0);
+    rig.run(1);
+    CHECK(rig.state(0) == TrackState::kPlaying);
+    const uint32_t length = rig.length(0);
+    CHECK(length > 44000 && length <= 345 * 128);
+    CHECK(rig.engine->view().barFrames.load() > 0);
+
+    rig.keep = true;
+    rig.run(3 * 345 + 10); // three times round
+    // A 220 Hz sine at this level moves at most ~250 per sample (unity through the mixer).
+    // A raw seam could step by thousands.
+    const int step = rig.maxStep();
+    printf("  largest sample step over three loops: %d\n", step);
+    CHECK(step < 600);
+    int peak = 0;
+    for (int16_t s : rig.out)
+        peak = std::max(peak, std::abs((int)s));
+    CHECK(peak > 6000 && peak < 9000); // unity: what went in comes out
+}
+
+void testOverdubSumsAndUndoIsExact()
+{
+    printf("overdub, undo, redo\n");
+    Rig rig;
+    rig.hz = 220.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(700); // about two seconds: crosses several chunks
+    rig.press(Engine::kRecord, 0);
+    rig.run(4);
+    rig.hz = 0.0;
+    rig.run(8); // let the live blend of the loop start finish against silence... it already has
+    const std::vector<int16_t> before = rig.tape(0);
+
+    // A partial overdub that starts and ends mid-chunk.
+    rig.run(150);
+    rig.hz = 330.0;
+    rig.amplitude = 5000.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(1);
+    CHECK(rig.state(0) == TrackState::kOverdubbing);
+    rig.run(260);
+    rig.press(Engine::kRecord, 0);
+    rig.run(4);
+    CHECK(rig.state(0) == TrackState::kPlaying);
+    rig.hz = 0.0;
+    rig.run(40); // the edge chunks get their copies finished
+    CHECK(rig.engine->track(0).undo.load() == 1);
+    const std::vector<int16_t> after = rig.tape(0);
+    CHECK(after != before);
+    size_t changed = 0;
+    for (size_t i = 0; i < after.size(); i++)
+        changed += after[i] != before[i];
+    printf("  overdub changed %zu of %zu samples\n", changed, after.size());
+    CHECK(changed > 60000 && changed < after.size());
+
+    rig.press(Engine::kUndo, 0);
+    rig.run(2);
+    CHECK(rig.engine->track(0).undo.load() == 2);
+    CHECK(rig.tape(0) == before); // bit for bit
+    rig.press(Engine::kUndo, 0);
+    rig.run(2);
+    CHECK(rig.tape(0) == after);
+
+    // An overdub that goes round more than once: everything is saved, once.
+    rig.press(Engine::kUndo, 0);
+    rig.run(2);
+    rig.hz = 440.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(1600);
+    rig.press(Engine::kRecord, 0);
+    rig.run(4);
+    rig.hz = 0.0;
+    rig.run(4);
+    CHECK(rig.engine->track(0).undo.load() == 1);
+    rig.press(Engine::kUndo, 0);
+    rig.run(2);
+    CHECK(rig.tape(0) == before);
+}
+
+void testSecondTrackLocksToTheBar()
+{
+    printf("second track, bar lock\n");
+    Rig rig;
+    rig.hz = 220.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(400);
+    rig.press(Engine::kRecord, 0);
+    rig.run(1);
+    const uint32_t bar = rig.engine->view().barFrames.load();
+    const uint32_t first = rig.length(0);
+    CHECK(first % bar == 0);
+
+    rig.run(77); // start the second take somewhere inside the bar
+    rig.press(Engine::kRecord, 1);
+    rig.run((int)(first * 2 / kBlock) - 30); // stop a little before two loops' worth
+    rig.press(Engine::kRecord, 1);
+    rig.run(1);
+    CHECK(rig.engine->track(1).closing.load());
+    rig.run(60);
+    CHECK(rig.state(1) == TrackState::kPlaying);
+    CHECK(rig.length(1) == 2 * first);
+
+    // Ten simulated minutes: the two heads must keep exactly the same offset.
+    auto offset = [&] {
+        const uint32_t a = rig.engine->track(0).position.load();
+        const uint32_t b = rig.engine->track(1).position.load();
+        return (b + first - a % first) % first;
+    };
+    const uint32_t start = offset();
+    bool steady = true;
+    for (int i = 0; i < 2000; i++)
+    {
+        rig.run(103);
+        steady = steady && offset() == start;
+    }
+    CHECK(steady);
+
+    // Stop and restart the transport: both come back in the same relation.
+    rig.press(Engine::kTransport);
+    rig.run(50);
+    CHECK(!rig.engine->view().running.load());
+    rig.press(Engine::kTransport);
+    rig.run(9);
+    CHECK(offset() == start);
+}
+
+void testMetronomeCountInAndWholeBars()
+{
+    printf("metronome: count-in and whole bars\n");
+    Rig rig;
+    rig.press(Engine::kSetGlobal, 0, kTempo, 120);
+    rig.press(Engine::kSetGlobal, 0, kMetronome, 1);
+    rig.run(1);
+    rig.hz = 220.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(2);
+    CHECK(rig.state(0) == TrackState::kCountIn);
+    const uint32_t bar = rig.engine->view().barFrames.load();
+    CHECK(bar == 88200); // 4 beats at 120 bpm
+    rig.run((int)(bar / kBlock) + 2);
+    CHECK(rig.state(0) == TrackState::kRecording);
+    rig.run((int)(bar * 2 / kBlock) - 100); // nearly two bars
+    rig.press(Engine::kRecord, 0);
+    rig.run(120);
+    CHECK(rig.state(0) == TrackState::kPlaying);
+    CHECK(rig.length(0) == 2 * bar);
+}
+
+void testClearGivesTheMemoryBack()
+{
+    printf("memory: clear returns everything\n");
+    Rig rig;
+    const uint32_t free = rig.engine->view().freeFrames.load();
+    CHECK(free > 30u * 44100);
+    rig.hz = 220.0;
+    for (int t = 0; t < kTracks; t++)
+    {
+        rig.press(Engine::kRecord, t);
+        rig.run(400);
+        rig.press(Engine::kRecord, t);
+        rig.run(450);
+    }
+    rig.press(Engine::kRecord, 2);
+    rig.run(500);
+    rig.press(Engine::kRecord, 2);
+    rig.run(20);
+    CHECK(rig.engine->view().freeFrames.load() < free);
+    rig.press(Engine::kClearAll);
+    rig.run(600);
+    for (int t = 0; t < kTracks; t++)
+        CHECK(rig.state(t) == TrackState::kEmpty);
+    CHECK(rig.engine->view().freeFrames.load() == free);
+    CHECK(rig.engine->view().barFrames.load() == 0);
+}
+
+void testRecordingStopsWhenMemoryRunsOut()
+{
+    printf("memory: a take ends when there is no more\n");
+    Rig rig(3); // little more than the engine's own buffers
+    const uint32_t free = rig.engine->view().freeFrames.load();
+    rig.hz = 220.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run((int)(free / kBlock) + 300);
+    CHECK(rig.state(0) == TrackState::kPlaying);
+    CHECK(rig.length(0) > 0 && rig.length(0) <= free);
+    // No room for undo now: an overdub must refuse rather than write without it.
+    const std::vector<int16_t> before = rig.tape(0);
+    rig.press(Engine::kRecord, 0);
+    rig.run(50);
+    rig.press(Engine::kRecord, 0);
+    rig.run(10);
+    CHECK(rig.tape(0) == before);
+}
+
+void testEffectsStayFinite()
+{
+    printf("effects: every parameter at random, output stays sane\n");
+    Rig rig;
+    rig.hz = 180.0;
+    rig.amplitude = 20000.0;
+    for (int t = 0; t < kTracks; t++)
+    {
+        rig.press(Engine::kRecord, t);
+        rig.run(300);
+        rig.press(Engine::kRecord, t);
+        rig.run(330);
+    }
+    rig.hz = 0.0;
+    uint32_t seed = 12345;
+    auto rnd = [&seed] {
+        seed = seed * 1664525u + 1013904223u;
+        return seed >> 8;
+    };
+    rig.keep = true;
+    bool moved = false;
+    for (int round = 0; round < 400; round++)
+    {
+        for (int n = 0; n < 6; n++)
+        {
+            const int p = (int)(rnd() % kParamCount);
+            rig.press(Engine::kSetParam, (int)(rnd() % kTracks), p, (int)(rnd() % (kParams[p].max + 1)));
+        }
+        if (round % 37 == 0)
+            rig.press(Engine::kJump, (int)(rnd() % kTracks), (int)(rnd() % 8));
+        if (round % 53 == 0)
+            rig.press(Engine::kSetGlobal, 0, kSpaceSize, (int)(rnd() % 101));
+        rig.run(24);
+    }
+    for (int16_t s : rig.out)
+        moved = moved || s != 0;
+    CHECK(moved);
+    CHECK(rig.engine->view().dropped.load() == 0);
+
+    // Back to defaults: the output must settle to the plain loops again (no stuck state).
+    for (int t = 0; t < kTracks; t++)
+    {
+        for (int p = 0; p < kParamCount; p++)
+            rig.press(Engine::kSetParam, t, p, kParams[p].def);
+        rig.run(2);
+    }
+    rig.out.clear();
+    rig.run(3000);
+    rig.out.clear();
+    rig.run(400);
+    int peak = 0;
+    for (int16_t s : rig.out)
+        peak = std::max(peak, std::abs((int)s));
+    printf("  peak with four loops at defaults: %d\n", peak);
+    CHECK(peak > 5000 && peak <= 32767);
+}
+
+void testEachEffectDoesSomething()
+{
+    printf("effects: each device changes the sound\n");
+    struct Case
+    {
+        const char* name;
+        Param param;
+        int value;
+    };
+    const Case cases[] = { { "speed half", kTapeSpeed, 62 },  { "speed reverse", kTapeSpeed, 25 },
+                           { "slice", kTapeSlice, 3 },         { "wow", kTapeWow, 80 },
+                           { "grain", kGrainMix, 100 },        { "filter", kFilterCutoff, 30 },
+                           { "drive", kColorDrive, 80 },       { "crush", kColorCrush, 60 },
+                           { "tilt", kColorTilt, 10 },         { "echo", kEchoMix, 70 },
+                           { "space", kSpaceSend, 80 },        { "pan", kPan, 0 } };
+    std::vector<int16_t> reference;
+    for (int c = -1; c < (int)(sizeof(cases) / sizeof(cases[0])); c++)
+    {
+        Rig rig;
+        rig.hz = 300.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(400);
+        rig.press(Engine::kRecord, 0);
+        rig.run(10);
+        rig.hz = 0.0;
+        if (c >= 0)
+            rig.press(Engine::kSetParam, 0, cases[c].param, cases[c].value);
+        rig.run(200);
+        rig.keep = true;
+        rig.run(300);
+        if (c < 0)
+        {
+            reference = rig.out;
+            continue;
+        }
+        long difference = 0;
+        for (size_t i = 0; i < rig.out.size(); i++)
+            difference += std::abs(rig.out[i] - reference[i]);
+        const long average = difference / (long)rig.out.size();
+        printf("  %-14s average difference %ld\n", cases[c].name, average);
+        CHECK(average > 20);
+    }
+}
+
+void testLoadingALoop()
+{
+    printf("load: audio written from the main loop plays back\n");
+    Rig rig;
+    const uint32_t frames = 50000;
+    std::vector<int16_t> source(frames * 2);
+    for (uint32_t i = 0; i < frames; i++)
+        source[2 * i] = source[2 * i + 1] = (int16_t)(9000.0 * sin(2.0 * M_PI * 250.0 * i / 44100.0));
+    rig.press(Engine::kReserve, 1, (int)frames);
+    rig.run(1);
+    CHECK(rig.state(1) == TrackState::kLoading);
+    CHECK(rig.engine->loadWrite(1, 0, source.data(), frames));
+    rig.press(Engine::kLoaded, 1, (int)frames, 0);
+    rig.run(1);
+    CHECK(rig.state(1) == TrackState::kStopped);
+    CHECK(rig.length(1) == frames);
+    CHECK(rig.tape(1) == source);
+    rig.press(Engine::kPlayStop, 1);
+    rig.keep = true;
+    rig.run(100);
+    int peak = 0;
+    for (int16_t s : rig.out)
+        peak = std::max(peak, std::abs((int)s));
+    CHECK(peak > 7000);
+}
+
+// -- step locks and scenes ---------------------------------------------------------------------
+// A loaded loop of eight steps of exactly 100 blocks each, started from bar 1, so every step
+// boundary is a block boundary and a retouched step can be compared sample for sample.
+constexpr uint32_t kStepFrames = 100 * kBlock;
+constexpr uint32_t kLockLoop = 8 * kStepFrames;
+
+std::vector<int16_t> lockSource()
+{
+    std::vector<int16_t> source(kLockLoop * 2);
+    for (uint32_t i = 0; i < kLockLoop; i++)
+    {
+        // Two tones that don't repeat within a step, so a sample says where it came from.
+        const double v = 3500.0 * sin(2.0 * M_PI * 251.0 * i / 44100.0) +
+                         2000.0 * sin(2.0 * M_PI * 3.7 * i / 44100.0);
+        source[2 * i] = source[2 * i + 1] = (int16_t)v;
+    }
+    return source;
+}
+
+void loadLockLoop(Rig& rig, const std::vector<int16_t>& source)
+{
+    rig.press(Engine::kReserve, 0, (int)kLockLoop);
+    rig.run(1);
+    rig.engine->loadWrite(0, 0, source.data(), kLockLoop);
+    rig.press(Engine::kLoaded, 0, (int)kLockLoop, 0);
+    rig.run(1);
+    rig.press(Engine::kTransport); // stop: every loop parks at bar 1
+    rig.run(1);
+    rig.press(Engine::kPlayStop, 0);
+}
+
+// The left channel of the loop's second pass with one lock set (the first has the fade-in).
+std::vector<int> passWithLock(const std::vector<int16_t>& source,
+                              int step,
+                              int lane,
+                              int word,
+                              int secondWord = 0)
+{
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kSetStep, 0, step * kLanes + lane, word);
+    if (secondWord != 0)
+        rig.press(Engine::kSetStep, 0, step * kLanes + kLaneFx2, secondWord);
+    rig.press(Engine::kTransport);
+    rig.keep = true;
+    rig.run(1600);
+    std::vector<int> pass(kLockLoop);
+    for (uint32_t i = 0; i < kLockLoop; i++)
+        pass[i] = rig.out[2 * (kLockLoop + i)];
+    return pass;
+}
+
+// The chain at rest isn't bit-exact unity (it comes out about 0.2 % low), so "the same sample"
+// means within one percent and a few counts. A wrong position is off by hundreds.
+bool differs(int got, int expected)
+{
+    return std::abs(got - expected) > 4 + std::abs(expected) / 100;
+}
+
+// Frames in [from, to) of the pass that aren't what `expect(i)` says.
+template<typename F>
+int wrong(const std::vector<int>& pass, uint32_t from, uint32_t to, F expect)
+{
+    int count = 0;
+    for (uint32_t i = from; i < to; i++)
+        count += differs(pass[i], expect(i)) ? 1 : 0;
+    return count;
+}
+
+void testStepLocks()
+{
+    printf("step locks: a note, reverse, repeat and a knob lock act on their step only\n");
+    const std::vector<int16_t> source = lockSource();
+    auto tape = [&](uint32_t i) { return (int)source[2 * (i % kLockLoop)]; };
+    const uint32_t settle = 512; // past the short crossfade where the head moves
+
+    {
+        // +12: the step plays its own start at double speed and runs on into the next one.
+        const std::vector<int> pass = passWithLock(source, 2, kLaneNote, noteWord(12));
+        const uint32_t start = 2 * kStepFrames;
+        CHECK(wrong(pass, 0, start, tape) == 0);
+        CHECK(wrong(pass,
+                    start + settle,
+                    start + kStepFrames,
+                    [&](uint32_t i) { return tape(start + 2 * (i - start)); }) == 0);
+        CHECK(wrong(pass, start + kStepFrames + settle, kLockLoop, tape) == 0); // back on the clock
+    }
+    {
+        // -12: half speed, so only the first half of the step is heard.
+        const std::vector<int> pass = passWithLock(source, 5, kLaneNote, noteWord(-12));
+        const uint32_t start = 5 * kStepFrames;
+        int bad = 0;
+        for (uint32_t i = start + settle; i < start + kStepFrames; i += 2)
+            bad += differs(pass[i], tape(start + (i - start) / 2)) ? 1 : 0;
+        CHECK(bad == 0);
+        CHECK(wrong(pass, start + kStepFrames + settle, kLockLoop, tape) == 0);
+    }
+    {
+        // +7 isn't a ratio of whole frames: check the pitch by counting zero crossings.
+        const std::vector<int> pass = passWithLock(source, 1, kLaneNote, noteWord(7));
+        auto crossings = [&](uint32_t from)
+        {
+            int n = 0;
+            for (uint32_t i = from + settle; i < from + kStepFrames - 1; i++)
+                n += (pass[i] < 0) != (pass[i + 1] < 0) ? 1 : 0;
+            return n;
+        };
+        const double ratio = (double)crossings(kStepFrames) / (double)crossings(3 * kStepFrames);
+        printf("  +7 semitones: pitch ratio %.3f (1.498 expected)\n", ratio);
+        CHECK(ratio > 1.44 && ratio < 1.56);
+    }
+    {
+        const std::vector<int> pass = passWithLock(source, 6, kLaneFx1, fxWord(kFxReverse, 0));
+        const uint32_t start = 6 * kStepFrames;
+        CHECK(wrong(pass, 0, start, tape) == 0);
+        CHECK(wrong(pass,
+                    start + settle,
+                    start + kStepFrames,
+                    [&](uint32_t i) { return tape(start + kStepFrames - 1 - (i - start)); }) == 0);
+        CHECK(wrong(pass, start + kStepFrames + settle, kLockLoop, tape) == 0);
+    }
+    {
+        // Repeat 1/4: the first quarter of the step, four times.
+        const std::vector<int> pass = passWithLock(source, 3, kLaneFx1, fxWord(kFxRepeat, 2));
+        const uint32_t start = 3 * kStepFrames, window = kStepFrames / 4;
+        int bad = 0;
+        for (uint32_t i = start + settle; i < start + kStepFrames; i++)
+        {
+            const uint32_t in = (i - start) % window;
+            if (in >= 64 && in < window - 64) // the ends of each repeat are faded
+                bad += differs(pass[i], tape(start + in)) ? 1 : 0;
+        }
+        CHECK(bad == 0);
+        CHECK(wrong(pass, start + kStepFrames + settle, kLockLoop, tape) == 0);
+    }
+    {
+        // Level 0 on the second lane silences the step and nothing else.
+        const std::vector<int> pass = passWithLock(source, 4, kLaneFx2, fxWord(kFxLevel, 0));
+        const uint32_t start = 4 * kStepFrames;
+        CHECK(wrong(pass, 0, start, tape) == 0);
+        CHECK(wrong(pass, start + 256, start + kStepFrames, [](uint32_t) { return 0; }) == 0);
+        CHECK(wrong(pass, start + kStepFrames + 256, kLockLoop, tape) == 0);
+    }
+    {
+        // A knob lock changes its own step. With both lanes on the same knob the second wins.
+        const std::vector<int> cut = passWithLock(source, 1, kLaneFx1, fxWord(kFxCutoff, 15));
+        CHECK(wrong(cut, 0, kStepFrames, tape) == 0);
+        CHECK(wrong(cut, kStepFrames + settle, 2 * kStepFrames, tape) > (int)kStepFrames / 2);
+        const std::vector<int> both =
+          passWithLock(source, 4, kLaneFx1, fxWord(kFxLevel, 80), fxWord(kFxLevel, 0));
+        CHECK(wrong(both, 4 * kStepFrames + 256, 5 * kStepFrames, [](uint32_t) { return 0; }) == 0);
+    }
+    {
+        // Reverse and a note together: backwards at double speed from the step's end.
+        const std::vector<int16_t> src = source;
+        Rig rig;
+        loadLockLoop(rig, src);
+        rig.press(Engine::kSetStep, 0, 2 * kLanes + kLaneNote, noteWord(12));
+        rig.press(Engine::kSetStep, 0, 2 * kLanes + kLaneFx1, fxWord(kFxReverse, 0));
+        rig.press(Engine::kTransport);
+        rig.keep = true;
+        rig.run(1600);
+        const uint32_t start = 2 * kStepFrames;
+        int bad = 0;
+        for (uint32_t i = start + settle; i < start + kStepFrames / 2; i++)
+            bad +=
+              differs(rig.out[2 * (kLockLoop + i)], tape(start + kStepFrames - 1 - 2 * (i - start)))
+                ? 1
+                : 0;
+        CHECK(bad == 0);
+        // No clicks where the head leaves the clock and rejoins it. (The test loop's own
+        // seam isn't continuous, so the second pass is checked from its second frame.)
+        int worst = 0;
+        for (uint32_t i = kLockLoop + 1; i < 2 * kLockLoop; i++)
+            worst = std::max(worst, std::abs(rig.out[2 * i] - rig.out[2 * i - 2]));
+        printf("  largest step between samples through a reversed +12 step: %d\n", worst);
+        CHECK(worst < 1200);
+
+        // Overdubbing isn't refused because a retouched step happens to be playing.
+        rig.keep = false;
+        rig.run(250); // into step 2 of the third pass
+        rig.press(Engine::kRecord, 0);
+        rig.run(2);
+        CHECK(rig.state(0) == TrackState::kOverdubbing);
+        rig.press(Engine::kRecord, 0);
+        rig.run(4);
+
+        // Locks go with the audio they were set on.
+        const uint32_t serial = rig.engine->view().settingsSerial.load();
+        rig.press(Engine::kClear, 0);
+        rig.run(1);
+        CHECK(rig.engine->step(0, 2, kLaneNote) == 0 && rig.engine->step(0, 2, kLaneFx1) == 0);
+        CHECK(rig.engine->view().settingsSerial.load() != serial);
+    }
+}
+
+void testScenes()
+{
+    printf("scenes: stored whole, launched on the bar line\n");
+    const std::vector<int16_t> source = lockSource();
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kTransport);
+    rig.run(10);
+    const Engine& e = *rig.engine;
+
+    rig.press(Engine::kSceneStore, 0, 0); // scene 1: playing, open filter, no locks
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 20);
+    rig.press(Engine::kSetStep, 0, 3 * kLanes + kLaneNote, noteWord(-5));
+    rig.press(Engine::kMute, 0);
+    rig.press(Engine::kSceneStore, 0, 1); // scene 2: muted, filter closed, a note on step 4
+    rig.run(1);
+    CHECK(e.view().scene.load() == 1);
+    CHECK(e.scene(0).used.load() == 1 && e.scene(1).used.load() == 1 &&
+          e.scene(2).used.load() == 0);
+
+    const uint32_t serial = e.view().settingsSerial.load();
+    rig.press(Engine::kSceneLaunch, 0, 0);
+    rig.run(20); // mid-bar: nothing has changed yet
+    CHECK(e.view().scenePending.load() == 0);
+    CHECK(e.param(0, kFilterCutoff) == 20 && e.track(0).muted.load());
+    rig.run(800); // a bar line has passed
+    CHECK(e.view().scenePending.load() == kNoScene && e.view().scene.load() == 0);
+    CHECK(e.param(0, kFilterCutoff) == 100 && !e.track(0).muted.load());
+    CHECK(e.step(0, 3, kLaneNote) == 0);
+    CHECK(e.view().settingsSerial.load() != serial);
+
+    rig.press(Engine::kSceneLaunch, 0, 1);
+    rig.run(801);
+    CHECK(e.param(0, kFilterCutoff) == 20 && e.track(0).muted.load());
+    CHECK(e.step(0, 3, kLaneNote) == noteWord(-5));
+
+    // A scene remembers which loops were playing; an empty slot launches nothing.
+    rig.press(Engine::kPlayStop, 0);
+    rig.press(Engine::kSceneStore, 0, 2);
+    rig.press(Engine::kSceneLaunch, 0, 5);
+    rig.run(2);
+    CHECK(rig.state(0) == TrackState::kStopped && e.view().scenePending.load() == kNoScene);
+    rig.press(Engine::kSceneLaunch, 0, 0);
+    rig.run(801);
+    CHECK(rig.state(0) == TrackState::kPlaying);
+    rig.press(Engine::kSceneLaunch, 0, 2);
+    rig.run(801);
+    CHECK(rig.state(0) == TrackState::kStopped);
+
+    // With the transport stopped there is no bar line to wait for.
+    rig.press(Engine::kTransport);
+    rig.press(Engine::kSceneLaunch, 0, 0);
+    rig.run(2);
+    CHECK(e.view().scene.load() == 0 && e.param(0, kFilterCutoff) == 100);
+    rig.press(Engine::kSceneClear, 0, 0);
+    rig.run(1);
+    CHECK(e.scene(0).used.load() == 0 && e.view().scene.load() == kNoScene);
+}
+
+void testDirections()
+{
+    printf("direction: reverse, ping-pong and random all read the same bar clock\n");
+    const std::vector<int16_t> source = lockSource();
+    auto tape = [&](uint32_t i) { return (int)source[2 * (i % kLockLoop)]; };
+    // Everything from bar 1, left channel, with the direction set before the transport starts.
+    auto play = [&](Rig& rig, int direction, int blocks)
+    {
+        loadLockLoop(rig, source);
+        rig.press(Engine::kSetParam, 0, kTapeDirection, direction);
+        rig.press(Engine::kTransport);
+        rig.keep = true;
+        rig.run(blocks);
+    };
+    auto count = [&](Rig& rig, uint32_t from, uint32_t to, auto expect)
+    {
+        int bad = 0;
+        for (uint32_t i = from; i < to; i++)
+            bad += differs(rig.out[2 * i], expect(i)) ? 1 : 0;
+        return bad;
+    };
+    const uint32_t L = kLockLoop;
+    {
+        Rig rig;
+        play(rig, kDirReverse, 1600);
+        CHECK(count(rig, L, 2 * L, [&](uint32_t i) { return tape(L - 1 - (i - L)); }) == 0);
+        CHECK(rig.engine->track(0).backward.load());
+        // Overdubbing writes where the clock is, so it needs the tape going forwards.
+        rig.press(Engine::kRecord, 0);
+        rig.run(2);
+        CHECK(rig.state(0) == TrackState::kPlaying);
+        // Back to forwards, the loop is exactly where it would have been: nothing drifted.
+        rig.press(Engine::kSetParam, 0, kTapeDirection, kDirForward);
+        rig.run(1598);
+        CHECK(count(rig, 3 * L + 512, 4 * L, [&](uint32_t i) { return tape(i); }) == 0);
+    }
+    {
+        Rig rig;
+        play(rig, kDirPingPong, 2400);
+        CHECK(count(rig, L, 2 * L, [&](uint32_t i) { return tape(L - 1 - (i - L)); }) == 0); // back
+        CHECK(count(rig, 2 * L, 3 * L, [&](uint32_t i) { return tape(i); }) == 0); // and forth
+        // The turn at each end is the same audio played back out: no step in the signal.
+        int worst = 0;
+        for (uint32_t i = L - 300; i < L + 300; i++)
+            worst = std::max(worst, std::abs(rig.out[2 * i] - rig.out[2 * i - 2]));
+        for (uint32_t i = 2 * L - 300; i < 2 * L + 300; i++)
+            worst = std::max(worst, std::abs(rig.out[2 * i] - rig.out[2 * i - 2]));
+        printf("  ping-pong: largest step between samples at the turns: %d\n", worst);
+        CHECK(worst < 400);
+    }
+    {
+        // Random: each step of the bar is, whole, some step of the loop.
+        Rig rig;
+        play(rig, kDirRandom, 2400);
+        int matched = 0, moved = 0;
+        for (uint32_t s = 8; s < 24; s++)
+        {
+            for (uint32_t r = 0; r < 8; r++)
+            {
+                const uint32_t at = s * kStepFrames;
+                if (count(rig,
+                          at + 512,
+                          at + kStepFrames,
+                          [&](uint32_t i) { return tape(r * kStepFrames + (i - at)); }) == 0)
+                {
+                    matched++;
+                    moved += r != s % 8 ? 1 : 0;
+                    break;
+                }
+            }
+        }
+        printf("  random: %d of 16 steps are whole steps of the loop, %d of them moved\n",
+               matched,
+               moved);
+        CHECK(matched == 16 && moved >= 8);
+    }
+    {
+        // A lock is on a place in the audio: in reverse, the +12 on step 3 is heard when the
+        // loop gets to step 3 from the other side, and runs backwards from there.
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kSetParam, 0, kTapeDirection, kDirReverse);
+        rig.press(Engine::kSetStep, 0, 2 * kLanes + kLaneNote, noteWord(12));
+        rig.press(Engine::kTransport);
+        rig.keep = true;
+        rig.run(1600);
+        const uint32_t at = L + 5 * kStepFrames, end = 3 * kStepFrames - 1; // tape step 3 ends here
+        CHECK(count(rig,
+                    at + 512,
+                    at + kStepFrames,
+                    [&](uint32_t i) { return tape(end - 2 * (i - at)); }) == 0);
+        CHECK(count(rig,
+                    at + kStepFrames + 512,
+                    2 * L,
+                    [&](uint32_t i) { return tape(L - 1 - (i - L)); }) == 0);
+    }
+    {
+        // Running free (half speed), ping-pong turns the head at the ends instead of wrapping.
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kSetParam, 0, kTapeDirection, kDirPingPong);
+        rig.press(Engine::kSetParam, 0, kTapeSpeed, 100);
+        rig.press(Engine::kTransport);
+        bool sawBack = false, sawForward = false;
+        uint32_t lowest = L, highest = 0;
+        for (int b = 0; b < 4000; b++)
+        {
+            rig.run(1);
+            const uint32_t p = rig.engine->track(0).position.load();
+            lowest = std::min(lowest, p);
+            highest = std::max(highest, p);
+            (rig.engine->track(0).backward.load() ? sawBack : sawForward) = true;
+        }
+        CHECK(sawBack && sawForward && lowest < 200 && highest > L - 200);
+    }
+}
+} // namespace
+
+void testLive()
+{
+    printf("live: a track with no loop plays the input through its chain\n");
+    // The rig's input from its first frame, as the engine hears it at unity input gain.
+    auto input = [](uint32_t i)
+    { return (int)(int16_t)(8000.0 * sin(2.0 * M_PI * 220.0 * i / 44100.0)); };
+    auto count = [&](Rig& rig, uint32_t from, uint32_t to, int scale)
+    {
+        int bad = 0;
+        for (uint32_t i = from; i < to; i++)
+            bad += differs(rig.out[2 * i], scale * input(i)) ? 1 : 0;
+        return bad;
+    };
+    {
+        Rig rig;
+        rig.hz = 220.0;
+        rig.keep = true;
+        rig.run(20); // not live, monitor off: nothing
+        CHECK(count(rig, 0, 20 * 128, 0) == 0);
+        CHECK(!rig.engine->track(0).live.load());
+        rig.press(Engine::kSetParam, 0, kTapeLive, 1);
+        rig.run(20);
+        CHECK(rig.engine->track(0).live.load());
+        CHECK(rig.state(0) == TrackState::kEmpty);
+        CHECK(count(rig, 21 * 128, 40 * 128, 1) == 0); // the input, once it has faded in
+        CHECK(rig.maxStep() < 400);                    // and it faded in without a click
+        // The live track is the monitor: with Monitor on the input isn't heard twice.
+        rig.press(Engine::kSetGlobal, 0, kMonitor, 1);
+        rig.run(20);
+        CHECK(count(rig, 42 * 128, 60 * 128, 1) == 0);
+        // Muted, the dry input stays out too: a live track can be silenced.
+        rig.press(Engine::kMute, 0);
+        rig.run(20);
+        CHECK(count(rig, 62 * 128, 80 * 128, 0) == 0);
+        rig.press(Engine::kMute, 0);
+        // Live off again: the dry monitor comes back.
+        rig.press(Engine::kSetParam, 0, kTapeLive, 0);
+        rig.run(40);
+        CHECK(count(rig, 102 * 128, 120 * 128, 1) == 0);
+        CHECK(!rig.engine->track(0).live.load());
+    }
+    {
+        // The chain is on the input, the take is recorded dry, and the loop plays through
+        // the same chain afterwards.
+        Rig rig;
+        rig.hz = 220.0;
+        rig.press(Engine::kSetParam, 0, kTapeLive, 1);
+        rig.press(Engine::kSetParam, 0, kColorCrush, 90);
+        rig.keep = true;
+        rig.run(40);
+        CHECK(count(rig, 2 * 128, 40 * 128, 1) > 1000); // crushed: not the input any more
+        rig.press(Engine::kRecord, 0);
+        rig.run(345);
+        CHECK(rig.state(0) == TrackState::kRecording);
+        CHECK(rig.engine->track(0).live.load());
+        CHECK(count(rig, 100 * 128, 300 * 128, 0) > 10000); // still heard while recording
+        rig.press(Engine::kRecord, 0);
+        rig.run(2);
+        CHECK(rig.state(0) == TrackState::kPlaying);
+        CHECK(!rig.engine->track(0).live.load());
+        const std::vector<int16_t> tape = rig.tape(0);
+        int bad = 0;
+        for (uint32_t i = 0; i < 20000; i++)
+            bad +=
+              std::abs(tape[2 * i] - tape[2 * i + 2]) > 300 ? 1 : 0; // a clean sine, no crush steps
+        CHECK(bad == 0);
+        // Cleared, the track is live again.
+        rig.press(Engine::kClear, 0);
+        rig.run(4);
+        CHECK(rig.engine->track(0).live.load());
+    }
+}
+
+// A punch for the tests: the effect and its value in one number.
+constexpr int punchCode(PunchKind kind, int value)
+{
+    return kind * 16 + value;
+}
+constexpr int pReverse = punchCode(kPunchRepeat, 5), pRepeat2 = punchCode(kPunchRepeat, 1);
+constexpr int pHalf = punchCode(kPunchPitch, 1), pDouble = punchCode(kPunchPitch, 8);
+constexpr int pFilter = punchCode(kPunchFilter, 6), pWow = punchCode(kPunchWow, 7);
+constexpr int pGrain = punchCode(kPunchGrain, 4), pShimmer = punchCode(kPunchGrain, 7);
+constexpr int pCrush = punchCode(kPunchCrush, 6), pDrive = punchCode(kPunchDrive, 6);
+constexpr int pCut = punchCode(kPunchLevel, 1);
+void setPunch(Rig& rig, int track, int code)
+{
+    rig.press(Engine::kSetPunch, track, code / 16, code % 16);
+}
+void clearPunches(Rig& rig, int track)
+{
+    for (int k = 0; k < kPunchKindCount; k++)
+        rig.press(Engine::kSetPunch, track, k, 0);
+}
+
+void testPunches()
+{
+    printf("punches: what a held pad does to one loop, and that letting go puts it back\n");
+    const std::vector<int16_t> source = lockSource();
+    auto tape = [&](uint32_t i) { return (int)source[2 * (i % kLockLoop)]; };
+    const uint32_t L = kLockLoop, S = kStepFrames;
+    auto count = [&](Rig& rig, uint32_t from, uint32_t to, auto expect)
+    {
+        int bad = 0;
+        for (uint32_t i = from; i < to; i++)
+            bad += differs(rig.out[2 * i], expect(i)) ? 1 : 0;
+        return bad;
+    };
+    auto start = [&](Rig& rig, int mask)
+    {
+        loadLockLoop(rig, source);
+        if (mask != 0)
+            setPunch(rig, 0, mask);
+        rig.press(Engine::kTransport);
+        rig.keep = true;
+    };
+    {
+        // Reverse held: every step backwards, the steps in order. Let go: the loop as it was.
+        Rig rig;
+        start(rig, pReverse);
+        rig.run((int)(2 * L / 128));
+        // (Each step starts with the short crossfade where the head moves.)
+        int wrongInside = 0;
+        for (uint32_t i = L; i < 2 * L; i++)
+        {
+            const uint32_t step = (i - L) / S, into = i - L - step * S;
+            if (into >= 512)
+                wrongInside += differs(rig.out[2 * i], tape(step * S + S - 1 - into)) ? 1 : 0;
+        }
+        CHECK(wrongInside == 0);
+        clearPunches(rig, 0);
+        rig.run((int)(L / 128));
+        CHECK(count(rig, 2 * L + 512, 3 * L, [&](uint32_t i) { return tape(i); }) == 0);
+    }
+    {
+        // Half: every step from its start at half speed.
+        Rig rig;
+        start(rig, pHalf);
+        rig.run((int)(2 * L / 128));
+        int bad = 0;
+        for (uint32_t i = L; i < 2 * L; i += 2)
+        {
+            const uint32_t step = (i - L) / S, into = i - L - step * S;
+            if (into >= 512)
+                bad += differs(rig.out[2 * i], tape(step * S + into / 2)) ? 1 : 0;
+        }
+        CHECK(bad == 0);
+        CHECK(rig.maxStep() < 1200); // step to step without a click
+    }
+    {
+        // Repeat pressed in the middle of step 2 and held through steps 3 and 4: the first
+        // half of step 2, over and over, in time with where the loop would have been.
+        Rig rig;
+        start(rig, 0);
+        const uint32_t press = L + 2 * S + 1280, release = L + 5 * S;
+        rig.run((int)(press / 128));
+        setPunch(rig, 0, pRepeat2);
+        rig.run((int)((release - press) / 128));
+        clearPunches(rig, 0);
+        rig.run((int)(L / 128));
+        CHECK(count(rig, L, press, [&](uint32_t i) { return tape(i); }) == 0);
+        CHECK(count(rig,
+                    press + 512,
+                    release,
+                    [&](uint32_t i) { return tape(2 * S + (i - L - 2 * S) % (S / 2)); }) <
+              600); // all of it but the declick at each turn
+        CHECK(rig.engine->track(0).punch.load() == 0);
+        CHECK(count(rig, release + 512, release + L, [&](uint32_t i) { return tape(i); }) == 0);
+    }
+    {
+        // The knob punches: on a loop, and on a live track too.
+        Rig rig;
+        start(rig, 0);
+        rig.run((int)(2 * L / 128));
+        setPunch(rig, 0, pFilter);
+        rig.run((int)(L / 128));
+        CHECK(count(rig, 2 * L + 512, 3 * L, [&](uint32_t i) { return tape(i); }) > 1000);
+        clearPunches(rig, 0);
+        rig.run((int)(2 * L / 128));
+        CHECK(count(rig, 4 * L, 5 * L, [&](uint32_t i) { return tape(i); }) == 0);
+
+        // Every chain punch changes what's heard, Cut is silence, and each lets go cleanly.
+        for (int punch : { pWow, pGrain, pShimmer, pCrush, pDrive, pDouble })
+        {
+            const uint32_t at = (uint32_t)(rig.out.size() / 2);
+            setPunch(rig, 0, punch);
+            rig.run((int)(L / 128));
+            CHECK(count(rig, at + 512, at + L, [&](uint32_t i) { return tape(i); }) > 1000);
+            clearPunches(rig, 0);
+            rig.run((int)(L / 128));
+        }
+        {
+            const uint32_t at = (uint32_t)(rig.out.size() / 2);
+            setPunch(rig, 0, pCut);
+            rig.run((int)(L / 128));
+            CHECK(count(rig, at + 512, at + L, [&](uint32_t) { return 0; }) == 0);
+            clearPunches(rig, 0);
+            rig.run((int)(2 * L / 128));
+            CHECK(count(rig, at + 2 * L, at + 3 * L, [&](uint32_t i) { return tape(i); }) == 0);
+        }
+
+        rig.hz = 3000.0;
+        rig.press(Engine::kSetParam, 1, kTapeLive, 1);
+        rig.press(Engine::kPlayStop, 0);
+        rig.run(200);
+        const size_t before = rig.out.size() / 2;
+        rig.run(100);
+        setPunch(rig, 1, pFilter);
+        rig.run(200);
+        int open = 0, closed = 0;
+        for (size_t i = before; i < before + 100 * 128; i++)
+            open = std::max(open, std::abs((int)rig.out[2 * i]));
+        for (size_t i = before + 200 * 128; i < before + 300 * 128; i++)
+            closed = std::max(closed, std::abs((int)rig.out[2 * i]));
+        CHECK(open > 6000 && closed < open / 2);
+    }
+}
+
+void testLiveRing()
+{
+    printf("live ring: the tape pads play with the last bar of a live track's input\n");
+    auto input = [](uint32_t i)
+    { return (int)(int16_t)(8000.0 * sin(2.0 * M_PI * 220.0 * i / 44100.0)); };
+    Rig rig;
+    const uint32_t before = rig.engine->view().freeFrames.load();
+    rig.hz = 220.0;
+    rig.keep = true;
+    rig.press(Engine::kSetParam, 0, kTapeLive, 1);
+    rig.run(1400); // two bars at 120: the ring (88,200 frames, an 11,025-frame step) is full
+    CHECK(rig.engine->view().freeFrames.load() < before); // it's holding the bar
+    auto same = [&](uint32_t from, uint32_t to)
+    {
+        int bad = 0;
+        for (uint32_t i = from; i < to; i++)
+            bad += differs(rig.out[2 * i], input(i)) ? 1 : 0;
+        return bad;
+    };
+    CHECK(same(1000 * 128, 1400 * 128) == 0);
+
+    // A stutter: periodic at half a step for as long as it's held, then the input again.
+    uint32_t at = (uint32_t)(rig.out.size() / 2);
+    setPunch(rig, 0, pRepeat2);
+    rig.run(300);
+    clearPunches(rig, 0);
+    rig.run(100);
+    const uint32_t window = 11025 / 2;
+    int odd = 0, tested = 0;
+    for (uint32_t i = at + 2 * window; i + window < at + 300 * 128; i++)
+    {
+        // (Leaving out the short crossfade at each turn of the window.)
+        if ((i - at) % window > 600 && (i - at) % window < window - 600)
+        {
+            tested++;
+            odd += differs(rig.out[2 * i], rig.out[2 * (i + window)]) ? 1 : 0;
+        }
+    }
+    printf("  stutter: %d of %d frames not repeating\n", odd, tested);
+    CHECK(tested > 10000 && odd < tested / 50);
+    CHECK(same(at + 2 * window, at + 300 * 128) > 5000); // and it isn't the input
+    CHECK(same(at + 300 * 128 + 512, at + 400 * 128) == 0);
+    CHECK(rig.maxStep() < 1500);
+
+    // The rest make a sound that isn't the input, and let go cleanly.
+    for (int punch : { pReverse, pHalf, pDouble, pWow, pGrain, pShimmer })
+    {
+        at = (uint32_t)(rig.out.size() / 2);
+        setPunch(rig, 0, punch);
+        rig.run(300);
+        clearPunches(rig, 0);
+        rig.run(900); // long enough for the last grains to finish
+        int loud = 0;
+        for (uint32_t i = at + 512; i < at + 300 * 128; i++)
+            loud = std::max(loud, std::abs((int)rig.out[2 * i]));
+        CHECK(loud > 2000);
+        CHECK(same(at + 512, at + 300 * 128) > 5000);
+        CHECK(same(at + 1100 * 128, at + 1200 * 128) == 0);
+    }
+
+    // Live off: the bar is given back.
+    rig.press(Engine::kSetParam, 0, kTapeLive, 0);
+    rig.run(400);
+    CHECK(rig.engine->view().freeFrames.load() == before);
+}
+
+int main()
+{
+    testFreeTakeLoopsWithoutAClick();
+    testOverdubSumsAndUndoIsExact();
+    testSecondTrackLocksToTheBar();
+    testMetronomeCountInAndWholeBars();
+    testClearGivesTheMemoryBack();
+    testRecordingStopsWhenMemoryRunsOut();
+    testEffectsStayFinite();
+    testEachEffectDoesSomething();
+    testLoadingALoop();
+    testStepLocks();
+    testScenes();
+    testDirections();
+    testLive();
+    testPunches();
+    testLiveRing();
+    printf("%d checks, %d failed\n", gChecks, gFailures);
+    return gFailures == 0 ? 0 : 1;
+}

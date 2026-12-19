@@ -1,0 +1,910 @@
+#include "StepPages.h"
+
+#include <cstdio>
+#include <cstring>
+
+namespace looper
+{
+namespace
+{
+constexpr int kBodyTop = 32;
+constexpr int kRowTop = kBodyTop + 46;
+constexpr int kRowStep = 88;
+constexpr int kCell = HomePage::kLaneWidth / kSteps;
+constexpr int kNotePresets[8] = { -12, -7, -5, -2, 2, 5, 7, 12 };
+constexpr const char* kLaneNames[kLanes] = { "Note", "FX 1", "FX 2" };
+
+void copyLabel(char dest[14], const char* text)
+{
+    strncpy(dest, text, 13);
+    dest[13] = 0;
+}
+} // namespace
+
+// -- Note, FX 1, FX 2 --------------------------------------------------------------------------
+const char* StepsPage::title() const
+{
+    return kLaneNames[lane_];
+}
+
+bool StepsPage::hasLoop(Ui& ui) const
+{
+    const TrackView& view = ui.engine->track(ui.track);
+    if (view.length.load() > 0 && view.state.load() != TrackState::kRecording)
+        return true;
+    ui.say("No loop on this track yet");
+    return false;
+}
+
+bool StepsPage::key(Ui& ui, int index, bool down)
+{
+    if (!down || !hasLoop(ui))
+        return true;
+    const int now = ui.steps[ui.track][step_][lane_];
+    // A key sets its value on the step; the same key again takes the lock off.
+    if (lane_ == kLaneNote)
+    {
+        const int word = noteWord(kNotePresets[index]);
+        ui.setStep(ui.track, step_, lane_, now == word ? 0 : word);
+        return true;
+    }
+    const StepFx type = (StepFx)(index + 1);
+    ui.setStep(ui.track, step_, lane_, (now >> 8) == type ? 0 : fxWord(type, kStepFx[type].def));
+    return true;
+}
+
+bool StepsPage::button(Ui& ui, Button button, bool down)
+{
+    if (button == kBtnLeft || button == kBtnRight)
+    {
+        if (down)
+            step_ = (step_ + (button == kBtnRight ? 1 : kSteps - 1)) % kSteps;
+        return true;
+    }
+    if (button != kBtnDelete)
+        return false;
+    if (!down)
+        return true;
+    // Delete takes the lock off the step; with Shift, every lock off the track.
+    if (ui.shift)
+    {
+        for (int i = 0; i < kSteps * kLanes; i++)
+            ui.setStep(ui.track, i / kLanes, i % kLanes, 0);
+        ui.say("All locks off this track");
+    }
+    else if (ui.steps[ui.track][step_][lane_] == 0)
+    {
+        ui.say("Nothing on this step");
+    }
+    else
+    {
+        ui.setStep(ui.track, step_, lane_, 0);
+    }
+    return true;
+}
+
+bool StepsPage::encoder(Ui& ui, int delta)
+{
+    if (!hasLoop(ui))
+        return true;
+    const int now = ui.steps[ui.track][step_][lane_];
+    if (lane_ == kLaneNote)
+    {
+        // Turning on an empty step starts from the loop's own pitch.
+        int semitones = (now == 0 ? 0 : noteOf((uint16_t)now)) + delta;
+        semitones =
+          semitones < -kNoteRange ? -kNoteRange : (semitones > kNoteRange ? kNoteRange : semitones);
+        ui.setStep(ui.track, step_, lane_, noteWord(semitones));
+        return true;
+    }
+    const int type = now >> 8;
+    if (type <= kFxNone || type >= kFxCount)
+    {
+        ui.say("Pick an effect for this step with the keys below");
+        return true;
+    }
+    const StepFxInfo& info = kStepFx[type];
+    if (info.max == info.min)
+    {
+        ui.say("Reverse has no amount to turn");
+        return true;
+    }
+    // Shift turns the big knobs in tens.
+    int value = (now & 0xFF) + delta * (ui.shift && info.max > 10 ? 10 : 1);
+    value = value < info.min ? info.min : (value > info.max ? info.max : value);
+    ui.setStep(ui.track, step_, lane_, fxWord((StepFx)type, value));
+    return true;
+}
+
+bool StepsPage::strip(Ui& ui, int track, int step, bool down)
+{
+    if (!down)
+        return true;
+    step_ = step;
+    // Shift + pad wipes the step's lock without having to go there first.
+    if (ui.shift)
+        ui.setStep(track, step, lane_, 0);
+    return true;
+}
+
+void StepsPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+
+    for (int l = 0; l < kLanes; l++)
+    {
+        g.colour(l == lane_ ? colour::kWhite : colour::kMid);
+        g.text(l == lane_ ? kFontBold17 : kFontLight17, 16 + l * 96, kBodyTop + 4, kLaneNames[l]);
+        if (l == lane_)
+            g.rect(16 + l * 96, kBodyTop + 28, g.textWidth(kFontBold17, kLaneNames[l]), 2);
+    }
+    // What the knob is on, in words.
+    char text[64], value[16];
+    formatStep(lane_, ui.steps[ui.track][step_][lane_], value, sizeof(value));
+    snprintf(text,
+             sizeof(text),
+             "Track %d  step %d  %s",
+             ui.track + 1,
+             step_ + 1,
+             value[0] ? value : "empty");
+    g.colour(colour::kText);
+    g.text(kFontRegular14, Gfx::kWidth - 16, kBodyTop + 8, text, kRight);
+
+    const int x0 = HomePage::kWaveX;
+    for (int t = 0; t < kTracks; t++)
+    {
+        const TrackView& view = ui.engine->track(t);
+        const TrackState state = view.state.load();
+        const uint32_t length = view.length.load();
+        const int y = kRowTop + t * kRowStep;
+        const bool selected = t == ui.track;
+        if (selected)
+        {
+            g.colour(colour::kPanel);
+            g.rect(0, y, Gfx::kWidth, kRowStep - 6);
+            g.colour(colour::kWhite);
+            g.rect(0, y, 4, kRowStep - 6);
+        }
+        char number[4];
+        snprintf(number, sizeof(number), "%d", t + 1);
+        g.colour(selected ? colour::kWhite : colour::kMid);
+        g.text(kFontBold17, 16, y + 28, number);
+
+        if (length == 0 || state == TrackState::kRecording)
+        {
+            g.colour(colour::kDim);
+            g.text(kFontRegular14,
+                   x0,
+                   y + 30,
+                   state == TrackState::kRecording ? "recording" : "no loop");
+            continue;
+        }
+
+        // The loop as on the Loops page, a block a step, faint: the locks are written on them.
+        g.colour(colour::kFaint);
+        g.beginRound(7);
+        for (int s = 0; s < kSteps; s++)
+            g.roundRect(x0 + s * kCell + 2, y + 5, kCell - 4, 68);
+        g.endRound();
+
+        const uint8_t playing = view.step.load();
+        if (playing < kSteps)
+        {
+            g.colour(colour::kWhite);
+            g.rect(x0 + playing * kCell + 1, y + 77, kCell - 2, 3);
+        }
+
+        for (int s = 0; s < kSteps; s++)
+        {
+            const int x = x0 + s * kCell;
+            for (int l = 0; l < kLanes; l++)
+            {
+                const bool active = l == lane_;
+                formatStep(l, ui.steps[t][s][l], value, sizeof(value));
+                if (value[0] == 0)
+                {
+                    if (!active)
+                        continue;
+                    g.colour(colour::kMid);
+                    g.text(kFontRegular12, x + 8, y + 10 + l * 23, "--");
+                    continue;
+                }
+                g.colour(active ? (selected ? colour::kWhite : colour::kText) : colour::kMid);
+                g.text(active ? kFontBold17 : kFontRegular12,
+                       x + 8,
+                       y + (active ? 5 : 10) + l * 23,
+                       value);
+            }
+        }
+        if (selected)
+        {
+            g.colour(colour::kWhite);
+            g.outline(x0 + step_ * kCell, y + 3, kCell, 72);
+        }
+        // The tape head. On a retouched step it visibly leaves the clock and comes back.
+        g.colour(colour::kAmber);
+        g.rect(
+          x0 + (int)((uint64_t)view.position.load() * HomePage::kLaneWidth / length), y + 5, 2, 68);
+    }
+}
+
+void StepsPage::labels(Ui& ui, char text[8][14], bool lit[8])
+{
+    const int now = ui.steps[ui.track][step_][lane_];
+    for (int k = 0; k < 8; k++)
+    {
+        if (lane_ == kLaneNote)
+        {
+            snprintf(text[k], 14, "%+d", kNotePresets[k]);
+            lit[k] = now == noteWord(kNotePresets[k]);
+        }
+        else
+        {
+            copyLabel(text[k], kStepFx[k + 1].name);
+            lit[k] = (now >> 8) == k + 1;
+        }
+    }
+}
+
+// Dim: a step. Lit: it holds a lock on this lane. Bright: the loop is in it now. The cursor
+// blinks.
+void StepsPage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    for (int t = 0; t < kTracks; t++)
+    {
+        const TrackView& view = ui.engine->track(t);
+        if (view.length.load() == 0 || view.state.load() == TrackState::kRecording)
+            continue;
+        const uint8_t playing = view.step.load();
+        for (int s = 0; s < kSteps; s++)
+        {
+            level[t][s] = ui.steps[t][s][lane_] != 0 ? led::kLit : led::kDim;
+            if (s == playing)
+                level[t][s] = led::kBright;
+        }
+        if (t == ui.track && ui.blink(300))
+            level[t][step_] = level[t][step_] == led::kBright ? led::kDim : led::kBright;
+    }
+}
+
+// -- Focus -------------------------------------------------------------------------------------
+bool FocusPage::key(Ui& ui, int index, bool down)
+{
+    if (!down)
+        return true;
+    const uint8_t track = (uint8_t)ui.track;
+    const TrackView& view = ui.engine->track(ui.track);
+    switch (index)
+    {
+        case 0: home_->recordPressed(ui, ui.track); return true;
+        case 1:
+            if (view.state.load() == TrackState::kEmpty)
+                HomePage::livePressed(ui, ui.track);
+            else if (view.length.load() == 0)
+                ui.say("No loop on this track yet");
+            else
+                ui.engine->post(Engine::kPlayStop, track);
+            return true;
+        case 2: ui.engine->post(Engine::kMute, track); return true;
+        case 3:
+            if (view.undo.load() == 0)
+                ui.say("Nothing to undo yet");
+            else
+                ui.engine->post(Engine::kUndo, track);
+            return true;
+        case 4: HomePage::directionPressed(ui, ui.track); return true;
+        case 5: speedFocus_ = true; return true;
+        case 6: zoom_ = (zoom_ + 1) % 4; return true;
+        case 7: speedFocus_ = false; return true;
+    }
+    return false;
+}
+
+bool FocusPage::encoder(Ui& ui, int delta)
+{
+    const Param id = speedFocus_ ? kTapeSpeed : kLevel;
+    ui.setParam(ui.track, id, ui.params[ui.track][id] + delta);
+    return true;
+}
+
+void FocusPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    const int t = ui.track;
+    const TrackView& view = ui.engine->track(t);
+    const TrackState state = view.state.load();
+    const uint32_t length = view.length.load();
+    const bool muted = view.muted.load();
+    const bool red = state == TrackState::kRecording || state == TrackState::kOverdubbing ||
+                     state == TrackState::kCountIn;
+    static const char* const kStates[] = { "Empty", "Count", "Rec", "Play", "Dub", "Stop", "Load" };
+    constexpr int x0 = 16, width = Gfx::kWidth - 32;
+    constexpr int laneTop = kBodyTop + 62, laneHalf = 74, middle = laneTop + laneHalf;
+
+    // Who and what, on one line.
+    char text[48], value[16];
+    snprintf(text, sizeof(text), "%d", t + 1);
+    g.colour(colour::kWhite);
+    g.text(kFontBold17, x0, kBodyTop + 6, text);
+    g.colour(red ? colour::kRed : (muted ? colour::kMid : colour::kText));
+    const bool live = view.live.load() && state == TrackState::kEmpty;
+    if (live && !muted)
+        g.colour(colour::kAmber);
+    g.text(kFontBold17,
+           x0 + 28,
+           kBodyTop + 6,
+           muted && !red ? "Muted" : (live ? "Live" : kStates[(int)state]));
+    const uint32_t bar = ui.engine->view().barFrames.load();
+    if (length > 0)
+    {
+        formatParam(kTapeSpeed, ui.params[t][kTapeSpeed], value, sizeof(value));
+        if (bar > 0 && state != TrackState::kRecording)
+            snprintf(text,
+                     sizeof(text),
+                     "%u bar%s   %s",
+                     (unsigned)(length / bar),
+                     length / bar == 1 ? "" : "s",
+                     value);
+        else
+            snprintf(text,
+                     sizeof(text),
+                     "%u.%u s   %s",
+                     (unsigned)(length / 44100),
+                     (unsigned)(length % 44100 / 4410),
+                     value);
+        g.colour(colour::kMid);
+        g.text(kFontRegular14, x0 + 110, kBodyTop + 9, text);
+    }
+    // Its chain, spelled out: lit where a device is doing something.
+    bool active[6];
+    chainActivity(ui.params[t], active);
+    int nameX = Gfx::kWidth - 16;
+    for (int d = 5; d >= 0; d--)
+    {
+        nameX -= g.textWidth(kFontRegular14, kDeviceNames[d]);
+        g.colour(active[d] ? colour::kAmber : colour::kDim);
+        g.text(kFontRegular14, nameX, kBodyTop + 9, kDeviceNames[d]);
+        nameX -= 14;
+    }
+
+    if (length == 0 || state == TrackState::kCountIn)
+    {
+        g.colour(colour::kDim);
+        g.rect(x0, middle, width, 1);
+        g.colour(colour::kMid);
+        g.text(kFontLight17,
+               Gfx::kWidth / 2,
+               middle + 40,
+               state == TrackState::kCountIn
+                 ? "counting in"
+                 : (live ? "The input, through this chain. Rec keeps a take of it."
+                         : "Nothing here yet. Rec starts a take, Live plays the input."),
+               kCentre);
+        return;
+    }
+
+    // The window: the whole loop, or the half, quarter or eighth of it the head is in.
+    const int zoom = state == TrackState::kRecording ? 0 : zoom_;
+    const uint32_t head = view.position.load() < length ? view.position.load() : length - 1;
+    const uint32_t frames = length >> zoom;
+    const uint32_t window = (uint32_t)(((uint64_t)head << zoom) / length);
+    const uint32_t start = (uint32_t)((uint64_t)window * length >> zoom);
+    const uint32_t serial = view.peakSerial.load();
+    const bool wave = ui.globals[kLaneStyle] != 0;
+    const bool changed =
+      t != builtTrack_ || start != builtStart_ || frames != builtFrames_ || wave != builtWave_;
+    // Measured again when what's shown changes, and no more than a few times a second while
+    // a take is being written under it.
+    if (changed || (serial != builtSerial_ && ui.nowMs - builtMs_ > 120))
+    {
+        builtTrack_ = t;
+        builtStart_ = start;
+        builtFrames_ = frames;
+        builtSerial_ = serial;
+        builtWave_ = wave;
+        builtMs_ = ui.nowMs;
+        if (wave)
+        {
+            HomePage::measureWave(*ui.engine, t, start, frames, length, home_->scratch());
+            g.upload(Gfx::kBitmapBase, home_->scratch(), HomePage::kLaneBytes);
+        }
+        else
+        {
+            HomePage::measureBars(*ui.engine, t, start, frames, length, bars_);
+        }
+    }
+
+    g.colour(red ? colour::kRed
+                 : (muted || state == TrackState::kStopped ? colour::kMid : colour::kText));
+    if (wave)
+    {
+        // The picture is a lane's size; the chip stretches it to the page.
+        g.bitmap1Scaled(Gfx::kBitmapBase,
+                        x0,
+                        laneTop + laneHalf - 64,
+                        HomePage::kLaneWidth,
+                        HomePage::kLaneHeight,
+                        HomePage::kLaneStride,
+                        width,
+                        128);
+    }
+    else
+    {
+        const int slot = width / HomePage::kBars;
+        const int radius16 = slot * 16 * 3 / 10, radius = (radius16 + 8) / 16;
+        g.beginLines(radius16);
+        for (int b = 0; b < HomePage::kBars; b++)
+        {
+            int half = bars_[b] * laneHalf / (HomePage::kLaneHeight / 2 - 1);
+            half = half > radius ? half - radius : 0;
+            const int cx = x0 + b * slot + slot / 2;
+            g.segment(cx, middle - half, cx, middle + half);
+        }
+        g.endLines();
+    }
+    if (state != TrackState::kRecording)
+    {
+        g.colour(colour::kWhite);
+        g.rect(
+          x0 + (int)((uint64_t)(head - start) * width / frames), laneTop - 6, 2, 2 * laneHalf + 12);
+    }
+    // Zoomed in, a strip under the lane shows which part of the loop this is.
+    const int mapY = laneTop + 2 * laneHalf + 14;
+    if (zoom > 0)
+    {
+        g.colour(colour::kDim);
+        g.rect(x0, mapY, width, 3);
+        g.colour(colour::kText);
+        g.rect(x0 + (int)((uint64_t)start * width / length), mapY, width >> zoom, 3);
+    }
+
+    // The steps in view, each written out the way the Note and FX pages hold them.
+    const int shown = kSteps >> zoom, first = (int)window * shown, cell = width / shown;
+    const int cellTop = mapY + 12;
+    const uint8_t playing = view.step.load();
+    for (int i = 0; i < shown; i++)
+    {
+        const int s = first + i, x = x0 + i * cell;
+        if (s == playing)
+        {
+            g.colour(colour::kWhite);
+            g.rect(x + 1, cellTop, cell - 2, 3);
+        }
+        else
+        {
+            g.colour(colour::kDim);
+            g.rect(x + 1, cellTop + 1, cell - 2, 1);
+        }
+        snprintf(text, sizeof(text), "%d", s + 1);
+        g.colour(colour::kMid);
+        g.text(kFontRegular12, x + 6, cellTop + 10, text);
+        for (int l = 0; l < kLanes; l++)
+        {
+            formatStep(l, ui.steps[t][s][l], value, sizeof(value));
+            if (value[0] == 0)
+                continue;
+            g.colour(l == kLaneNote ? colour::kWhite : colour::kText);
+            g.text(
+              l == kLaneNote ? kFontBold17 : kFontRegular14, x + 6, cellTop + 30 + l * 24, value);
+        }
+    }
+}
+
+void FocusPage::labels(Ui& ui, char text[8][14], bool lit[8])
+{
+    const TrackView& view = ui.engine->track(ui.track);
+    const TrackState state = view.state.load();
+    copyLabel(text[0],
+              state == TrackState::kEmpty         ? "Rec"
+              : state == TrackState::kCountIn     ? "Cancel"
+              : state == TrackState::kRecording   ? "Close"
+              : state == TrackState::kOverdubbing ? "End dub"
+                                                  : "Overdub");
+    lit[0] = state == TrackState::kRecording || state == TrackState::kOverdubbing;
+    if (state == TrackState::kEmpty)
+    {
+        copyLabel(text[1], "Live");
+        lit[1] = ui.params[ui.track][kTapeLive] != 0;
+    }
+    else
+        copyLabel(text[1], state == TrackState::kStopped ? "Play" : "Stop");
+    copyLabel(text[2], "Mute");
+    lit[2] = view.muted.load();
+    copyLabel(text[3], view.undo.load() == 2 ? "Redo" : "Undo");
+    static const char* const kWays[kDirectionCount] = {
+        "Forwards", "Reverse", "Ping-pong", "Random"
+    };
+    const int direction = ui.params[ui.track][kTapeDirection] % kDirectionCount;
+    copyLabel(text[4], kWays[direction]);
+    lit[4] = direction != kDirForward;
+    char value[12];
+    formatParam(kTapeSpeed, ui.params[ui.track][kTapeSpeed], value, sizeof(value));
+    snprintf(text[5], 14, "Spd %.9s", value);
+    lit[5] = speedFocus_;
+    snprintf(text[6], 14, "Zoom x%d", 1 << zoom_);
+    snprintf(text[7], 14, "Level %d", ui.params[ui.track][kLevel]);
+    lit[7] = !speedFocus_;
+}
+
+void FocusPage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    loopLeds(ui, level);
+}
+
+// -- Scenes
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+bool ScenePage::key(Ui& ui, int index, bool down)
+{
+    if (!down)
+        return true;
+    cursor_ = index;
+    char text[48];
+    const bool used = ui.engine->scene(index).used.load() != 0;
+    if (ui.shift || !used)
+    {
+        // An empty slot takes what's playing now, so building a set is one press a scene.
+        ui.engine->post(Engine::kSceneStore, 0, index);
+        snprintf(text, sizeof(text), used ? "Scene %d stored again" : "Scene %d stored", index + 1);
+    }
+    else
+    {
+        ui.engine->post(Engine::kSceneLaunch, 0, index);
+        const EngineView& view = ui.engine->view();
+        const bool waits = view.running.load() && view.barFrames.load() != 0;
+        snprintf(text, sizeof(text), waits ? "Scene %d at the bar line" : "Scene %d", index + 1);
+    }
+    ui.say(text);
+    return true;
+}
+
+bool ScenePage::button(Ui& ui, Button button, bool down)
+{
+    if (button != kBtnDelete)
+        return false;
+    if (!down)
+        return true;
+    char text[48];
+    if (ui.engine->scene(cursor_).used.load() == 0)
+    {
+        snprintf(text, sizeof(text), "Scene %d is already empty", cursor_ + 1);
+    }
+    else
+    {
+        ui.engine->post(Engine::kSceneClear, 0, cursor_);
+        snprintf(text, sizeof(text), "Scene %d emptied", cursor_ + 1);
+    }
+    ui.say(text);
+    return true;
+}
+
+void ScenePage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    const EngineView& view = ui.engine->view();
+    const int current = view.scene.load(), pending = view.scenePending.load();
+    const int rowTop = kBodyTop + 76, rowStep = 82;
+
+    // A row is a track here too.
+    g.colour(colour::kPanel);
+    g.rect(0, rowTop + ui.track * rowStep, Gfx::kWidth, rowStep - 6);
+
+    for (int k = 0; k < kScenes; k++)
+    {
+        const Scene& scene = ui.engine->scene(k);
+        const bool used = scene.used.load() != 0;
+        const int x = k * 100;
+        char number[4];
+        snprintf(number, sizeof(number), "%d", k + 1);
+
+        if (k == current)
+        {
+            g.colour(colour::kWhite);
+            g.rect(x + 6, kBodyTop + 6, 88, 34);
+            g.colour(colour::kBlack);
+        }
+        else if (k == pending)
+        {
+            g.colour(colour::kAmber);
+            if (ui.blink(240))
+                g.outline(x + 6, kBodyTop + 6, 88, 34);
+        }
+        else
+        {
+            g.colour(used ? colour::kText : colour::kDim);
+        }
+        g.text(kFontBold17, x + 50, kBodyTop + 12, number, kCentre);
+        g.colour(k == pending ? colour::kAmber : colour::kMid);
+        g.text(kFontRegular12,
+               x + 50,
+               kBodyTop + 48,
+               k == pending ? "next bar" : (k == current ? "current" : (used ? "" : "empty")),
+               kCentre);
+        if (!used)
+            continue;
+
+        for (int t = 0; t < kTracks; t++)
+        {
+            const int y = rowTop + t * rowStep;
+            const uint8_t flags = scene.flags[t].load();
+            const bool hasLoop = ui.engine->track(t).length.load() > 0;
+            // Filled: plays. Hollow: stopped. Grey: muted.
+            g.colour((flags & Scene::kMuted) != 0 || !hasLoop ? colour::kMid : colour::kWhite);
+            if ((flags & Scene::kPlaying) != 0)
+                g.rect(x + 10, y + 10, 14, 14);
+            else
+                g.outline(x + 10, y + 10, 14, 14);
+
+            // Which devices of its chain are doing something, as on the Loops page.
+            uint8_t params[kParamCount];
+            for (int p = 0; p < kParamCount; p++)
+                params[p] = scene.params[t][p].load(std::memory_order_relaxed);
+            bool active[6];
+            chainActivity(params, active);
+            g.colour(colour::kAmber);
+            for (int d = 0; d < 6; d++)
+            {
+                const char letter[2] = { "TGFCEM"[d], 0 };
+                if (active[d])
+                    g.text(kFontRegular12, x + 32 + d * 10, y + 9, letter);
+            }
+            // Its step locks, as one mark for each run of locked steps.
+            for (int s = 0; s < kSteps; s++)
+            {
+                auto locked = [&](int step)
+                {
+                    return (scene.steps[t][step][0].load() | scene.steps[t][step][1].load() |
+                            scene.steps[t][step][2].load()) != 0;
+                };
+                if (!locked(s))
+                    continue;
+                int end = s;
+                while (end + 1 < kSteps && locked(end + 1))
+                    end++;
+                g.rect(x + 10 + s * 10, y + 38, (end - s + 1) * 10 - 2, 4);
+                s = end;
+            }
+        }
+    }
+}
+
+void ScenePage::labels(Ui& ui, char text[8][14], bool lit[8])
+{
+    const int current = ui.engine->view().scene.load();
+    for (int k = 0; k < kScenes; k++)
+    {
+        const bool used = ui.engine->scene(k).used.load() != 0;
+        snprintf(text[k], 14, ui.shift || !used ? "Store %d" : "Scene %d", k + 1);
+        lit[k] = k == current;
+    }
+}
+
+void ScenePage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    loopLeds(ui, level);
+}
+
+// -- Perform -----------------------------------------------------------------------------------
+
+// Works out, for every loop and effect, the value it should have now, and tells the engine
+// what changed. Two columns with the same effect on the same loop: the one touched last wins.
+void PerformPage::sync(Ui& ui)
+{
+    for (int t = 0; t < kTracks; t++)
+    {
+        for (int k = 0; k < kPunchKindCount; k++)
+        {
+            uint8_t want = 0;
+            uint32_t newest = 0;
+            for (int c = 0; c < kColumns; c++)
+            {
+                if (kind(c) == k && (loops_[c] & (1 << t)) != 0 && active(c) != 0 &&
+                    order_[c] >= newest)
+                {
+                    want = active(c);
+                    newest = order_[c];
+                }
+            }
+            if (want != sent_[t][k] && ui.engine->post(Engine::kSetPunch, (uint8_t)t, k, want))
+                sent_[t][k] = want;
+        }
+    }
+}
+
+void PerformPage::letGo(Ui& ui, bool latchedToo)
+{
+    for (int c = 0; c < kColumns; c++)
+    {
+        held_[c] = 0;
+        if (latchedToo)
+            latched_[c] = 0;
+    }
+    sync(ui);
+}
+
+void PerformPage::leave(Ui& ui)
+{
+    // A pad still down when the page changes would never be seen coming up.
+    letGo(ui, false);
+}
+
+void PerformPage::setChoice(Ui& ui, int column, int choice)
+{
+    // The pads mean something else now, so nothing of the old effect stays on.
+    held_[column] = latched_[column] = 0;
+    choice_[column] = (uint8_t)((choice + kChoices) % kChoices);
+    sync(ui);
+}
+
+bool PerformPage::pad(Ui& ui, int row, int column, bool down)
+{
+    if (down)
+        column_ = column;
+    const uint8_t value = (uint8_t)(half(column) * kCells + row + 1);
+    if (down && (ui.shift || latch_))
+    {
+        latched_[column] = latched_[column] == value ? 0 : value;
+        held_[column] = 0;
+        order_[column] = ++clock_;
+    }
+    else if (down)
+    {
+        held_[column] = value;
+        order_[column] = ++clock_;
+    }
+    else if (held_[column] == value)
+    {
+        held_[column] = 0;
+    }
+    sync(ui);
+    return true;
+}
+
+bool PerformPage::key(Ui& ui, int index, bool down)
+{
+    if (!down)
+        return true;
+    switch (index)
+    {
+        case 0:
+        case 1:
+        case 2:
+        case 3:
+            // Which loops the selected column is pointed at.
+            loops_[column_] ^= (uint8_t)(1 << index);
+            sync(ui);
+            return true;
+        case 4: setChoice(ui, column_, choice_[column_] - 1); return true;
+        case 5: setChoice(ui, column_, choice_[column_] + 1); return true;
+        case 6:
+            latch_ = !latch_;
+            ui.say(latch_ ? "Latch: a pad stays on until it's pressed again"
+                          : "Hold: a pad is on while it's down");
+            return true;
+        default:
+            letGo(ui, true);
+            ui.say("Everything let go");
+            return true;
+    }
+}
+
+bool PerformPage::encoder(Ui& ui, int delta)
+{
+    setChoice(ui, column_, choice_[column_] + (delta > 0 ? 1 : -1));
+    return true;
+}
+
+bool PerformPage::button(Ui& ui, Button button, bool down)
+{
+    if (button != kBtnLeft && button != kBtnRight && button != kBtnDelete)
+        return false;
+    if (!down)
+        return true;
+    if (button == kBtnLeft)
+        column_ = (column_ + kColumns - 1) % kColumns;
+    else if (button == kBtnRight)
+        column_ = (column_ + 1) % kColumns;
+    else
+    {
+        letGo(ui, true);
+        ui.say("Everything let go");
+    }
+    return true;
+}
+
+void PerformPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    constexpr int kLeft = 4, kSlot = (Gfx::kWidth - 2 * kLeft) / kColumns; // 66
+    constexpr int kHead = kBodyTop + 6, kTop = kBodyTop + 62, kStep = 86;
+
+    // The selected column: the one the screen keys and the encoder are talking about.
+    g.colour(colour::kPanel);
+    g.rect(kLeft + column_ * kSlot, kBodyTop + 2, kSlot, 440 - kBodyTop - 6);
+    g.colour(colour::kWhite);
+    g.rect(kLeft + column_ * kSlot, kBodyTop + 2, kSlot, 3);
+
+    bool there[kTracks];
+    for (int t = 0; t < kTracks; t++)
+        there[t] = ui.engine->track(t).length.load() > 0 || ui.engine->track(t).live.load();
+
+    for (int c = 0; c < kColumns; c++)
+    {
+        const int x = kLeft + c * kSlot, middle = x + kSlot / 2;
+        const PunchInfo& info = kPunches[kind(c)];
+        g.colour(c == column_ ? colour::kWhite : colour::kText);
+        g.text(kFontRegular12, middle, kHead + 4, info.half[half(c)], kCentre);
+        // The loops it's pointed at.
+        for (int t = 0; t < kTracks; t++)
+        {
+            const char digit[2] = { (char)('1' + t), 0 };
+            const bool on = (loops_[c] & (1 << t)) != 0;
+            g.colour(on ? (there[t] ? colour::kAmber : colour::kMid) : colour::kDim);
+            g.text(kFontRegular12, x + 11 + t * 13, kHead + 26, digit);
+        }
+    }
+
+    // The pads. Three passes, a colour each: resting, left on, and under a finger.
+    g.beginRound(6);
+    for (int pass = 0; pass < 3; pass++)
+    {
+        g.colour(pass == 0 ? colour::kFaint : (pass == 1 ? colour::kText : colour::kAmber));
+        for (int c = 0; c < kColumns; c++)
+        {
+            for (int r = 0; r < kCells; r++)
+            {
+                const uint8_t value = (uint8_t)(half(c) * kCells + r + 1);
+                const int which = held_[c] == value ? 2 : (latched_[c] == value ? 1 : 0);
+                if (which == pass)
+                    g.roundRect(kLeft + c * kSlot + 2, kTop + r * kStep, kSlot - 4, kStep - 6);
+            }
+        }
+    }
+    g.endRound();
+    for (int c = 0; c < kColumns; c++)
+    {
+        const PunchInfo& info = kPunches[kind(c)];
+        for (int r = 0; r < kCells; r++)
+        {
+            const uint8_t value = (uint8_t)(half(c) * kCells + r + 1);
+            const bool lit = held_[c] == value || latched_[c] == value;
+            g.colour(lit ? colour::kBlack : (loops_[c] != 0 ? colour::kText : colour::kDim));
+            g.text(kFontRegular12,
+                   kLeft + c * kSlot + kSlot / 2,
+                   kTop + r * kStep + 32,
+                   info.labels[value - 1],
+                   kCentre);
+        }
+    }
+}
+
+void PerformPage::labels(Ui&, char text[8][14], bool lit[8])
+{
+    for (int t = 0; t < kTracks; t++)
+    {
+        snprintf(text[t], 14, "Loop %d", (t & 3) + 1);
+        lit[t] = (loops_[column_] & (1 << t)) != 0;
+    }
+    copyLabel(text[4], "< Effect");
+    copyLabel(text[5], "Effect >");
+    copyLabel(text[6], latch_ ? "Latch" : "Hold");
+    lit[6] = latch_;
+    copyLabel(text[7], "Let go");
+}
+
+bool PerformPage::padLeds(Ui&, uint8_t level[kTracks][12])
+{
+    for (int c = 0; c < kColumns; c++)
+    {
+        for (int r = 0; r < kCells; r++)
+        {
+            const uint8_t value = (uint8_t)(half(c) * kCells + r + 1);
+            level[r][c] =
+              held_[c] == value
+                ? led::kBright
+                : (latched_[c] == value ? led::kLit : (c == column_ ? led::kLit / 2 : led::kDim));
+        }
+    }
+    return true;
+}
+
+} // namespace looper

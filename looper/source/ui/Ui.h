@@ -1,0 +1,132 @@
+// What every page shares: the engine, the drawing layer, which track is selected, and the
+// rules of a page.
+//
+// A page never reads a parameter back from the engine to edit it. The engine only applies a
+// change at its next audio block, so the value it shows right after a post is the old one.
+// The copies kept here are what the knobs edit; the engine is told, never asked.
+#ifndef LOOPER_UI_H_
+#define LOOPER_UI_H_
+
+#include "Gfx.h"
+#include "engine/Engine.h"
+
+class Platform;
+
+namespace looper
+{
+// The panel, numbered as the platform reports it.
+enum Button : uint8_t
+{
+    kKey1 = 0, // the eight keys under the screen are 0..7
+    kKey8 = 7,
+    kBtnParams = 8,
+    kBtnPerform,
+    kBtnFile,
+    kBtnConfig,
+    kBtnMaster,
+    kBtnSampleLoad,
+    kBtnSamplePlay,
+    kBtnSampleEdit,
+    kBtnSampleRec,
+    kBtnSong,
+    kBtnNote,
+    kBtnInstr,
+    kBtnFx2, // printed Vol on early panels
+    kBtnFx1,
+    kBtnPattern,
+    kBtnPlay,
+    kBtnCopy,
+    kBtnInsert,
+    kBtnUp,
+    kBtnDelete,
+    kBtnRec,
+    kBtnShift,
+    kBtnLeft,
+    kBtnDown,
+    kBtnRight,
+    kButtonCount
+};
+
+constexpr int kPadColumns = 12;
+constexpr int kPadRows = 4;
+constexpr int kPads = kPadColumns * kPadRows;
+
+// Pad brightness is the only thing a pad can say, so each level means one thing everywhere.
+namespace led
+{
+constexpr uint8_t kOff = 0;
+constexpr uint8_t kDim = 3;     // "there is something here"
+constexpr uint8_t kLit = 12;    // "this is on"
+constexpr uint8_t kBright = 31; // "this is happening now"
+} // namespace led
+
+struct Ui
+{
+    Engine* engine = nullptr;
+    Gfx* gfx = nullptr;
+    Platform* platform = nullptr;
+    int track = 0;
+    bool shift = false;
+    uint32_t nowMs = 0;
+
+    uint8_t params[kTracks][kParamCount];
+    int16_t globals[kGlobalCount];
+    uint16_t steps[kTracks][kSteps][kLanes]; // step locks, as words (Params.h)
+    uint32_t settingsSerial = 0;
+
+    char hint[64] = "";
+    uint32_t hintUntilMs = 0;
+
+    void reset();
+    void setParam(int track, Param id, int value);
+    void setGlobal(Global id, int value);
+    void setStep(int track, int step, int lane, int word);
+    bool anyLock(int track, int step) const
+    {
+        return (steps[track][step][0] | steps[track][step][1] | steps[track][step][2]) != 0;
+    }
+    // The engine changed knobs and locks itself (a scene, a cleared track): take its values.
+    void pull();
+    // One line across the bottom of the screen for a second and a half: what a key did, or
+    // why it did nothing.
+    void say(const char* text);
+    bool blink(uint32_t periodMs) const { return (nowMs % periodMs) < periodMs / 2; }
+};
+
+// Writes the value the way the panel shows it ("1/8", "+7 st", "LP", "64").
+void formatParam(Param id, int value, char* out, int size);
+void formatGlobal(Global id, int value, char* out, int size);
+// Which devices of a chain are doing something, in the order T G F C E M.
+void chainActivity(const uint8_t* params, bool active[6]);
+// A step lock the way its cell shows it ("+7", "Rev", "Cut 30"); empty gives "".
+void formatStep(int lane, int word, char* out, int size);
+
+class Page
+{
+  public:
+    virtual ~Page() = default;
+    virtual const char* title() const = 0;
+    virtual void enter(Ui&) {}
+    virtual void leave(Ui&) {} // another page is about to be shown
+    // Each returns true if the control did something. False makes the app say so on screen:
+    // no control is ever silently dead.
+    virtual bool key(Ui&, int index, bool down) = 0; // the eight screen keys, 0..7
+    virtual bool button(Ui&, Button, bool) { return false; }
+    virtual bool encoder(Ui&, int) { return false; }
+    // The right-hand eight pads of each row: that track's strip. (The left four are record,
+    // play, mute and undo on every page; the app handles those.)
+    virtual bool strip(Ui&, int, int, bool) { return false; } // track, step 0..7, down
+    // A page that wants the whole grid, the left four pads of each row included, takes the
+    // pad here and lights it in padLeds (twelve levels a row). Perform does: its rows aren't
+    // tracks.
+    virtual bool pad(Ui&, int, int, bool) { return false; } // row, column 0..11, down
+    virtual bool padLeds(Ui&, uint8_t[kTracks][12]) { return false; }
+    virtual void draw(Ui&) = 0;                              // between y = 28 and y = 440
+    // Text over each screen key ("" for none). `lit` marks keys that show a state as on.
+    virtual void labels(Ui&, char text[8][14], bool lit[8]) = 0;
+    virtual void leds(Ui&, uint8_t level[kTracks][8]) = 0;
+};
+
+} // namespace looper
+
+#endif
