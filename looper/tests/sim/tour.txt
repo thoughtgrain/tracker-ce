@@ -31,6 +31,11 @@ turn 40
 wait 200
 screenshot 07-grain.png
 press params
+press s2
+turn 60
+wait 200
+screenshot 07b-grain-2.png
+press params
 press s1
 turn -45
 wait 200

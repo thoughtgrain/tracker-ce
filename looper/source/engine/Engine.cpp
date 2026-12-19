@@ -59,6 +59,11 @@ uint32_t Engine::reservedBytes()
 
 void Engine::init(uint8_t* memory, uint32_t bytes)
 {
+    // Set here as well as where they're declared: nothing sounds if these start as zeroes.
+    for (int g = 0; g < kGrainPool; g++)
+        grains_[g].owner = -1;
+    grainsActive_ = 0;
+    grainCeiling_.store(kGrainPool, std::memory_order_relaxed);
     uint8_t* next = memory;
     memset(next, 0, reservedBytes());
     for (int i = 0; i < kTracks; i++)
@@ -829,8 +834,7 @@ void Engine::clear(int index)
     t.undoValid = t.undone = false;
     t.undoCount = 0;
     t.fixCount = 0;
-    for (int g = 0; g < kGrains; g++)
-        t.grains[g].active = false;
+    dropGrains((int)(&t - tracks_));
     views_[index].peakSerial.fetch_add(1);
     views_[index].generation.fetch_add(1);
     if (!anyLoop())
@@ -897,8 +901,7 @@ void Engine::dropRing(Track& t)
     }
     t.ringLength = 0;
     t.ringHeld = false;
-    for (int g = 0; g < kGrains; g++)
-        t.grains[g].active = false;
+    dropGrains((int)(&t - tracks_));
 }
 
 // Writes this block of input over the oldest audio in the ring. Chunks are taken as the
@@ -1514,53 +1517,126 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
     t.head = head;
 }
 
+void Engine::dropGrains(int index)
+{
+    for (int g = 0; g < kGrainPool; g++)
+    {
+        if (grains_[g].owner == index)
+        {
+            grains_[g].owner = -1;
+            grainsActive_--;
+        }
+    }
+    tracks_[index].grainsActive = 0;
+}
+
+namespace
+{
+// Pattern: the run of intervals a loop's grains step through, and how far the knob has to be
+// up before each step joins in. Fixed, and different for each loop.
+const int8_t kPatternNotes[kTracks][8] = { { 12, 7, -12, 19, 12, 5, 24, -5 },
+                                           { 7, 12, 12, -12, 19, 7, -5, 24 },
+                                           { -12, 12, 7, 12, 5, 19, 12, 7 },
+                                           { 12, -5, 12, 7, 24, 12, -12, 19 } };
+const uint8_t kPatternGate[8] = { 45, 10, 80, 30, 60, 20, 90, 70 };
+} // namespace
+
 void Engine::addGrains(int index, float mix, float* left, float* right, float motion, Param target)
 {
     Track& t = tracks_[index];
-    bool any = false;
-    for (int g = 0; g < kGrains; g++)
-        any = any || t.grains[g].active;
     const bool playing = t.length > 0 && reading(t);
-    if (!any && (mix <= 0.0f || !playing))
+    if (t.grainsActive == 0 && (mix <= 0.0f || !playing))
         return;
 
     const float size = value(index, kGrainSize, motion, target);
     const float density = value(index, kGrainDensity, motion, target);
     const float lengthFrames = (0.020f + 0.380f * size * size) * kSampleRate;
-    // From a grain every four lengths (gaps) to six overlapping.
-    const float overlap = 0.25f + density * density * 5.75f;
+    // This loop's share of the pool, and never more than the whole engine may sound just now.
+    int share = params_[index][kGrainCount].load(std::memory_order_relaxed);
+    share = share < 1 ? 1 : (share > kGrainPool ? kGrainPool : share);
+    const int ceiling = grainCeiling_.load(std::memory_order_relaxed);
+    // From a grain every four lengths (gaps) to every grain the loop has, overlapping.
+    const float overlap = 0.25f + density * density * ((float)share - 0.25f);
 
     if (mix > 0.0f && playing)
     {
+        const float warp = value(index, kGrainWarp, motion, target);
+        if (warp > 0.0f)
+        {
+            // Somewhere new to drift to a few times a second, and a slow glide towards it.
+            if (--t.warpDue <= 0)
+            {
+                t.warpAim = t.rng.bipolar();
+                t.warpDue = 40 + (int)(t.rng.next() & 63);
+            }
+            t.warp += 0.03f * (t.warpAim - t.warp);
+        }
         t.grainClock += (float)kBlock * overlap / lengthFrames;
         while (t.grainClock >= 1.0f)
         {
             t.grainClock -= 1.0f;
-            for (int g = 0; g < kGrains; g++)
+            if (t.grainsActive >= share || grainsActive_ >= ceiling)
+                continue;
+            for (int g = 0; g < kGrainPool; g++)
             {
-                Grain& grain = t.grains[g];
-                if (grain.active)
+                Grain& grain = grains_[g];
+                if (grain.owner >= 0)
                     continue;
                 const float spread = value(index, kGrainSpread, motion, target);
-                const float pitch = value(index, kGrainPitch, motion, target) * 48.0f - 24.0f;
+                float pitch = value(index, kGrainPitch, motion, target) * 48.0f - 24.0f;
                 float reach = (float)(t.length / 2);
                 if (reach > kSampleRate)
                     reach = kSampleRate;
                 int64_t start =
                   (t.head >> 32) + (int64_t)(int32_t)(t.rng.bipolar() * spread * spread * reach);
+                if (warp > 0.0f)
+                    start += (int64_t)(int32_t)(t.warp * warp * reach);
                 const int64_t length = t.length;
                 start %= length;
                 if (start < 0)
                     start += length;
                 grain.at = start << 32;
+                float pan = 0.5f + t.rng.bipolar() * 0.5f * spread;
+                const int pattern =
+                  (int)params_[index][kGrainPattern].load(std::memory_order_relaxed);
+                if (pattern > 0)
+                {
+                    if (pattern >= kPatternGate[t.patternStep])
+                        pitch += (float)kPatternNotes[index][t.patternStep];
+                    t.patternStep = (uint8_t)((t.patternStep + 1) & 7);
+                }
+                const float detune = value(index, kGrainDetune, motion, target);
+                if (detune > 0.0f)
+                {
+                    // Up to half a semitone either way, and the same way across the stereo.
+                    const float off = t.rng.bipolar() * detune;
+                    pitch += off * 0.5f;
+                    pan = clampf(pan + off * 0.35f, 0.0f, 1.0f);
+                }
                 const float speed = (value(index, kTapeSpeed, motion, target) - 0.5f) * 4.0f;
                 grain.step = fixed32(pitchRatio(pitch)) * (speed < 0.0f ? -1 : 1);
                 grain.age = 0;
                 grain.length = (uint32_t)lengthFrames;
-                const float pan = 0.5f + t.rng.bipolar() * 0.5f * spread;
                 grain.panL = 1.0f - pan;
                 grain.panR = pan;
-                grain.active = true;
+                const float contour = value(index, kGrainContour, motion, target);
+                grain.round = contour > 0.495f && contour < 0.505f;
+                if (contour <= 0.495f)
+                {
+                    // A peak that moves towards the front: a strike and a decay.
+                    const float peak = 0.01f + contour * 0.98f;
+                    grain.up = 1.0f / (peak * lengthFrames);
+                    grain.down = 1.0f / ((1.0f - peak) * lengthFrames);
+                }
+                else
+                {
+                    // Shorter fades and a flat top.
+                    const float fade = 0.5f - (contour - 0.5f) * 0.96f;
+                    grain.up = grain.down = 1.0f / (fade * lengthFrames);
+                }
+                grain.owner = (int8_t)index;
+                t.grainsActive++;
+                grainsActive_++;
                 break;
             }
         }
@@ -1569,41 +1645,135 @@ void Engine::addGrains(int index, float mix, float* left, float* right, float mo
     float wetL[kBlock], wetR[kBlock];
     clearBlock(wetL);
     clearBlock(wetR);
+    constexpr float kScale = 1.0f / 32768.0f;
+    constexpr int64_t kOne = (int64_t)1 << 32;
     const int64_t span = (int64_t)t.length << 32;
-    for (int g = 0; g < kGrains; g++)
+    for (int g = 0; g < kGrainPool && t.grainsActive != 0; g++)
     {
-        Grain& grain = t.grains[g];
-        if (!grain.active)
+        Grain& grain = grains_[g];
+        if (grain.owner != index)
             continue;
-        if (t.length == 0)
-        {
-            grain.active = false;
-            continue;
-        }
         const float invLength = 1.0f / (float)grain.length;
-        for (int i = 0; i < kBlock; i++)
+        const float gainL = grain.panL * kScale, gainR = grain.panR * kScale;
+        int i = 0;
+        while (i < kBlock && grain.age < grain.length && t.length != 0)
         {
-            if (grain.age >= grain.length)
+            // Everything below works in runs of frames that sit in one piece of loop memory,
+            // so finding the memory is paid once a run and not once a frame.
+            const uint32_t whole = (uint32_t)(grain.at >> 32);
+            const uint32_t piece = whole >> kChunkShift;
+            const int16_t* base = frameAt(t.tape, piece << kChunkShift);
+            uint32_t most = (uint32_t)(kBlock - i);
+            if (grain.length - grain.age < most)
+                most = grain.length - grain.age;
+            // The window, stepped a frame at a time from where the grain is now.
+            float x = (float)grain.age * invLength;
+            float rise = (float)grain.age * grain.up,
+                  fall = (float)(grain.length - grain.age) * grain.down;
+            const bool round = grain.round;
+            const float up = grain.up, down = grain.down;
+            auto window = [&]() -> float
             {
-                grain.active = false;
-                break;
+                float w;
+                if (round)
+                {
+                    w = 4.0f * x * (1.0f - x);
+                    x += invLength;
+                }
+                else
+                {
+                    w = rise < fall ? rise : fall;
+                    if (w > 1.0f)
+                        w = 1.0f;
+                    rise += up;
+                    fall -= down;
+                }
+                return w;
+            };
+            int done = 0;
+            if (grain.step == kOne && (uint32_t)grain.at == 0)
+            {
+                // At the loop's own pitch a grain sits exactly on its frames: one read each.
+                if (t.length - whole < most)
+                    most = t.length - whole;
+                if (kChunkFrames - (whole & kChunkMask) < most)
+                    most = kChunkFrames - (whole & kChunkMask);
+                done = (int)most;
+                if (base != nullptr)
+                {
+                    const int16_t* a = base + 2 * (whole & kChunkMask);
+                    for (int n = 0; n < done; n++)
+                    {
+                        float l, r;
+                        loadFrame(a + 2 * n, l, r);
+                        const float w = window();
+                        wetL[i + n] += l * w * gainL;
+                        wetR[i + n] += r * w * gainR;
+                    }
+                }
+                grain.at += (int64_t)done << 32;
             }
-            const float x = (float)grain.age * invLength;
-            const float window = 4.0f * x * (1.0f - x);
-            float l, r;
-            sampleAt(t, grain.at, l, r);
-            wetL[i] += l * window * grain.panL;
-            wetR[i] += r * window * grain.panR;
-            grain.age++;
-            grain.at += grain.step;
+            else
+            {
+                // Pitched: two neighbouring frames and the point between them, for as long
+                // as both are in this piece.
+                int64_t at = grain.at;
+                const int64_t step = grain.step;
+                while (done < (int)most)
+                {
+                    const uint32_t w0 = (uint32_t)(at >> 32);
+                    if ((w0 >> kChunkShift) != piece || (w0 & kChunkMask) == kChunkMask ||
+                        w0 + 1 >= t.length)
+                        break;
+                    if (base != nullptr)
+                    {
+                        const int16_t* a = base + 2 * (w0 & kChunkMask);
+                        const float frac = (float)((uint32_t)at >> 8) * (1.0f / 16777216.0f);
+                        float l, r, bl, br;
+                        loadFrame(a, l, r);
+                        loadFrame(a + 2, bl, br);
+                        const float w = window();
+                        wetL[i + done] += (l + (bl - l) * frac) * w * gainL;
+                        wetR[i + done] += (r + (br - r) * frac) * w * gainR;
+                    }
+                    done++;
+                    at += step;
+                    if (at >= span || at < 0)
+                        break;
+                }
+                if (done == 0)
+                {
+                    // The one frame at an edge: its neighbour is in another piece, or is
+                    // the loop's first frame.
+                    float l, r;
+                    sampleAt(t, at, l, r);
+                    const float w = window();
+                    wetL[i] += l * w * grain.panL;
+                    wetR[i] += r * w * grain.panR;
+                    done = 1;
+                    at += step;
+                }
+                grain.at = at;
+            }
+            i += done;
+            grain.age += (uint32_t)done;
             if (grain.at >= span)
                 grain.at -= span;
             else if (grain.at < 0)
                 grain.at += span;
         }
+        if (grain.age >= grain.length || t.length == 0)
+        {
+            grain.owner = -1;
+            t.grainsActive--;
+            grainsActive_--;
+        }
     }
-    // More overlap is more grains at once: bring the sum back to about one voice.
-    const float level = 1.6f / (overlap < 1.0f ? 1.0f : (overlap > 4.0f ? 2.0f : 1.0f + (overlap - 1.0f) * 0.33f));
+    // More overlap is more grains at once: bring the sum back to about one voice. Past four
+    // they add like a crowd does, by the square root.
+    const float level =
+      1.6f /
+      (overlap < 1.0f ? 1.0f : (overlap > 4.0f ? sqrtf(overlap) : 1.0f + (overlap - 1.0f) * 0.33f));
     const float dry = 1.0f - mix;
     for (int i = 0; i < kBlock; i++)
     {
@@ -1793,9 +1963,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             {
                 writeRing(t, inL, inR);
                 const bool held = (t.punched & kTapePunches) != 0;
-                bool grains = false;
-                for (int g = 0; g < kGrains; g++)
-                    grains = grains || t.grains[g].active;
+                const bool grains = t.grainsActive != 0;
                 // One block more than the pad is held puts the head back on the input, and
                 // grains are left to finish.
                 fromRing = held || t.ringHeld || grains;
@@ -2074,6 +2242,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
 
 void Engine::publish()
 {
+    view_.grains.store((uint8_t)grainsActive_, std::memory_order_relaxed);
     for (int i = 0; i < kTracks; i++)
     {
         Track& t = tracks_[i];

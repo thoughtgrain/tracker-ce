@@ -21,6 +21,7 @@ enum Device : uint8_t
     kDevMotion,
     kDevMix,
     kDevFilter2, // the filter's second page; added last so the numbers above stay put
+    kDevGrain2,
     kDeviceCount
 };
 
@@ -64,6 +65,11 @@ enum Param : uint8_t
     kFilterWaves, // a wave of loudness travelling up through the resonators
     kFilterNoise, // each resonator's loudness wandering at random
     kFilterRate,  // how fast Waves and Noise move: 0.25 .. 16 Hz
+    kGrainCount,  // how many of the engine's kGrainPool grains this loop may have at once
+    kGrainContour, // 50 = a round grain; below it strikes and decays, above it's flat-topped
+    kGrainWarp,    // the place grains are taken from drifts, smoothly and at random
+    kGrainPattern, // a fixed run of octaves and fifths the grains step through
+    kGrainDetune,  // each grain a little off pitch, flat to the left and sharp to the right
     kParamCount
 };
 
@@ -120,14 +126,27 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Scale", kDevFilter, 0, 5 },      { "Slope", kDevFilter2, 50, 100 },
     { "Tilt", kDevFilter2, 50, 100 },   { "Waves", kDevFilter2, 0, 100 },
     { "Noise", kDevFilter2, 0, 100 },   { "Rate", kDevFilter2, 30, 100 },
+    { "Grains", kDevGrain, 8, 64 },     { "Contour", kDevGrain, 50, 100 },
+    { "Warp", kDevGrain2, 0, 100 },     { "Pattern", kDevGrain2, 0, 100 },
+    { "Detune", kDevGrain2, 0, 100 },
 };
 
-constexpr const char* kDeviceNames[kDeviceCount] = { "Tape", "Grain",  "Filter", "Color",
-                                                     "Echo", "Motion", "Mix",    "Filter 2" };
+constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",    "Filter",
+                                                     "Color", "Echo",     "Motion",
+                                                     "Mix",   "Filter 2", "Grain 2" };
+
+// All the grains there are, shared by the four loops: each loop's Grains knob is its share.
+constexpr int kGrainPool = 64;
 
 // The order the chain pages come in, which is the order the sound runs through them.
-constexpr Device kChainOrder[kDeviceCount] = { kDevTape,  kDevGrain, kDevFilter, kDevFilter2,
-                                               kDevColor, kDevEcho,  kDevMotion, kDevMix };
+constexpr Device kChainOrder[kDeviceCount] = { kDevTape,   kDevGrain,   kDevGrain2,
+                                               kDevFilter, kDevFilter2, kDevColor,
+                                               kDevEcho,   kDevMotion,  kDevMix };
+// A device with two pages is one stop on the chain: the first page of the two.
+inline Device chainGroup(Device d)
+{
+    return d == kDevFilter2 ? kDevFilter : (d == kDevGrain2 ? kDevGrain : d);
+}
 inline Device chainStep(Device from, int step)
 {
     int at = 0;

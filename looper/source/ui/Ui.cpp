@@ -40,6 +40,19 @@ void Ui::setParam(int t, Param id, int value)
 {
     const int max = kParams[id].max;
     value = value < 0 ? 0 : (value > max ? max : value);
+    if (id == kGrainCount)
+    {
+        // The loops share one pool of grains: a loop can have what the others haven't taken.
+        int others = 0;
+        for (int o = 0; o < kTracks; o++)
+            others += o == t ? 0 : params[o][kGrainCount];
+        if (value > kGrainPool - others)
+        {
+            value = kGrainPool - others;
+            say("The other loops have the rest: lower theirs first");
+        }
+        value = value < 1 ? 1 : value;
+    }
     if (params[t][id] == value)
         return;
     params[t][id] = (uint8_t)value;
@@ -98,6 +111,7 @@ void formatParam(Param id, int value, char* out, int size)
         case kTapeSlice: snprintf(out, size, "%s", kSlices[value % 6]); break;
         case kGrainPitch:
         case kFilterPitch: snprintf(out, size, "%+d st", value - 24); break;
+        case kGrainContour:
         case kFilterSlope:
         case kFilterTilt: snprintf(out, size, "%+d", value - 50); break;
         case kFilterScale:

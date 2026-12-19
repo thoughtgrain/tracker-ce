@@ -67,6 +67,7 @@ struct EngineView
     std::atomic<uint32_t> settingsSerial{ 0 };
     std::atomic<uint8_t> scene{ kNoScene };        // the scene last stored or launched
     std::atomic<uint8_t> scenePending{ kNoScene }; // waiting for the bar line
+    std::atomic<uint8_t> grains{ 0 };              // grains sounding now, all loops together
 };
 
 // A scene: everything about the four tracks except their audio. Written by the audio side when
@@ -134,6 +135,15 @@ class Engine
 
     // Audio interrupt. `input` is kBlock interleaved stereo frames, or nullptr for silence.
     void render(const int16_t* input, int16_t* left, int16_t* right);
+    // Audio interrupt: the most grains that may sound at once, all loops together. Whoever
+    // times the audio lowers it when a block runs long, so a cloud thins out instead of the
+    // sound breaking up.
+    void setGrainCeiling(int grains)
+    {
+        grainCeiling_.store((uint8_t)(grains < 1 ? 1 : (grains > kGrainPool ? kGrainPool : grains)),
+                            std::memory_order_relaxed);
+    }
+    int grainCeiling() const { return grainCeiling_.load(std::memory_order_relaxed); }
 
     // Main loop, read-only.
     const TrackView& track(int index) const { return views_[index]; }
@@ -189,13 +199,14 @@ class Engine
 
     struct Grain
     {
-        bool active = false;
-        int64_t at = 0;   // read position in frames, 32.32
-        int64_t step = 0; // frames per frame, 32.32
+        int8_t owner = -1; // the track it belongs to; below 0 it's free
+        bool round = true; // the parabola window; otherwise the two slopes below
+        int64_t at = 0;    // read position in frames, 32.32
+        int64_t step = 0;  // frames per frame, 32.32
         uint32_t age = 0, length = 0;
         float panL = 0.5f, panR = 0.5f;
+        float up = 0.0f, down = 0.0f; // window rise and fall, a frame
     };
-    static constexpr int kGrains = 6;
 
     struct Track
     {
@@ -259,8 +270,11 @@ class Engine
         uint8_t meter = 0;
 
         // chain
-        Grain grains[kGrains];
+        uint8_t grainsActive = 0;
+        uint8_t patternStep = 0;
         float grainClock = 0.0f;
+        float warp = 0.0f, warpAim = 0.0f;
+        int warpDue = 0;
         Filter filter;
         Ring resonators;
         Color color;
@@ -304,6 +318,7 @@ class Engine
     void writeInput(int index, const float* inL, const float* inR, uint32_t back = 0);
     void readTape(int index, float* left, float* right, float motion, Param target);
     void addGrains(int index, float mix, float* left, float* right, float motion, Param target);
+    void dropGrains(int index);
     void click(float* left, float* right);
     int16_t* frameAt(const Tape& tape, uint32_t frame) const;
     void sampleAt(const Track& t, int64_t at, float& left, float& right) const;
@@ -311,6 +326,9 @@ class Engine
 
     Pool pool_;
     Track tracks_[kTracks];
+    Grain grains_[kGrainPool];
+    int grainsActive_ = 0;
+    std::atomic<uint8_t> grainCeiling_{ kGrainPool };
     TrackView views_[kTracks];
     EngineView view_;
     std::atomic<uint8_t> params_[kTracks][kParamCount];

@@ -109,6 +109,14 @@ class Machine:
         self.reset()
         if '__libc_init_array' in self.symbols:
             self.call('__libc_init_array')
+        else:
+            # No C library start-up in the image: run the C++ constructors ourselves, or
+            # every member with a starting value begins as zero.
+            import struct
+            start, end = self.symbols['__init_array_start'], self.symbols['__init_array_end']
+            for at in range(start, end, 4):
+                self.symbols['__ctor'] = struct.unpack('<I', self.uc.mem_read(at, 4))[0] & ~1
+                self.call('__ctor')
 
     def reset(self):
         self.cycles = self.instructions = self.taken = self.sdram = 0
@@ -178,7 +186,8 @@ class Machine:
 # behaviour below: a scenario that doesn't end up in the state it expects stops the run).
 RECORD, PLAYSTOP, SETPARAM, SETGLOBAL, SETPUNCH = 0, 1, 6, 7, 21
 P = dict(speed=0, slice=1, wow=2, grain=3, cutoff=8, reso=9, drive=11, crush=12, echo=14, feedback=16,
-         motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27, ring=29, ring_decay=30)
+         motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27, ring=29, ring_decay=30,
+         density=5, size=4, grain_pitch=7, grains=38)
 G = dict(metronome=1, monitor=4, mod_type=11)
 PLAYING, OVERDUBBING = 3, 4
 
@@ -267,6 +276,15 @@ def scenarios():
     def four_mod(r): r.loops(4); chain(r, 4, 'mod')
     def four_grain(r): r.loops(4); chain(r, 4, 'grain')
     def one_grain(r): r.loops(1); chain(r, 1, 'grain')
+    def cloud(tracks, each, pitch=24):
+        def go(r):
+            r.loops(tracks)
+            for t in range(tracks):
+                r.param(t, 'grains', each); r.param(t, 'density', 100); r.param(t, 'size', 60)
+                r.param(t, 'grain_pitch', pitch); r.param(t, 'grain', 100)
+                r.run(1)
+            r.run(200)  # long enough for the cloud to fill
+        return go
     def four_chain(r): r.loops(4); chain(r, 4, 'filter', 'reso', 'drive', 'crush', 'echo', 'motion', 'space')
     def four_all(r): r.loops(4); chain(r, 4, 'filter', 'reso', 'drive', 'crush', 'echo', 'motion', 'space', 'mod', 'wow')
     def everything(r): four_all(r); chain(r, 4, 'grain')
@@ -289,6 +307,9 @@ def scenarios():
         ('4 loops, Filter on each', four_filter), ('4 loops, Filter with Ring on each', four_ring), ('4 loops, Color on each', four_color),
         ('4 loops, Echo on each', four_echo), ('4 loops, all sending to Space', four_space),
         ('4 loops, all sending to Mod', four_mod), ('1 loop, Grain', one_grain), ('4 loops, Grain on each', four_grain),
+        ('1 loop, 16 grains at once', cloud(1, 16)), ('1 loop, 48 grains at once', cloud(1, 48)),
+        ('4 loops, 16 grains each (all 64)', cloud(4, 16)),
+        ('1 loop, 16 grains pitched up 7', cloud(1, 16, 31)),
         ('4 loops, Filter Color Echo Motion Space', four_chain), ('The same plus Wow and Mod', four_all),
         ('The same, overdubbing one', overdub), ('3 loops and a live track, chain on', live),
         ('Everything on, Grain too', everything),

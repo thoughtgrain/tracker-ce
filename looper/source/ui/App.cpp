@@ -108,6 +108,14 @@ void App::render(const int16_t* input, int16_t* left, int16_t* right)
         // Only this interrupt writes these two, so a plain load and store is enough.
         ui_.audioBlocks.store(ui_.audioBlocks.load(std::memory_order_relaxed) + 1,
                               std::memory_order_relaxed);
+        // The grains are the one cost that can be shed a little at a time: when a block runs
+        // close to its time the engine is allowed fewer of them, and more again once there's
+        // room. A cloud thins out instead of the sound breaking up.
+        const int sounding = engine_.view().grains.load(std::memory_order_relaxed);
+        if (took > kBlockUs * 85 / 100)
+            engine_.setGrainCeiling(sounding > 8 ? sounding - 4 : 4);
+        else if (took < kBlockUs * 65 / 100)
+            engine_.setGrainCeiling(engine_.grainCeiling() + 1);
         if (took > kBlockUs)
             ui_.audioOver.store(ui_.audioOver.load(std::memory_order_relaxed) + 1,
                                 std::memory_order_relaxed);

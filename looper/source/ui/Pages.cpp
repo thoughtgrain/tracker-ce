@@ -680,8 +680,8 @@ namespace
 // Knobs that rest in the middle and go both ways from it.
 bool bipolar(Param id)
 {
-    return id == kTapeSpeed || id == kGrainPitch || id == kFilterPitch || id == kFilterSlope ||
-           id == kFilterTilt || id == kColorTilt || id == kPan;
+    return id == kTapeSpeed || id == kGrainPitch || id == kFilterPitch || id == kGrainContour ||
+           id == kFilterSlope || id == kFilterTilt || id == kColorTilt || id == kPan;
 }
 
 // The Tracker's own parameter bar: a dark track with a white block rising from the bottom,
@@ -729,18 +729,32 @@ void ChainPage::draw(Ui& ui)
     // the Tracker greys a parameter that isn't in effect.
     bool active[6] = {};
     chainActivity(ui.params[ui.track], active);
-    for (int at = 0; at < kDeviceCount; at++)
+    const Device group = chainGroup(device_);
+    for (int at = 0, stop = 0; at < kDeviceCount; at++)
     {
         const Device d = kChainOrder[at];
-        const bool shown = d == device_;
-        // The filter's second page is lit by the same thing its first is.
-        const int light = d == kDevFilter2 ? (int)kDevFilter : (int)d;
-        g.colour(shown ? colour::kWhite
-                       : (light < 6 && active[light] ? colour::kText : colour::kLabel));
-        g.text(kFontLight17, 10 + at * 99, kBodyTop + 5, kDeviceNames[d]);
+        if (chainGroup(d) != d)
+            continue; // a second page is part of its first page's stop
+        const bool shown = d == group;
+        const int x = 12 + stop * 112, width = g.textWidth(kFontLight17, kDeviceNames[d]);
+        g.colour(shown ? colour::kWhite : (d < 6 && active[d] ? colour::kText : colour::kLabel));
+        g.text(kFontLight17, x, kBodyTop + 5, kDeviceNames[d]);
+        const bool pages = d == kDevGrain || d == kDevFilter;
+        if (pages)
+        {
+            // Two pages, shown the way the Tracker shows them: two dots, this page's lit.
+            for (int n = 0; n < 2; n++)
+            {
+                g.colour(shown && (device_ != d) == (n == 1) ? colour::kWhite : colour::kMid);
+                g.rect(x + width + 7 + n * 9, kBodyTop + 14, 5, 5);
+            }
+        }
         if (shown)
-            g.outline(
-              2 + at * 99, kBodyTop + 2, g.textWidth(kFontLight17, kDeviceNames[d]) + 16, 28);
+        {
+            g.colour(colour::kWhite);
+            g.outline(x - 9, kBodyTop + 2, width + (pages ? 36 : 18), 28);
+        }
+        stop++;
     }
 
     char text[16];

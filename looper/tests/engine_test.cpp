@@ -1335,6 +1335,85 @@ void testRing()
     CHECK(pass(at + 1).first == 0);
 }
 
+void testGrains()
+{
+    printf("grains: one pool shared by the loops, and the grain controls\n");
+    const std::vector<int16_t> source = lockSource();
+    const uint32_t L = kLockLoop;
+    // What a second of the loop sounds like with Grain up and one more knob moved.
+    auto render = [&](Param extra, int value, int* most = nullptr, int ceiling = kGrainPool)
+    {
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kTransport);
+        rig.engine->setGrainCeiling(ceiling);
+        rig.press(Engine::kSetParam, 0, kGrainMix, 100);
+        rig.press(Engine::kSetParam, 0, kGrainSize, 60);
+        rig.press(Engine::kSetParam, 0, kGrainDensity, 100);
+        if (extra != kParamCount)
+            rig.press(Engine::kSetParam, 0, extra, value);
+        rig.keep = true;
+        int peak = 0;
+        for (int b = 0; b < (int)(3 * L / 128); b++)
+        {
+            rig.run(1);
+            peak = std::max(peak, (int)rig.engine->view().grains.load());
+        }
+        if (most != nullptr)
+            *most = peak;
+        return rig.out;
+    };
+    auto differ = [](const std::vector<int16_t>& a, const std::vector<int16_t>& b)
+    {
+        int count = 0;
+        for (size_t i = 0; i < a.size() && i < b.size(); i++)
+            count += differs(a[i], b[i]) ? 1 : 0;
+        return count;
+    };
+    auto loudest = [](const std::vector<int16_t>& a)
+    {
+        int peak = 0;
+        for (int16_t v : a)
+            peak = std::max(peak, std::abs((int)v));
+        return peak;
+    };
+    int most = 0;
+    const std::vector<int16_t> plain = render(kParamCount, 0, &most);
+    CHECK(most > 4 && most <= 8); // the share a loop starts with
+    CHECK(loudest(plain) > 500 && loudest(plain) < 32000);
+    // A bigger share is a thicker cloud, up to the share and no further.
+    const std::vector<int16_t> thick = render(kGrainCount, 48, &most);
+    printf("  48 grains asked for: %d at once, peak %d\n", most, loudest(thick));
+    CHECK(most > 30 && most <= 48);
+    CHECK(loudest(thick) > 500 && loudest(thick) < 32000);
+    render(kGrainCount, 64, &most);
+    CHECK(most > 48 && most <= 64);
+    // The ceiling is the whole engine's, whatever the shares say.
+    render(kGrainCount, 48, &most, 10);
+    CHECK(most == 10);
+    // Each new control changes the cloud and keeps it inside full scale.
+    const struct
+    {
+        const char* name;
+        Param param;
+        int value;
+    } knobs[] = { { "contour low", kGrainContour, 5 },
+                  { "contour high", kGrainContour, 95 },
+                  { "warp", kGrainWarp, 80 },
+                  { "pattern", kGrainPattern, 100 },
+                  { "detune", kGrainDetune, 100 } };
+    for (const auto& k : knobs)
+    {
+        const std::vector<int16_t> out = render(k.param, k.value);
+        const int changed = differ(out, plain);
+        printf("  %-13s %d samples differ, peak %d\n", k.name, changed, loudest(out));
+        CHECK(changed > 1000);
+        CHECK(loudest(out) > 500 && loudest(out) < 32000);
+    }
+    // And the same settings give the same sound twice: the pool hands grains out in order.
+    CHECK(differ(render(kGrainPattern, 100), render(kGrainPattern, 100)) == 0);
+}
+
 void testMod()
 {
     printf("mod: the tracker firmware's modulation module on a send\n");
@@ -1400,6 +1479,7 @@ int main()
     testLiveRing();
     testMod();
     testRing();
+    testGrains();
     testResample();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
