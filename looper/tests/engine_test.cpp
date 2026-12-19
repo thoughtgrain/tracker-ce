@@ -955,6 +955,31 @@ void testPunches()
         rig.run((int)(2 * L / 128));
         CHECK(count(rig, 4 * L, 5 * L, [&](uint32_t i) { return tape(i); }) == 0);
 
+        // Every chain punch changes what's heard, Cut is silence, and each lets go cleanly.
+        for (int punch : { (int)kPunchWow,
+                           (int)kPunchGrain,
+                           (int)kPunchShimmer,
+                           (int)kPunchCrush,
+                           (int)kPunchDrive,
+                           (int)kPunchDouble })
+        {
+            const uint32_t at = (uint32_t)(rig.out.size() / 2);
+            rig.press(Engine::kSetPunch, 0, 1 << punch);
+            rig.run((int)(L / 128));
+            CHECK(count(rig, at + 512, at + L, [&](uint32_t i) { return tape(i); }) > 1000);
+            rig.press(Engine::kSetPunch, 0, 0);
+            rig.run((int)(L / 128));
+        }
+        {
+            const uint32_t at = (uint32_t)(rig.out.size() / 2);
+            rig.press(Engine::kSetPunch, 0, 1 << kPunchCut);
+            rig.run((int)(L / 128));
+            CHECK(count(rig, at + 512, at + L, [&](uint32_t) { return 0; }) == 0);
+            rig.press(Engine::kSetPunch, 0, 0);
+            rig.run((int)(2 * L / 128));
+            CHECK(count(rig, at + 2 * L, at + 3 * L, [&](uint32_t i) { return tape(i); }) == 0);
+        }
+
         rig.hz = 3000.0;
         rig.press(Engine::kSetParam, 1, kTapeLive, 1);
         rig.press(Engine::kPlayStop, 0);

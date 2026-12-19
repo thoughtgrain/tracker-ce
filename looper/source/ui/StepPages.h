@@ -71,6 +71,7 @@ class ScenePage final : public Page
 
 // Perform: the strips are hands on the loops. Each row's eight pads are eight things to do
 // to that loop for as long as the pad is held (Params.h, Punch); Shift + pad leaves it on.
+// Left and Right swap the eight: the tape's, or the chain's.
 class PerformPage final : public Page
 {
   public:
@@ -85,8 +86,10 @@ class PerformPage final : public Page
 
   private:
     void send(Ui&, int track);
-    uint8_t held_[kTracks] = {};    // pads down now
-    uint8_t latched_[kTracks] = {}; // left on with Shift or a screen key
+    void letGo(Ui&);
+    int bank_ = 0;                   // which eight the strips are: 0 the tape, 1 the chain
+    uint16_t held_[kTracks] = {};    // pads down now
+    uint16_t latched_[kTracks] = {}; // left on with Shift or a screen key
 };
 
 } // namespace looper

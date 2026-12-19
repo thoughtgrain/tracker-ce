@@ -173,18 +173,24 @@ press s2
 wait 2500
 screenshot 35-live.png
 input 0
-# Perform: a stutter held on track 1, the filter left closed on track 2, an echo throw on the
-# live track.
+# Perform, the tape's eight: a stutter held on track 1, track 2 left in reverse.
 press perform
 hold shift
-press pad21
+press pad16
 release shift
-hold pad6
-hold pad34
+hold pad7
 wait 600
-screenshot 36-perform.png
-release pad6
-release pad34
+screenshot 36-perform-tape.png
+release pad7
+# The chain's eight: the filter left closed on track 2, an echo throw on the live track.
+press right
+hold shift
+press pad18
+release shift
+hold pad33
+wait 600
+screenshot 37-perform-chain.png
+release pad33
 press delete
 wait 100
 # The one-loop page as rounded bars instead of the waveform.

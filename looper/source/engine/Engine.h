@@ -44,7 +44,7 @@ struct TrackView
     std::atomic<uint32_t> countIn{ 0 };  // frames of count-in left
     std::atomic<uint32_t> generation{ 0 }; // changes when the track is cleared
     std::atomic<uint32_t> underruns{ 0 };  // blocks the head spent on audio still on the card
-    std::atomic<uint8_t> punch{ 0 };       // Punch bits held on the track
+    std::atomic<uint16_t> punch{ 0 };      // Punch bits held on the track
     std::atomic<bool> live{ false };       // no loop: the input is playing through the chain
     std::atomic<bool> backward{ false };   // the head is moving towards the loop's start
     std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
@@ -221,7 +221,7 @@ class Engine
         bool stepRetouch = false; // a note or Reverse: the tape runs free for this step
         bool stepReverse = false;
         uint8_t stepRepeat = 0;
-        uint8_t punch = 0;        // Punch bits held
+        uint16_t punch = 0;       // Punch bits held
         uint8_t punchStep = 0xFF; // the step a held Repeat keeps, 0xFF while none is held
         float stepRatio = 1.0f;
         uint32_t stepStart = 0, stepLength = 0;

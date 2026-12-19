@@ -690,9 +690,8 @@ void PerformPage::send(Ui& ui, int track)
     ui.engine->post(Engine::kSetPunch, (uint8_t)track, held_[track] | latched_[track]);
 }
 
-void PerformPage::leave(Ui& ui)
+void PerformPage::letGo(Ui& ui)
 {
-    // A pad still down when the page changes would never be seen coming up.
     for (int t = 0; t < kTracks; t++)
     {
         if (held_[t] != 0)
@@ -703,15 +702,21 @@ void PerformPage::leave(Ui& ui)
     }
 }
 
+void PerformPage::leave(Ui& ui)
+{
+    // A pad still down when the page changes would never be seen coming up.
+    letGo(ui);
+}
+
 bool PerformPage::strip(Ui& ui, int track, int step, bool down)
 {
-    const uint8_t bit = (uint8_t)(1 << step);
+    const uint16_t bit = (uint16_t)(1 << (bank_ * kPunchBank + step));
     if (down && ui.shift)
         latched_[track] ^= bit;
     else if (down)
         held_[track] |= bit;
     else
-        held_[track] &= (uint8_t)~bit;
+        held_[track] &= (uint16_t)~bit;
     send(ui, track);
     return true;
 }
@@ -721,7 +726,7 @@ bool PerformPage::key(Ui& ui, int index, bool down)
     // The screen keys leave a punch on for the selected track: a free hand.
     if (down)
     {
-        latched_[ui.track] ^= (uint8_t)(1 << index);
+        latched_[ui.track] ^= (uint16_t)(1 << (bank_ * kPunchBank + index));
         send(ui, ui.track);
     }
     return true;
@@ -729,6 +734,16 @@ bool PerformPage::key(Ui& ui, int index, bool down)
 
 bool PerformPage::button(Ui& ui, Button button, bool down)
 {
+    if (button == kBtnLeft || button == kBtnRight)
+    {
+        if (down)
+        {
+            // The same pads mean something else now: nothing stays under a finger.
+            letGo(ui);
+            bank_ = button == kBtnRight ? 1 : 0;
+        }
+        return true;
+    }
     if (button != kBtnDelete)
         return false;
     if (down)
@@ -746,11 +761,26 @@ bool PerformPage::button(Ui& ui, Button button, bool down)
 void PerformPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
+    // The two banks as tabs, like the lanes on the lock pages; a dot says the other one has
+    // something left on.
+    int tabX = 16;
+    for (int b = 0; b < 2; b++)
+    {
+        bool on = false;
+        for (int t = 0; t < kTracks; t++)
+            on = on || ((latched_[t] >> (b * kPunchBank)) & 0xFF) != 0;
+        g.colour(b == bank_ ? colour::kWhite : (on ? colour::kAmber : colour::kDim));
+        g.text(kFontBold17, tabX, kBodyTop + 6, kPunchBankNames[b]);
+        const int w = g.textWidth(kFontBold17, kPunchBankNames[b]);
+        if (b == bank_)
+            g.rect(tabX, kBodyTop + 30, w, 2);
+        tabX += w + 40;
+    }
     g.colour(colour::kMid);
     g.text(kFontRegular14,
            Gfx::kWidth - 16,
            kBodyTop + 8,
-           "Hold a pad.  Shift + pad leaves it on.  Delete lets go.",
+           "Hold a pad.  Shift + pad leaves it on.  Left / Right: bank",
            kRight);
 
     const int x0 = HomePage::kWaveX;
@@ -778,27 +808,33 @@ void PerformPage::draw(Ui& ui)
                view.live.load() ? "live" : (view.length.load() > 0 ? "" : "empty"));
 
         // Three passes, a colour each: resting, left on, and under a finger.
-        const uint8_t on = held_[t] | latched_[t];
+        const int first = bank_ * kPunchBank;
+        const uint8_t held = (uint8_t)(held_[t] >> first);
+        const uint8_t on = (uint8_t)((held_[t] | latched_[t]) >> first);
         g.beginRound(7);
         for (int pass = 0; pass < 3; pass++)
         {
             g.colour(pass == 0 ? colour::kFaint : (pass == 1 ? colour::kText : colour::kAmber));
-            for (int s = 0; s < kPunchCount; s++)
+            for (int s = 0; s < kPunchBank; s++)
             {
                 const uint8_t bit = (uint8_t)(1 << s);
-                const int which = (held_[t] & bit) != 0 ? 2 : ((on & bit) != 0 ? 1 : 0);
+                const int which = (held & bit) != 0 ? 2 : ((on & bit) != 0 ? 1 : 0);
                 if (which == pass)
                     g.roundRect(x0 + s * kCell + 2, y + 5, kCell - 4, 68);
             }
         }
         g.endRound();
-        for (int s = 0; s < kPunchCount; s++)
+        for (int s = 0; s < kPunchBank; s++)
         {
             const bool lit = (on & (1 << s)) != 0;
-            // A live track has no tape to turn round or repeat: only the last three reach it.
-            const bool reaches = view.length.load() > 0 || (view.live.load() && s >= kPunchFilter);
+            // A live track has no tape to turn round, repeat or feed the grains.
+            const int punch = first + s;
+            const bool reaches =
+              view.length.load() > 0 ||
+              (view.live.load() && (punch == kPunchCut || punch >= kPunchFilter));
             g.colour(lit ? colour::kBlack : (sounding && reaches ? colour::kText : colour::kDim));
-            g.text(kFontRegular14, x0 + s * kCell + kCell / 2, y + 30, kPunchNames[s], kCentre);
+            g.text(
+              kFontRegular14, x0 + s * kCell + kCell / 2, y + 30, kPunchNames[first + s], kCentre);
         }
         // The step the loop is on, as on the lock pages.
         const uint8_t playing = view.step.load();
@@ -812,10 +848,10 @@ void PerformPage::draw(Ui& ui)
 
 void PerformPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
-    for (int k = 0; k < kPunchCount; k++)
+    for (int k = 0; k < kPunchBank; k++)
     {
-        copyLabel(text[k], kPunchNames[k]);
-        lit[k] = (latched_[ui.track] & (1 << k)) != 0;
+        copyLabel(text[k], kPunchNames[bank_ * kPunchBank + k]);
+        lit[k] = (latched_[ui.track] & (1 << (bank_ * kPunchBank + k))) != 0;
     }
 }
 
@@ -823,9 +859,9 @@ void PerformPage::leds(Ui&, uint8_t level[kTracks][8])
 {
     for (int t = 0; t < kTracks; t++)
     {
-        for (int s = 0; s < kPunchCount; s++)
+        for (int s = 0; s < kPunchBank; s++)
         {
-            const uint8_t bit = (uint8_t)(1 << s);
+            const uint16_t bit = (uint16_t)(1 << (bank_ * kPunchBank + s));
             level[t][s] = (held_[t] & bit) != 0
                             ? led::kBright
                             : ((latched_[t] & bit) != 0 ? led::kLit : led::kDim);

@@ -10,7 +10,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 
 | Check | Result |
 | :--- | :--- |
-| Engine tests on the host (ASan, UBSan, `-Werror`) | 137 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches |
+| Engine tests on the host (ASan, UBSan, `-Werror`) | 145 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches |
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
 | Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
@@ -100,23 +100,36 @@ Overdubbing needs the tape at its recorded speed with Slice off, because writing
 
 ### Perform
 
-Everything above is about setting a loop up. **Perform** is for playing them. On that page each row's eight strip pads are eight things to do to *that* loop for as long as the pad is down, so four fingers can be on four loops at once:
+Everything above is about setting a loop up. **Perform** is for playing them. On that page each row's eight strip pads are eight things to do to *that* loop for as long as the pad is down, so four fingers can be on four loops at once. There are two sets of eight, and Left / Right swap between them: the tape's, and the chain's. Between them every device in the chain has a pad.
 
-| Pad | While it's held |
+| Tape | While it's held |
 | :--- | :--- |
 | Reverse | Every step plays backwards, the steps still in order, so it stays on the beat |
 | Half | Every step at half speed, an octave down, restarting on each step |
-| Rpt 1/2, 1/4, 1/8 | The step the loop is on when you press is held, and its first half, quarter or eighth repeats. The widest one held wins |
+| Double | Every step at double speed, an octave up, running on into the next |
+| Rpt 1/2, 1/4, 1/8 | The step the loop is on when you press is held, and its first half, quarter or eighth repeats. The shortest one held wins |
+| Wow | The tape wobbles |
+| Cut | Silence, with the echo and the reverb left ringing: a drop |
+
+| Chain | While it's held |
+| :--- | :--- |
+| Grain | Grains instead of the tape, at the Grain device's size, density and spread |
+| Shimmer | The same grains an octave up |
 | Filter | The filter closed |
+| Crush | Bit and rate crushed |
+| Drive | Driven hard |
 | Echo | Into the echo: a throw, with the tail carrying on after you let go |
+| Regen | The echo feeding itself, so it holds what's in it for as long as you hold the pad |
 | Space | Into the reverb |
 
 - **Let go and the loop is where it would have been.** The bar clock never stops, so a stutter held for three beats drops you back in on the fourth. That's the same rule the step locks follow.
-- **Shift + pad leaves it on**, and so do the screen keys for the selected track, for when you need the hand back. Delete lets go of everything left on.
-- Pads combine: Reverse with a Repeat is a backwards stutter, Half with Filter is the classic slowdown.
+- **Shift + pad leaves it on**, and so do the screen keys for the selected track, for when you need the hand back. Delete lets go of everything left on. A bank's name turns amber when something in it is left on while you're looking at the other.
+- Pads combine: Reverse with a Repeat is a backwards stutter, Half with Filter is the classic slowdown, Cut on one loop with Regen on another is a breakdown.
+- Changing bank lets go of whatever is under your fingers (the same pads mean something else now); what's left on stays on.
 - Punches sit on top of the knobs and the step locks, and they're never saved: not in a project, not in a scene. They're the performance, not the arrangement.
-- On a live track only Filter, Echo and Space do anything, since there's no tape to turn round. The page greys out what doesn't reach.
+- A live track has no tape, so only Cut, Filter, Crush, Drive, Echo, Regen and Space reach it. The page greys out what doesn't.
 - The left four pads of each row are still Record, Play, Mute and Undo, here as everywhere.
+- The amounts are fixed for now (how far the filter closes, how hard a throw is); they live in one table, `kPunchKnobs` in `Params.h`. Motion has no pad: it's a modulator, and a held knob overrides it anyway.
 
 How it works: a punch is one more layer in the same place the step locks are read, once per audio block. A pad press is a command through the same queue as every other control, so it lands on the next 128-frame block, about 3 ms, plus however long the main loop takes to see the pad. I haven't measured that on a device.
 

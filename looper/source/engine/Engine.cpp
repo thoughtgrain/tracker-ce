@@ -401,7 +401,7 @@ void Engine::handle(const Message& m)
             }
             break;
         case kMute: t.muted = !t.muted; break;
-        case kSetPunch: t.punch = (uint8_t)m.a; break;
+        case kSetPunch: t.punch = (uint16_t)m.a; break;
         case kClear: clear(m.track); break;
         case kUndo:
             if (t.undoValid && !t.dubbing && t.dubGain <= 0.0f)
@@ -820,12 +820,11 @@ float Engine::value(int track, Param id, float motion, Param target) const
     // A held punch replaces both: it's the hand on the knob.
     if (t.punch != 0)
     {
-        if (id == kFilterCutoff && (t.punch & (1 << kPunchFilter)) != 0)
-            v = 0.22f;
-        else if (id == kEchoMix && (t.punch & (1 << kPunchEcho)) != 0)
-            v = 0.85f;
-        else if (id == kSpaceSend && (t.punch & (1 << kPunchSpace)) != 0)
-            v = 0.85f;
+        for (const PunchKnob& knob : kPunchKnobs)
+        {
+            if (knob.param == id && (t.punch & (1 << knob.punch)) != 0)
+                v = knob.value;
+        }
     }
     if (id == target)
         v = clampf(v + motion, 0.0f, 1.0f);
@@ -889,7 +888,7 @@ void Engine::readStep(int index)
     // still acts on the audio it was written on.
     uint32_t step = (uint32_t)((uint64_t)t.playPos * kSteps / t.length);
     // A held Repeat keeps the step it was pressed on, locks and all, until it's let go.
-    const uint8_t punch = t.punch;
+    const uint16_t punch = t.punch;
     const uint8_t punchRepeat = (punch & (1 << kPunchRepeat8)) != 0   ? 3
                                 : (punch & (1 << kPunchRepeat4)) != 0 ? 2
                                 : (punch & (1 << kPunchRepeat2)) != 0 ? 1
@@ -939,6 +938,11 @@ void Engine::readStep(int index)
     if ((punch & (1 << kPunchHalf)) != 0)
     {
         t.stepRatio *= 0.5f;
+        t.stepRetouch = true;
+    }
+    if ((punch & (1 << kPunchDouble)) != 0)
+    {
+        t.stepRatio *= 2.0f;
         t.stepRetouch = true;
     }
     if (punchRepeat != 0)

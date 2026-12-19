@@ -198,21 +198,50 @@ constexpr uint16_t fxWord(StepFx type, int value)
 
 // -- punches ----------------------------------------------------------------------------------
 // What a hand can do to one loop while a pad is held: bits of a track's punch mask
-// (Engine::kSetPunch). They sit on top of the knobs and the step locks and are never stored.
+// (Engine::kSetPunch). They sit on top of the knobs and the step locks and are never stored,
+// so this order is free to change. Two banks of eight, a strip each: the tape, then the chain.
 enum Punch : uint8_t
 {
     kPunchReverse, // every step plays backwards, the steps still in order
     kPunchHalf,    // every step at half speed, an octave down
+    kPunchDouble,  // every step at double speed, an octave up, running on into the next
     kPunchRepeat2, // the step under the head when it's pressed is held, and its first half,
     kPunchRepeat4, // quarter
     kPunchRepeat8, // or eighth repeats
+    kPunchWow,     // the tape wobbles
+    kPunchCut,     // silence, with the echo and reverb left ringing
+    kPunchGrain,   // grains instead of the tape
+    kPunchShimmer, // grains an octave up
     kPunchFilter,  // the filter closed
-    kPunchEcho,    // into the echo
-    kPunchSpace,   // into the reverb
+    kPunchCrush,
+    kPunchDrive,
+    kPunchEcho,  // into the echo
+    kPunchRegen, // the echo feeding itself: it holds what's in it
+    kPunchSpace, // into the reverb
     kPunchCount
 };
-constexpr const char* kPunchNames[kPunchCount] = { "Reverse", "Half",   "Rpt 1/2", "Rpt 1/4",
-                                                   "Rpt 1/8", "Filter", "Echo",    "Space" };
+constexpr int kPunchBank = 8;
+constexpr const char* kPunchNames[kPunchCount] = { "Reverse", "Half",    "Double", "Rpt 1/2",
+                                                   "Rpt 1/4", "Rpt 1/8", "Wow",    "Cut",
+                                                   "Grain",   "Shimmer", "Filter", "Crush",
+                                                   "Drive",   "Echo",    "Regen",  "Space" };
+constexpr const char* kPunchBankNames[2] = { "Tape", "Chain" };
+
+// The knobs a punch takes hold of, and where it puts them (0..1 of the knob's range).
+struct PunchKnob
+{
+    Punch punch;
+    Param param;
+    float value;
+};
+constexpr PunchKnob kPunchKnobs[] = {
+    { kPunchWow, kTapeWow, 0.8f },         { kPunchCut, kLevel, 0.0f },
+    { kPunchGrain, kGrainMix, 1.0f },      { kPunchShimmer, kGrainMix, 1.0f },
+    { kPunchShimmer, kGrainPitch, 0.75f }, { kPunchFilter, kFilterCutoff, 0.22f },
+    { kPunchCrush, kColorCrush, 0.8f },    { kPunchDrive, kColorDrive, 0.85f },
+    { kPunchEcho, kEchoMix, 0.85f },       { kPunchRegen, kEchoFeedback, 0.97f },
+    { kPunchRegen, kEchoMix, 0.7f },       { kPunchSpace, kSpaceSend, 0.85f },
+};
 
 // -- scenes ------------------------------------------------------------------------------------
 constexpr int kScenes = 8;
