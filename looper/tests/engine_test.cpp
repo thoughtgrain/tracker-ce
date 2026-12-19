@@ -423,6 +423,261 @@ void testLoadingALoop()
         peak = std::max(peak, std::abs((int)s));
     CHECK(peak > 7000);
 }
+
+// -- step locks and scenes ---------------------------------------------------------------------
+// A loaded loop of eight steps of exactly 100 blocks each, started from bar 1, so every step
+// boundary is a block boundary and a retouched step can be compared sample for sample.
+constexpr uint32_t kStepFrames = 100 * kBlock;
+constexpr uint32_t kLockLoop = 8 * kStepFrames;
+
+std::vector<int16_t> lockSource()
+{
+    std::vector<int16_t> source(kLockLoop * 2);
+    for (uint32_t i = 0; i < kLockLoop; i++)
+    {
+        // Two tones that don't repeat within a step, so a sample says where it came from.
+        const double v = 3500.0 * sin(2.0 * M_PI * 251.0 * i / 44100.0) +
+                         2000.0 * sin(2.0 * M_PI * 3.7 * i / 44100.0);
+        source[2 * i] = source[2 * i + 1] = (int16_t)v;
+    }
+    return source;
+}
+
+void loadLockLoop(Rig& rig, const std::vector<int16_t>& source)
+{
+    rig.press(Engine::kReserve, 0, (int)kLockLoop);
+    rig.run(1);
+    rig.engine->loadWrite(0, 0, source.data(), kLockLoop);
+    rig.press(Engine::kLoaded, 0, (int)kLockLoop, 0);
+    rig.run(1);
+    rig.press(Engine::kTransport); // stop: every loop parks at bar 1
+    rig.run(1);
+    rig.press(Engine::kPlayStop, 0);
+}
+
+// The left channel of the loop's second pass with one lock set (the first has the fade-in).
+std::vector<int> passWithLock(const std::vector<int16_t>& source,
+                              int step,
+                              int lane,
+                              int word,
+                              int secondWord = 0)
+{
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kSetStep, 0, step * kLanes + lane, word);
+    if (secondWord != 0)
+        rig.press(Engine::kSetStep, 0, step * kLanes + kLaneFx2, secondWord);
+    rig.press(Engine::kTransport);
+    rig.keep = true;
+    rig.run(1600);
+    std::vector<int> pass(kLockLoop);
+    for (uint32_t i = 0; i < kLockLoop; i++)
+        pass[i] = rig.out[2 * (kLockLoop + i)];
+    return pass;
+}
+
+// The chain at rest isn't bit-exact unity (it comes out about 0.2 % low), so "the same sample"
+// means within one percent and a few counts. A wrong position is off by hundreds.
+bool differs(int got, int expected)
+{
+    return std::abs(got - expected) > 4 + std::abs(expected) / 100;
+}
+
+// Frames in [from, to) of the pass that aren't what `expect(i)` says.
+template<typename F>
+int wrong(const std::vector<int>& pass, uint32_t from, uint32_t to, F expect)
+{
+    int count = 0;
+    for (uint32_t i = from; i < to; i++)
+        count += differs(pass[i], expect(i)) ? 1 : 0;
+    return count;
+}
+
+void testStepLocks()
+{
+    printf("step locks: a note, reverse, repeat and a knob lock act on their step only\n");
+    const std::vector<int16_t> source = lockSource();
+    auto tape = [&](uint32_t i) { return (int)source[2 * (i % kLockLoop)]; };
+    const uint32_t settle = 512; // past the short crossfade where the head moves
+
+    {
+        // +12: the step plays its own start at double speed and runs on into the next one.
+        const std::vector<int> pass = passWithLock(source, 2, kLaneNote, noteWord(12));
+        const uint32_t start = 2 * kStepFrames;
+        CHECK(wrong(pass, 0, start, tape) == 0);
+        CHECK(wrong(pass,
+                    start + settle,
+                    start + kStepFrames,
+                    [&](uint32_t i) { return tape(start + 2 * (i - start)); }) == 0);
+        CHECK(wrong(pass, start + kStepFrames + settle, kLockLoop, tape) == 0); // back on the clock
+    }
+    {
+        // -12: half speed, so only the first half of the step is heard.
+        const std::vector<int> pass = passWithLock(source, 5, kLaneNote, noteWord(-12));
+        const uint32_t start = 5 * kStepFrames;
+        int bad = 0;
+        for (uint32_t i = start + settle; i < start + kStepFrames; i += 2)
+            bad += differs(pass[i], tape(start + (i - start) / 2)) ? 1 : 0;
+        CHECK(bad == 0);
+        CHECK(wrong(pass, start + kStepFrames + settle, kLockLoop, tape) == 0);
+    }
+    {
+        // +7 isn't a ratio of whole frames: check the pitch by counting zero crossings.
+        const std::vector<int> pass = passWithLock(source, 1, kLaneNote, noteWord(7));
+        auto crossings = [&](uint32_t from)
+        {
+            int n = 0;
+            for (uint32_t i = from + settle; i < from + kStepFrames - 1; i++)
+                n += (pass[i] < 0) != (pass[i + 1] < 0) ? 1 : 0;
+            return n;
+        };
+        const double ratio = (double)crossings(kStepFrames) / (double)crossings(3 * kStepFrames);
+        printf("  +7 semitones: pitch ratio %.3f (1.498 expected)\n", ratio);
+        CHECK(ratio > 1.44 && ratio < 1.56);
+    }
+    {
+        const std::vector<int> pass = passWithLock(source, 6, kLaneFx1, fxWord(kFxReverse, 0));
+        const uint32_t start = 6 * kStepFrames;
+        CHECK(wrong(pass, 0, start, tape) == 0);
+        CHECK(wrong(pass,
+                    start + settle,
+                    start + kStepFrames,
+                    [&](uint32_t i) { return tape(start + kStepFrames - 1 - (i - start)); }) == 0);
+        CHECK(wrong(pass, start + kStepFrames + settle, kLockLoop, tape) == 0);
+    }
+    {
+        // Repeat 1/4: the first quarter of the step, four times.
+        const std::vector<int> pass = passWithLock(source, 3, kLaneFx1, fxWord(kFxRepeat, 2));
+        const uint32_t start = 3 * kStepFrames, window = kStepFrames / 4;
+        int bad = 0;
+        for (uint32_t i = start + settle; i < start + kStepFrames; i++)
+        {
+            const uint32_t in = (i - start) % window;
+            if (in >= 64 && in < window - 64) // the ends of each repeat are faded
+                bad += differs(pass[i], tape(start + in)) ? 1 : 0;
+        }
+        CHECK(bad == 0);
+        CHECK(wrong(pass, start + kStepFrames + settle, kLockLoop, tape) == 0);
+    }
+    {
+        // Level 0 on the second lane silences the step and nothing else.
+        const std::vector<int> pass = passWithLock(source, 4, kLaneFx2, fxWord(kFxLevel, 0));
+        const uint32_t start = 4 * kStepFrames;
+        CHECK(wrong(pass, 0, start, tape) == 0);
+        CHECK(wrong(pass, start + 256, start + kStepFrames, [](uint32_t) { return 0; }) == 0);
+        CHECK(wrong(pass, start + kStepFrames + 256, kLockLoop, tape) == 0);
+    }
+    {
+        // A knob lock changes its own step. With both lanes on the same knob the second wins.
+        const std::vector<int> cut = passWithLock(source, 1, kLaneFx1, fxWord(kFxCutoff, 15));
+        CHECK(wrong(cut, 0, kStepFrames, tape) == 0);
+        CHECK(wrong(cut, kStepFrames + settle, 2 * kStepFrames, tape) > (int)kStepFrames / 2);
+        const std::vector<int> both =
+          passWithLock(source, 4, kLaneFx1, fxWord(kFxLevel, 80), fxWord(kFxLevel, 0));
+        CHECK(wrong(both, 4 * kStepFrames + 256, 5 * kStepFrames, [](uint32_t) { return 0; }) == 0);
+    }
+    {
+        // Reverse and a note together: backwards at double speed from the step's end.
+        const std::vector<int16_t> src = source;
+        Rig rig;
+        loadLockLoop(rig, src);
+        rig.press(Engine::kSetStep, 0, 2 * kLanes + kLaneNote, noteWord(12));
+        rig.press(Engine::kSetStep, 0, 2 * kLanes + kLaneFx1, fxWord(kFxReverse, 0));
+        rig.press(Engine::kTransport);
+        rig.keep = true;
+        rig.run(1600);
+        const uint32_t start = 2 * kStepFrames;
+        int bad = 0;
+        for (uint32_t i = start + settle; i < start + kStepFrames / 2; i++)
+            bad +=
+              differs(rig.out[2 * (kLockLoop + i)], tape(start + kStepFrames - 1 - 2 * (i - start)))
+                ? 1
+                : 0;
+        CHECK(bad == 0);
+        // No clicks where the head leaves the clock and rejoins it. (The test loop's own
+        // seam isn't continuous, so the second pass is checked from its second frame.)
+        int worst = 0;
+        for (uint32_t i = kLockLoop + 1; i < 2 * kLockLoop; i++)
+            worst = std::max(worst, std::abs(rig.out[2 * i] - rig.out[2 * i - 2]));
+        printf("  largest step between samples through a reversed +12 step: %d\n", worst);
+        CHECK(worst < 1200);
+
+        // Overdubbing isn't refused because a retouched step happens to be playing.
+        rig.keep = false;
+        rig.run(250); // into step 2 of the third pass
+        rig.press(Engine::kRecord, 0);
+        rig.run(2);
+        CHECK(rig.state(0) == TrackState::kOverdubbing);
+        rig.press(Engine::kRecord, 0);
+        rig.run(4);
+
+        // Locks go with the audio they were set on.
+        const uint32_t serial = rig.engine->view().settingsSerial.load();
+        rig.press(Engine::kClear, 0);
+        rig.run(1);
+        CHECK(rig.engine->step(0, 2, kLaneNote) == 0 && rig.engine->step(0, 2, kLaneFx1) == 0);
+        CHECK(rig.engine->view().settingsSerial.load() != serial);
+    }
+}
+
+void testScenes()
+{
+    printf("scenes: stored whole, launched on the bar line\n");
+    const std::vector<int16_t> source = lockSource();
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kTransport);
+    rig.run(10);
+    const Engine& e = *rig.engine;
+
+    rig.press(Engine::kSceneStore, 0, 0); // scene 1: playing, open filter, no locks
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 20);
+    rig.press(Engine::kSetStep, 0, 3 * kLanes + kLaneNote, noteWord(-5));
+    rig.press(Engine::kMute, 0);
+    rig.press(Engine::kSceneStore, 0, 1); // scene 2: muted, filter closed, a note on step 4
+    rig.run(1);
+    CHECK(e.view().scene.load() == 1);
+    CHECK(e.scene(0).used.load() == 1 && e.scene(1).used.load() == 1 &&
+          e.scene(2).used.load() == 0);
+
+    const uint32_t serial = e.view().settingsSerial.load();
+    rig.press(Engine::kSceneLaunch, 0, 0);
+    rig.run(20); // mid-bar: nothing has changed yet
+    CHECK(e.view().scenePending.load() == 0);
+    CHECK(e.param(0, kFilterCutoff) == 20 && e.track(0).muted.load());
+    rig.run(800); // a bar line has passed
+    CHECK(e.view().scenePending.load() == kNoScene && e.view().scene.load() == 0);
+    CHECK(e.param(0, kFilterCutoff) == 100 && !e.track(0).muted.load());
+    CHECK(e.step(0, 3, kLaneNote) == 0);
+    CHECK(e.view().settingsSerial.load() != serial);
+
+    rig.press(Engine::kSceneLaunch, 0, 1);
+    rig.run(801);
+    CHECK(e.param(0, kFilterCutoff) == 20 && e.track(0).muted.load());
+    CHECK(e.step(0, 3, kLaneNote) == noteWord(-5));
+
+    // A scene remembers which loops were playing; an empty slot launches nothing.
+    rig.press(Engine::kPlayStop, 0);
+    rig.press(Engine::kSceneStore, 0, 2);
+    rig.press(Engine::kSceneLaunch, 0, 5);
+    rig.run(2);
+    CHECK(rig.state(0) == TrackState::kStopped && e.view().scenePending.load() == kNoScene);
+    rig.press(Engine::kSceneLaunch, 0, 0);
+    rig.run(801);
+    CHECK(rig.state(0) == TrackState::kPlaying);
+    rig.press(Engine::kSceneLaunch, 0, 2);
+    rig.run(801);
+    CHECK(rig.state(0) == TrackState::kStopped);
+
+    // With the transport stopped there is no bar line to wait for.
+    rig.press(Engine::kTransport);
+    rig.press(Engine::kSceneLaunch, 0, 0);
+    rig.run(2);
+    CHECK(e.view().scene.load() == 0 && e.param(0, kFilterCutoff) == 100);
+    rig.press(Engine::kSceneClear, 0, 0);
+    rig.run(1);
+    CHECK(e.scene(0).used.load() == 0 && e.view().scene.load() == kNoScene);
+}
 } // namespace
 
 int main()
@@ -436,6 +691,8 @@ int main()
     testEffectsStayFinite();
     testEachEffectDoesSomething();
     testLoadingALoop();
+    testStepLocks();
+    testScenes();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

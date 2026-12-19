@@ -6,12 +6,14 @@
 # tour.txt  walks every page on a build with the Tracker's real memory size.
 # long.txt  records a loop longer than memory on a build with 4 MB, saves it, clears, loads
 #           it back and plays it: the audio must have no holes anywhere.
+# locks.txt sets step locks and a scene, saves, clears, loads and saves again: the settings
+#           file has to hold them, and come out the same the second time.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 looper="$here/../.."
 out="${1:-$looper/build-test/sim}"
-mkdir -p "$out/card/Firmware" "$out/tour" "$out/long"
+mkdir -p "$out/card/Firmware" "$out/tour" "$out/long" "$out/locks"
 echo placeholder > "$out/card/Firmware/Example_firmware.ptf"
 
 make -C "$looper/host" -j"$(nproc)" >/dev/null
@@ -22,6 +24,11 @@ small="$looper/host/build-small/looper-sim"
 
 "$sim" --make-card "$out/tour.img" --from "$out/card" --size 64 >/dev/null
 "$sim" --card "$out/tour.img" --headless --script "$here/tour.txt" --out "$out/tour"
+
+"$sim" --make-card "$out/locks.img" --from "$out/card" --size 64 >/dev/null
+"$sim" --card "$out/locks.img" --headless --script "$here/locks.txt" --out "$out/locks"
+mkdir -p "$out/locks/card"
+"$sim" --extract-card "$out/locks.img" --to "$out/locks/card" >/dev/null
 
 "$small" --make-card "$out/long.img" --from "$out/card" --size 128 >/dev/null
 "$small" --card "$out/long.img" --headless --script "$here/long.txt" --out "$out/long"
@@ -49,6 +56,17 @@ holes(out + '/tour/mix.wav', 2.9)
 holes(out + '/long/long-play.wav', 41)             # the long loop, played from memory and card
 holes(out + '/long/card/Looper/05/track1.wav', 39)  # the project file a save wrote
 holes(out + '/long/long-loaded.wav', 41)           # the same loop after clear and load
+
+# The project written before the clear and the one written after the load.
+first = open(out + '/locks/card/Looper/03/project.txt').read()
+again = open(out + '/locks/card/Looper/04/project.txt').read()
+wanted = ['s 0 2 0 32', 's 0 4 1 256', 's 0 7 2 2048']  # +7 on step 3, Reverse on 5, Level 0 on 8
+lines = first.split('\n')
+ok = all(w in lines for w in wanted) and any(l.startswith('c 0 ') for l in lines) and first == again
+failed = failed or not ok
+print('%s locks: %d step locks and %d scene in the project, %s after a load' % (
+    'ok  ' if ok else 'FAIL', sum(l.startswith('s ') for l in lines), sum(l.startswith('c ') for l in lines),
+    'identical' if first == again else 'DIFFERENT'))
 sys.exit(1 if failed else 0)
 PY
 echo "looper simulator tests passed"

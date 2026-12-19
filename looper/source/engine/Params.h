@@ -117,6 +117,75 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Latency", 0, 0, 2000 },
 };
 
+// -- step locks --------------------------------------------------------------------------------
+// A loop is laid out as eight steps, the same eighths the pad strip shows, and each step can
+// hold what a tracker row holds: a note and two effects. They sit on top of the knobs and the
+// recorded audio and only act while the bar clock is inside their step.
+constexpr int kSteps = 8;
+
+enum Lane : uint8_t
+{
+    kLaneNote, // 0 = empty, else 1 + (semitones + 24): the tape runs at that pitch for the step
+    kLaneFx1,  // 0 = empty, else StepFx << 8 | value
+    kLaneFx2,
+    kLanes
+};
+
+// Stored in project files: add at the end, never reorder.
+enum StepFx : uint8_t
+{
+    kFxNone,
+    kFxReverse, // the step plays backwards
+    kFxRepeat,  // value 1..4: the first 1/2, 1/4, 1/8, 1/16 of the step, repeated
+    kFxCutoff,  // the rest set a knob for the length of the step, value 0..100
+    kFxCrush,
+    kFxDrive,
+    kFxEcho,
+    kFxSpace,
+    kFxLevel,
+    kFxCount
+};
+
+struct StepFxInfo
+{
+    const char* name;  // on a screen key
+    const char* brief; // in a step's cell
+    uint8_t def;
+    uint8_t min;
+    uint8_t max;
+    Param param; // the knob it sets, or kParamCount for the two that move the tape
+};
+
+constexpr StepFxInfo kStepFx[kFxCount] = {
+    { "", "", 0, 0, 0, kParamCount },
+    { "Reverse", "Rev", 0, 0, 0, kParamCount },
+    { "Repeat", "Rpt", 2, 1, 4, kParamCount },
+    { "Cutoff", "Cut", 30, 0, 100, kFilterCutoff },
+    { "Crush", "Crs", 60, 0, 100, kColorCrush },
+    { "Drive", "Drv", 60, 0, 100, kColorDrive },
+    { "Echo", "Ech", 80, 0, 100, kEchoMix },
+    { "Space", "Spc", 80, 0, 100, kSpaceSend },
+    { "Level", "Lvl", 0, 0, 100, kLevel },
+};
+
+constexpr int kNoteRange = 24; // semitones either way
+constexpr uint16_t noteWord(int semitones)
+{
+    return (uint16_t)(1 + semitones + kNoteRange);
+}
+constexpr int noteOf(uint16_t word)
+{
+    return (int)word - 1 - kNoteRange;
+}
+constexpr uint16_t fxWord(StepFx type, int value)
+{
+    return (uint16_t)(type << 8 | (value & 0xFF));
+}
+
+// -- scenes ------------------------------------------------------------------------------------
+constexpr int kScenes = 8;
+constexpr uint8_t kNoScene = 0xFF;
+
 } // namespace looper
 
 #endif

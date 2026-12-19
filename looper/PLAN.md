@@ -2,7 +2,7 @@
 
 Status: plan only. Nothing here is built yet.
 
-> **Status.** This was the plan before any code. A first working copy now exists: the engine, the per-track effect chain, the pages, projects, loops longer than memory, a simulator build and the image for the original Tracker. [`README.md`](README.md) says what's built, how it was checked and what still hasn't been (nothing has run on hardware). Where the two disagree, the README is the current one; the control map in section 5 in particular was a proposal, and what's implemented is in the README.
+> **Status.** This was the plan before any code. A first working copy now exists: the engine, the per-track effect chain, the pages, projects, loops longer than memory, a simulator build and the image for the original Tracker. [`README.md`](README.md) says what's built, how it was checked and what still hasn't been (nothing has run on hardware). Step locks (a note and two effects on each eighth of a loop, on the Note, FX1 and FX2 keys) and scenes (on Song) came after this plan and aren't in it; the README describes them. Where the two disagree, the README is the current one; the control map in section 5 in particular was a proposal, and what's implemented is in the README.
 
 ## 1. What I'm after
 

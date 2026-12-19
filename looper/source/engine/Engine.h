@@ -44,6 +44,7 @@ struct TrackView
     std::atomic<uint32_t> countIn{ 0 };  // frames of count-in left
     std::atomic<uint32_t> generation{ 0 }; // changes when the track is cleared
     std::atomic<uint32_t> underruns{ 0 };  // blocks the head spent on audio still on the card
+    std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
 };
 
 struct EngineView
@@ -56,6 +57,22 @@ struct EngineView
     std::atomic<uint8_t> outputLevel{ 0 };
     std::atomic<uint32_t> freeFrames{ 0 }; // recording room left in memory
     std::atomic<uint32_t> dropped{ 0 };    // commands lost to a full queue (should stay 0)
+    // Changes whenever the engine itself rewrote knobs or step locks (a scene was launched, a
+    // track was cleared): the main loop's copies are stale and should be read again.
+    std::atomic<uint32_t> settingsSerial{ 0 };
+    std::atomic<uint8_t> scene{ kNoScene };        // the scene last stored or launched
+    std::atomic<uint8_t> scenePending{ kNoScene }; // waiting for the bar line
+};
+
+// A scene: everything about the four tracks except their audio. Written by the audio side when
+// a scene is stored and by the main loop when a project loads, hence the atomics.
+struct Scene
+{
+    static constexpr uint8_t kPlaying = 1, kMuted = 2;
+    std::atomic<uint8_t> used{ 0 };
+    std::atomic<uint8_t> flags[kTracks];
+    std::atomic<uint8_t> params[kTracks][kParamCount];
+    std::atomic<uint16_t> steps[kTracks][kSteps][kLanes];
 };
 
 class Engine
@@ -76,11 +93,15 @@ class Engine
         kReserve, // track, a = frames: take memory for a load; the track becomes kLoading
         kLoaded,  // track, a = length in frames, b = bar length or 0: the load is a loop now
         // Paging (Pager.h): pieces of a loop moving between memory and the card.
-        kAdopt,    // track: an empty track becomes kLoading with no memory; kInstall fills it
-        kInstall,  // track, a = chunk of the loop, b = pool chunk holding its audio
-        kEvict,    // track, a = chunk of the loop to let go of (refused if it's in use)
-        kLend,     // hand the main loop one free pool chunk (claim() picks it up)
-        kDropUndo, // track: give up the kept overdub to free its memory
+        kAdopt,       // track: an empty track becomes kLoading with no memory; kInstall fills it
+        kInstall,     // track, a = chunk of the loop, b = pool chunk holding its audio
+        kEvict,       // track, a = chunk of the loop to let go of (refused if it's in use)
+        kLend,        // hand the main loop one free pool chunk (claim() picks it up)
+        kDropUndo,    // track: give up the kept overdub to free its memory
+        kSetStep,     // track, a = step * kLanes + lane, b = the lock's word (Params.h), 0 clears
+        kSceneStore,  // a = scene: keep the tracks' knobs, locks, mutes and play states
+        kSceneLaunch, // a = scene: bring them back at the next bar line
+        kSceneClear,  // a = scene
     };
 
     // Bytes of `memory` the engine keeps for itself before the loop pool starts.
@@ -104,6 +125,13 @@ class Engine
     const EngineView& view() const { return view_; }
     uint8_t param(int track, Param id) const { return params_[track][id].load(std::memory_order_relaxed); }
     int16_t global(Global id) const { return globals_[id].load(std::memory_order_relaxed); }
+    uint16_t step(int track, int step, int lane) const
+    {
+        return steps_[track][step][lane].load(std::memory_order_relaxed);
+    }
+    // A project load fills scenes from the main loop; nothing else writes them from there.
+    Scene& scene(int index) { return scenes_[index]; }
+    const Scene& scene(int index) const { return scenes_[index]; }
     // Loudest sample of each waveform cell (kPeakFrames frames), 0..255.
     const uint8_t* peaks(int track) const { return peaks_[track]; }
     static constexpr uint32_t kPeakShift = 9;
@@ -170,6 +198,18 @@ class Engine
         int64_t head = 0; // frames, 32.32
         uint32_t sliceStart = 0, sliceLength = 0;
         bool locked = true;
+        bool baseLocked = true; // the Speed knob is at "as recorded", whatever a step lock is doing
+
+        // step locks, worked out once a block from where the bar clock is
+        uint8_t stepNow = 0xFF;
+        bool stepEntered = false;
+        bool stepRetouch = false; // a note or Reverse: the tape runs free for this step
+        bool stepReverse = false;
+        uint8_t stepRepeat = 0;
+        float stepRatio = 1.0f;
+        uint32_t stepStart = 0, stepLength = 0;
+        Param lockParam[2] = { kParamCount, kParamCount };
+        float lockValue[2] = { 0.0f, 0.0f };
         float lastL = 0.0f, lastR = 0.0f; // what a jump fades out from
         uint32_t declick = 0;
         float wowPhase = 0.0f, flutterPhase = 0.0f;
@@ -213,6 +253,8 @@ class Engine
     bool anyLoop() const;
     bool anyOtherLoop(int index) const;
     float value(int track, Param id, float motion, Param target) const;
+    void readStep(int index);
+    void applyScene(int scene);
 
     void writeInput(int index, const float* inL, const float* inR);
     void readTape(int index, float* left, float* right, float motion, Param target);
@@ -228,6 +270,9 @@ class Engine
     EngineView view_;
     std::atomic<uint8_t> params_[kTracks][kParamCount];
     std::atomic<int16_t> globals_[kGlobalCount];
+    std::atomic<uint16_t> steps_[kTracks][kSteps][kLanes];
+    Scene scenes_[kScenes];
+    uint8_t pendingScene_ = kNoScene;
     uint8_t* peaks_[kTracks] = {};
     std::atomic<uint8_t> rescan_[kTracks]; // main loop: rebuild this track's peaks
     uint32_t rescanCell_[kTracks] = {};

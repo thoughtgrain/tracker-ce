@@ -10,6 +10,7 @@
 #include "CardReels.h"
 #include "Pages.h"
 #include "Project.h"
+#include "StepPages.h"
 #include "SystemPages.h"
 
 #include <atomic>
@@ -61,6 +62,8 @@ class App
     SettingsPage space_;
     FilePage file_;
     SystemPage system_;
+    StepsPage steps_;
+    ScenePage scenes_;
     Page* page_ = nullptr;
 
     // Panel events wait here for the main loop. One writer at a time: the platform reports

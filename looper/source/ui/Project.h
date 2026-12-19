@@ -90,6 +90,7 @@ class Project
     int settingsIndex_ = 0;
     uint32_t loadedBar_ = 0;
     uint8_t loadedParams_[kTracks][kParamCount];
+    uint16_t loadedSteps_[kTracks][kSteps][kLanes];
     int16_t loadedGlobals_[kGlobalCount];
     bool loadedTrack_[kTracks] = {};
     int skipped_ = 0;
@@ -98,6 +99,9 @@ class Project
     // write more than a sector at a time.
     static constexpr uint32_t kSliceFrames = 2048;
     alignas(4) int16_t io_[kSliceFrames * 2];
+    // The settings file, whole. Eight full scenes come to about 9 KB.
+    static constexpr int kTextBytes = 16 * 1024;
+    char text_[kTextBytes];
 };
 
 } // namespace looper

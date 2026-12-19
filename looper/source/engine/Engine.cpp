@@ -64,9 +64,23 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
         rescan_[i].store(0);
         for (uint32_t c = 0; c < kMaxChunks; c++)
             dirty_[i][c].store(0);
+        for (int n = 0; n < kSteps * kLanes; n++)
+            steps_[i][n / kLanes][n % kLanes].store(0);
     }
     for (int g = 0; g < kGlobalCount; g++)
         globals_[g].store(kGlobals[g].def);
+    for (Scene& scene : scenes_)
+    {
+        scene.used.store(0);
+        for (int i = 0; i < kTracks; i++)
+        {
+            scene.flags[i].store(0);
+            for (int p = 0; p < kParamCount; p++)
+                scene.params[i][p].store(kParams[p].def);
+            for (int n = 0; n < kSteps * kLanes; n++)
+                scene.steps[i][n / kLanes][n % kLanes].store(0);
+        }
+    }
 }
 
 bool Engine::post(Command command, uint8_t track, int32_t a, int32_t b)
@@ -271,6 +285,44 @@ void Engine::handle(const Message& m)
             clear(i);
         return;
     }
+    if (m.command == kSceneStore || m.command == kSceneLaunch || m.command == kSceneClear)
+    {
+        if (m.a < 0 || m.a >= kScenes)
+            return;
+        Scene& scene = scenes_[m.a];
+        if (m.command == kSceneClear)
+        {
+            scene.used.store(0);
+            if (pendingScene_ == m.a)
+                pendingScene_ = kNoScene;
+            if (view_.scene.load() == m.a)
+                view_.scene.store(kNoScene);
+        }
+        else if (m.command == kSceneLaunch)
+        {
+            if (scene.used.load() != 0)
+                pendingScene_ = (uint8_t)m.a;
+        }
+        else
+        {
+            for (int i = 0; i < kTracks; i++)
+            {
+                const Track& t = tracks_[i];
+                const bool playing =
+                  t.state == TrackState::kPlaying || t.state == TrackState::kOverdubbing;
+                scene.flags[i].store(
+                  (uint8_t)((playing ? Scene::kPlaying : 0) | (t.muted ? Scene::kMuted : 0)));
+                for (int p = 0; p < kParamCount; p++)
+                    scene.params[i][p].store(params_[i][p].load(std::memory_order_relaxed));
+                for (int n = 0; n < kSteps * kLanes; n++)
+                    scene.steps[i][n / kLanes][n % kLanes].store(
+                      steps_[i][n / kLanes][n % kLanes].load());
+            }
+            scene.used.store(1);
+            view_.scene.store((uint8_t)m.a);
+        }
+        return;
+    }
     if (m.track >= kTracks)
         return;
     Track& t = tracks_[m.track];
@@ -385,6 +437,10 @@ void Engine::handle(const Message& m)
                 const int32_t max = kParams[m.a].max;
                 params_[m.track][m.a].store((uint8_t)(m.b < 0 ? 0 : (m.b > max ? max : m.b)));
             }
+            break;
+        case kSetStep:
+            if (m.a >= 0 && m.a < kSteps * kLanes)
+                steps_[m.track][m.a / kLanes][m.a % kLanes].store((uint16_t)m.b);
             break;
         case kAdopt:
             if (t.state == TrackState::kEmpty)
@@ -606,7 +662,7 @@ void Engine::closeTake(int index, uint32_t length, uint32_t offset)
 void Engine::startOverdub(Track& t)
 {
     // Writing has to land where the head reads, so only at the recorded speed.
-    if (!t.locked || t.sliceLength != 0 || t.length == 0)
+    if (!t.baseLocked || t.sliceLength != 0 || t.length == 0)
         return;
     for (uint32_t c = 0; c < kMaxChunks; c++)
     {
@@ -717,7 +773,14 @@ void Engine::clear(int index)
     t.length = t.position = t.startPhase = t.recorded = t.target = t.blend = 0;
     t.head = 0;
     t.sliceLength = 0;
-    t.locked = true;
+    t.locked = t.baseLocked = true;
+    t.stepNow = 0xFF;
+    // Locks belong to the audio they were set on, so they go with it.
+    bool hadLocks = false;
+    for (int n = 0; n < kSteps * kLanes; n++)
+        hadLocks = steps_[index][n / kLanes][n % kLanes].exchange(0) != 0 || hadLocks;
+    if (hadLocks)
+        view_.settingsSerial.fetch_add(1);
     t.dubbing = false;
     t.dubGain = 0.0f;
     t.playGain = 0.0f;
@@ -743,9 +806,97 @@ void Engine::clear(int index)
 float Engine::value(int track, Param id, float motion, Param target) const
 {
     float v = (float)params_[track][id].load(std::memory_order_relaxed) / (float)kParams[id].max;
+    // A step lock replaces the knob for the length of its step; the second effect lane wins.
+    const Track& t = tracks_[track];
+    if (id == t.lockParam[1])
+        v = t.lockValue[1];
+    else if (id == t.lockParam[0])
+        v = t.lockValue[0];
     if (id == target)
         v = clampf(v + motion, 0.0f, 1.0f);
     return v;
+}
+
+// Which step of the loop the bar clock is in, and what that step's locks ask for. Once a
+// block, before anything reads a knob: a step starts on a block boundary, 3 ms at the latest.
+void Engine::readStep(int index)
+{
+    Track& t = tracks_[index];
+    t.lockParam[0] = t.lockParam[1] = kParamCount;
+    t.stepEntered = t.stepRetouch = t.stepReverse = false;
+    t.stepRepeat = 0;
+    t.stepRatio = 1.0f;
+    const bool playing =
+      running_ && (t.state == TrackState::kPlaying || t.state == TrackState::kOverdubbing);
+    if (!playing || t.length < (uint32_t)kSteps)
+    {
+        t.stepNow = 0xFF;
+        return;
+    }
+    const uint32_t step = (uint32_t)((uint64_t)t.position * kSteps / t.length);
+    t.stepEntered = step != t.stepNow;
+    t.stepNow = (uint8_t)step;
+    t.stepStart = (uint32_t)((uint64_t)step * t.length / kSteps);
+    t.stepLength = (uint32_t)((uint64_t)(step + 1) * t.length / kSteps) - t.stepStart;
+
+    const uint16_t note = steps_[index][step][kLaneNote].load(std::memory_order_relaxed);
+    if (note != 0 && note <= 2 * kNoteRange + 1 && noteOf(note) != 0)
+    {
+        // Twelve ratios and a shift: no powf in the interrupt.
+        static constexpr float kSemitone[12] = { 1.0f,       1.0594631f, 1.1224620f, 1.1892071f,
+                                                 1.2599210f, 1.3348399f, 1.4142136f, 1.4983071f,
+                                                 1.5874011f, 1.6817928f, 1.7817974f, 1.8877486f };
+        const int n = noteOf(note) + kNoteRange; // 0..48
+        t.stepRatio = kSemitone[n % 12] * 0.25f * (float)(1 << (n / 12));
+        t.stepRetouch = true;
+    }
+    for (int lane = 0; lane < 2; lane++)
+    {
+        const uint16_t word = steps_[index][step][kLaneFx1 + lane].load(std::memory_order_relaxed);
+        const uint8_t type = (uint8_t)(word >> 8), amount = (uint8_t)word;
+        if (type == kFxReverse)
+        {
+            t.stepReverse = t.stepRetouch = true;
+        }
+        else if (type == kFxRepeat)
+        {
+            t.stepRepeat = amount < 1 ? 1 : (amount > 4 ? 4 : amount);
+        }
+        else if (type > kFxNone && type < kFxCount)
+        {
+            t.lockParam[lane] = kStepFx[type].param;
+            t.lockValue[lane] = (float)(amount > 100 ? 100 : amount) * 0.01f;
+        }
+    }
+}
+
+void Engine::applyScene(int index)
+{
+    const Scene& scene = scenes_[index];
+    for (int i = 0; i < kTracks; i++)
+    {
+        Track& t = tracks_[i];
+        for (int p = 0; p < kParamCount; p++)
+            params_[i][p].store(scene.params[i][p].load(std::memory_order_relaxed),
+                                std::memory_order_relaxed);
+        for (int n = 0; n < kSteps * kLanes; n++)
+            steps_[i][n / kLanes][n % kLanes].store(scene.steps[i][n / kLanes][n % kLanes].load());
+        const uint8_t flags = scene.flags[i].load();
+        t.muted = (flags & Scene::kMuted) != 0;
+        // Only loops change between playing and stopped; a take in progress is left alone.
+        if (t.state == TrackState::kStopped && (flags & Scene::kPlaying) != 0)
+        {
+            t.state = TrackState::kPlaying;
+        }
+        else if ((t.state == TrackState::kPlaying || t.state == TrackState::kOverdubbing) &&
+                 (flags & Scene::kPlaying) == 0)
+        {
+            t.dubbing = false;
+            t.state = TrackState::kStopped;
+        }
+    }
+    view_.scene.store((uint8_t)index);
+    view_.settingsSerial.fetch_add(1);
 }
 
 // Recording, the live half of the loop-point blend, and overdubbing: everything that writes
@@ -934,8 +1085,21 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
 
     // Speed: 0..1 is -2x..+2x. Close enough to the recorded speed counts as exactly it,
     // and the head then follows the bar clock instead of running free.
-    const float speed = (value(index, kTapeSpeed, motion, target) - 0.5f) * 4.0f;
-    const bool locked = speed > 0.985f && speed < 1.015f;
+    float speed = (value(index, kTapeSpeed, motion, target) - 0.5f) * 4.0f;
+    const bool baseLocked = speed > 0.985f && speed < 1.015f;
+    t.baseLocked = baseLocked;
+    // A note or Reverse on this step is a retouch of the tape: the head leaves the bar clock
+    // for the length of the step and runs at its own speed, so a pitched-up step runs on into
+    // what follows and a pitched-down one doesn't get to its end. When the step is over the
+    // head is put back on the clock, and the loop is where it would have been.
+    const bool retouch = t.stepRetouch;
+    const bool locked = baseLocked && !retouch;
+    if (retouch)
+    {
+        if (baseLocked)
+            speed = 1.0f;
+        speed *= t.stepReverse ? -t.stepRatio : t.stepRatio;
+    }
     const uint8_t slice = params_[index][kTapeSlice].load(std::memory_order_relaxed);
 
     uint32_t windowStart = 0, windowLength = t.length;
@@ -959,10 +1123,31 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
     {
         t.sliceLength = 0;
     }
+    // Repeat: the head is kept inside the first part of the step.
+    const bool repeat = t.stepRepeat > 0;
+    if (repeat)
+    {
+        uint32_t length = t.stepLength >> t.stepRepeat;
+        if (length < 256)
+            length = t.stepLength < 256 ? t.stepLength : 256;
+        windowStart = t.stepStart;
+        windowLength = length;
+    }
+    const bool windowed = slice > 0 || repeat;
 
+    if (retouch && baseLocked && t.stepEntered)
+    {
+        const uint32_t from =
+          t.stepReverse ? (repeat ? windowStart + windowLength : t.stepStart + t.stepLength) - 1
+                        : (repeat ? windowStart : t.position);
+        t.head = (int64_t)from << 32;
+        if (t.playGain > 0.0f)
+            t.declick = kDeclickFrames;
+    }
     if (locked)
     {
-        const uint32_t want = slice > 0 ? windowStart + t.position % windowLength : t.position;
+        const uint32_t phase = repeat ? t.position - t.stepStart : t.position;
+        const uint32_t want = windowed ? windowStart + phase % windowLength : t.position;
         if (t.head != (int64_t)want << 32)
         {
             t.head = (int64_t)want << 32;
@@ -984,7 +1169,7 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
     if (head < low || head >= high)
         head = low;
 
-    if (locked && wow <= 0.0f && slice == 0 && t.declick == 0 && !fading)
+    if (locked && wow <= 0.0f && !windowed && t.declick == 0 && !fading)
     {
         // The common case: straight copies, a chunk-sized run at a time.
         uint32_t at = (uint32_t)(head >> 32);
@@ -1046,7 +1231,7 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
                 at += span;
             float l, r;
             sampleAt(t, at, l, r);
-            if (slice > 0)
+            if (windowed)
             {
                 // A slice's ends aren't a loop point: fade a few frames either side.
                 const uint32_t in = (uint32_t)((at - low) >> 32);
@@ -1238,6 +1423,13 @@ void Engine::click(float* left, float* right)
 void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
 {
     drain();
+    // A launched scene waits for the bar line, so a change of scene lands on the one.
+    if (pendingScene_ != kNoScene &&
+        (!running_ || barFrames_ == 0 || barPosition_ < (uint32_t)kBlock))
+    {
+        applyScene(pendingScene_);
+        pendingScene_ = kNoScene;
+    }
 
     float inL[kBlock], inR[kBlock];
     const float inputGain = (float)globals_[kInputGain].load() * 0.02f;
@@ -1304,6 +1496,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         }
 
         float l[kBlock], r[kBlock];
+        readStep(index);
         readTape(index, l, r, motion, target);
         addGrains(index, value(index, kGrainMix, motion, target), l, r, motion, target);
 
@@ -1434,11 +1627,13 @@ void Engine::publish()
         t.meter = (uint8_t)(t.meter - (t.meter >> 4) - (t.meter ? 1 : 0));
         v.undo.store(t.undoValid ? (t.undone ? 2 : 1) : 0, std::memory_order_relaxed);
         v.muted.store(t.muted, std::memory_order_relaxed);
+        v.step.store(t.stepNow, std::memory_order_relaxed);
         v.closing.store(t.target != 0, std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
         if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)
             v.underruns.fetch_add(1, std::memory_order_relaxed);
     }
+    view_.scenePending.store(pendingScene_, std::memory_order_relaxed);
     view_.running.store(running_, std::memory_order_relaxed);
     view_.barFrames.store(barFrames_, std::memory_order_relaxed);
     view_.barPosition.store(barPosition_, std::memory_order_relaxed);

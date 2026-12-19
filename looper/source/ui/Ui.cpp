@@ -14,6 +14,26 @@ void Ui::reset()
     }
     for (int g = 0; g < kGlobalCount; g++)
         globals[g] = kGlobals[g].def;
+    memset(steps, 0, sizeof(steps));
+}
+
+void Ui::setStep(int t, int step, int lane, int word)
+{
+    if (steps[t][step][lane] == word)
+        return;
+    steps[t][step][lane] = (uint16_t)word;
+    engine->post(Engine::kSetStep, (uint8_t)t, step * kLanes + lane, word);
+}
+
+void Ui::pull()
+{
+    for (int t = 0; t < kTracks; t++)
+    {
+        for (int p = 0; p < kParamCount; p++)
+            params[t][p] = engine->param(t, (Param)p);
+        for (int n = 0; n < kSteps * kLanes; n++)
+            steps[t][n / kLanes][n % kLanes] = engine->step(t, n / kLanes, n % kLanes);
+    }
 }
 
 void Ui::setParam(int t, Param id, int value)
@@ -84,6 +104,41 @@ void formatParam(Param id, int value, char* out, int size)
             break;
         default: snprintf(out, size, "%d", value); break;
     }
+}
+
+void chainActivity(const uint8_t* p, bool active[6])
+{
+    active[0] = p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0 || p[kTapeWow] != 0;
+    active[1] = p[kGrainMix] != 0;
+    active[2] = p[kFilterCutoff] != 100 || p[kFilterReso] != 0 || p[kFilterMode] != 0;
+    active[3] = p[kColorDrive] != 0 || p[kColorCrush] != 0 || p[kColorTilt] != 50;
+    active[4] = p[kEchoMix] != 0;
+    active[5] = p[kMotionDepth] != 0 && p[kMotionTarget] != 0;
+}
+
+void formatStep(int lane, int word, char* out, int size)
+{
+    out[0] = 0;
+    if (word == 0)
+        return;
+    if (lane == kLaneNote)
+    {
+        snprintf(out, size, "%+d", noteOf((uint16_t)word));
+        return;
+    }
+    const int type = word >> 8, value = word & 0xFF;
+    if (type <= kFxNone || type >= kFxCount)
+        return;
+    if (type == kFxReverse)
+        snprintf(out, size, "%s", kStepFx[type].brief);
+    else if (type == kFxRepeat)
+        snprintf(out,
+                 size,
+                 "%s 1/%d",
+                 kStepFx[type].brief,
+                 1 << (value < 1 ? 1 : (value > 4 ? 4 : value)));
+    else
+        snprintf(out, size, "%s %d", kStepFx[type].brief, value);
 }
 
 void formatGlobal(Global id, int value, char* out, int size)

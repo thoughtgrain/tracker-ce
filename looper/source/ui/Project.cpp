@@ -93,24 +93,71 @@ int Project::percent() const
 }
 
 // -- settings file -----------------------------------------------------------------------------
-// Plain text, one value a line:
+// Plain text, one line a thing:
 //   looper 1            format version
 //   bar <frames>        the bar length the loops were recorded to
 //   g <global> <value>
 //   p <track> <param> <value>
-// Parameters and globals go by their number in Params.h, which is why those enums only ever
-// grow at the end. A line a build doesn't know is skipped, so newer files still load.
+//   s <track> <step> <lane> <word>      a step lock (only the ones that are set)
+//   c <scene> <flags> x4                a stored scene: each track's play and mute bits
+//   d <scene> <track> <value> ...       its knobs, in Param order
+//   e <scene> <track> <word> ...        its step locks, step by step, three lanes each
+// Parameters, globals and step effects go by their number in Params.h, which is why those
+// enums only ever grow at the end. A line a build doesn't know is skipped, and a list that is
+// shorter than this build expects leaves the rest at their defaults, so files load both ways.
 bool Project::writeSettings(int slot)
 {
-    char* text = (char*)io_;
-    const int room = (int)sizeof(io_);
-    int n = snprintf(text, room, "looper 1\nbar %u\n", (unsigned)ui_->engine->view().barFrames.load());
+    char* text = text_;
+    const int room = kTextBytes - 16;
+    int n = 0;
+    // Never past the buffer: a line that wouldn't fit is left out.
+    auto add = [&](const char* format, int a = 0, int b = 0, int c = 0, int d = 0, int e = 0)
+    {
+        if (n < room - 48)
+            n += snprintf(text + n, (size_t)(room - n), format, a, b, c, d, e);
+    };
+    n += snprintf(
+      text, (size_t)room, "looper 1\nbar %u\n", (unsigned)ui_->engine->view().barFrames.load());
     for (int g = 0; g < kGlobalCount; g++)
-        n += snprintf(text + n, room - n, "g %d %d\n", g, ui_->globals[g]);
+        add("g %d %d\n", g, ui_->globals[g]);
     for (int t = 0; t < kTracks; t++)
     {
         for (int p = 0; p < kParamCount; p++)
-            n += snprintf(text + n, room - n, "p %d %d %d\n", t, p, ui_->params[t][p]);
+            add("p %d %d %d\n", t, p, ui_->params[t][p]);
+    }
+    for (int t = 0; t < kTracks; t++)
+    {
+        for (int i = 0; i < kSteps * kLanes; i++)
+        {
+            if (ui_->steps[t][i / kLanes][i % kLanes] != 0)
+                add("s %d %d %d %d\n",
+                    t,
+                    i / kLanes,
+                    i % kLanes,
+                    ui_->steps[t][i / kLanes][i % kLanes]);
+        }
+    }
+    for (int k = 0; k < kScenes; k++)
+    {
+        const Scene& scene = ui_->engine->scene(k);
+        if (scene.used.load() == 0)
+            continue;
+        add("c %d %d %d %d %d\n",
+            k,
+            scene.flags[0].load(),
+            scene.flags[1].load(),
+            scene.flags[2].load(),
+            scene.flags[3].load());
+        for (int t = 0; t < kTracks; t++)
+        {
+            add("d %d %d", k, t);
+            for (int p = 0; p < kParamCount; p++)
+                add(" %d", scene.params[t][p].load());
+            add("\ne %d %d", k, t);
+            for (int i = 0; i < kSteps * kLanes; i++)
+                add(" %d", scene.steps[t][i / kLanes][i % kLanes].load());
+            add("\n");
+        }
     }
 
     char name[40];
@@ -125,6 +172,8 @@ bool Project::writeSettings(int slot)
     return written;
 }
 
+// Reads the file into the loaded* copies and, for scenes, straight into the engine: scenes
+// are only read by the audio side when one is launched, and the panel is locked meanwhile.
 bool Project::readSettings(int slot)
 {
     char name[40];
@@ -132,8 +181,8 @@ bool Project::readSettings(int slot)
     auto [ok, file] = fs_->openFile(name, FileSystem::kRead);
     if (!ok)
         return false;
-    char* text = (char*)io_;
-    const int32_t got = fs_->readFile(text, sizeof(io_) - 1, file);
+    char* text = text_;
+    const int32_t got = fs_->readFile(text, kTextBytes - 1, file);
     fs_->closeFile(file);
     if (got <= 0)
         return false;
@@ -149,6 +198,21 @@ bool Project::readSettings(int slot)
     }
     for (int g = 0; g < kGlobalCount; g++)
         loadedGlobals_[g] = kGlobals[g].def;
+    memset(loadedSteps_, 0, sizeof(loadedSteps_));
+    Engine& engine = *ui_->engine;
+    for (int k = 0; k < kScenes; k++)
+    {
+        Scene& scene = engine.scene(k);
+        scene.used.store(0);
+        for (int t = 0; t < kTracks; t++)
+        {
+            scene.flags[t].store(0);
+            for (int p = 0; p < kParamCount; p++)
+                scene.params[t][p].store(kParams[p].def);
+            for (int i = 0; i < kSteps * kLanes; i++)
+                scene.steps[t][i / kLanes][i % kLanes].store(0);
+        }
+    }
 
     for (char* line = text; line != nullptr && *line != 0;)
     {
@@ -158,7 +222,11 @@ bool Project::readSettings(int slot)
         char* at = line + 1;
         const long a = strtol(at, &at, 10);
         const long b = strtol(at, &at, 10);
+        char* rest = at; // where a list starts, for the lines that carry one
         const long c = strtol(at, &at, 10);
+        const long d = strtol(at, &at, 10);
+        const long e = strtol(at, &at, 10);
+        const bool scene = a >= 0 && a < kScenes;
         if (strncmp(line, "bar ", 4) == 0)
             loadedBar_ = (uint32_t)strtoul(line + 4, nullptr, 10);
         else if (line[0] == 'g' && a >= 0 && a < kGlobalCount && b >= kGlobals[a].min && b <= kGlobals[a].max)
@@ -166,6 +234,32 @@ bool Project::readSettings(int slot)
         else if (line[0] == 'p' && a >= 0 && a < kTracks && b >= 0 && b < kParamCount && c >= 0 &&
                  c <= kParams[b].max)
             loadedParams_[a][b] = (uint8_t)c;
+        else if (line[0] == 's' && a >= 0 && a < kTracks && b >= 0 && b < kSteps && c >= 0 &&
+                 c < kLanes && d > 0 && d <= 0xFFFF)
+            loadedSteps_[a][b][c] = (uint16_t)d;
+        else if (line[0] == 'c' && scene)
+        {
+            const long flags[kTracks] = { b, c, d, e };
+            for (int t = 0; t < kTracks; t++)
+                engine.scene((int)a).flags[t].store((uint8_t)(flags[t] & 3));
+            engine.scene((int)a).used.store(1);
+        }
+        else if ((line[0] == 'd' || line[0] == 'e') && scene && b >= 0 && b < kTracks)
+        {
+            const int count = line[0] == 'd' ? kParamCount : kSteps * kLanes;
+            for (int i = 0; i < count; i++)
+            {
+                char* next = rest;
+                const long v = strtol(rest, &next, 10);
+                if (next == rest)
+                    break; // a shorter list from an older build: the rest keep their defaults
+                rest = next;
+                if (line[0] == 'd' && v >= 0 && v <= kParams[i].max)
+                    engine.scene((int)a).params[b][i].store((uint8_t)v);
+                else if (line[0] == 'e' && v >= 0 && v <= 0xFFFF)
+                    engine.scene((int)a).steps[b][i / kLanes][i % kLanes].store((uint16_t)v);
+            }
+        }
         line = end != nullptr ? end + 1 : nullptr;
     }
     return true;
@@ -482,11 +576,22 @@ bool Project::update()
         }
         case kLoadSettings: {
             // A few a pass: the engine's queue holds 64 and empties once per audio block.
-            const int count = kTracks * kParamCount + kGlobalCount;
+            const int knobs = kTracks * kParamCount + kGlobalCount;
+            const int count = knobs + kTracks * kSteps * kLanes;
             for (int n = 0; n < 8 && settingsIndex_ < count && engine.queueRoom() > 16; n++)
             {
                 const int i = settingsIndex_;
-                if (i < kTracks * kParamCount)
+                if (i >= knobs)
+                {
+                    // The tracks were just cleared, so only the locks that are set need sending.
+                    const int k = i - knobs, t = k / (kSteps * kLanes),
+                              cell = k % (kSteps * kLanes);
+                    const uint16_t word = loadedSteps_[t][cell / kLanes][cell % kLanes];
+                    if (word != 0 && !engine.post(Engine::kSetStep, (uint8_t)t, cell, word))
+                        break;
+                    ui_->steps[t][cell / kLanes][cell % kLanes] = word;
+                }
+                else if (i < kTracks * kParamCount)
                 {
                     const int t = i / kParamCount, p = i % kParamCount;
                     if (!engine.post(Engine::kSetParam, (uint8_t)t, p, loadedParams_[t][p]))
@@ -663,14 +768,26 @@ bool Project::update()
             if (engine.track(track_).state.load() != TrackState::kStopped && now <= waitUntilMs_)
                 break;
             // The copy sounds like its source: same chain, same mix.
-            while (settingsIndex_ < kParamCount)
+            while (settingsIndex_ < kParamCount + kSteps * kLanes)
             {
-                const int p = settingsIndex_;
                 if (engine.queueRoom() < 8)
                     return true;
-                if (!engine.post(Engine::kSetParam, (uint8_t)track_, p, ui_->params[source_][p]))
-                    return true;
-                ui_->params[track_][p] = ui_->params[source_][p];
+                if (settingsIndex_ < kParamCount)
+                {
+                    const int p = settingsIndex_;
+                    if (!engine.post(
+                          Engine::kSetParam, (uint8_t)track_, p, ui_->params[source_][p]))
+                        return true;
+                    ui_->params[track_][p] = ui_->params[source_][p];
+                }
+                else
+                {
+                    const int cell = settingsIndex_ - kParamCount;
+                    ui_->setStep(track_,
+                                 cell / kLanes,
+                                 cell % kLanes,
+                                 ui_->steps[source_][cell / kLanes][cell % kLanes]);
+                }
                 settingsIndex_++;
             }
             if (engine.track(source_).state.load() == TrackState::kPlaying)

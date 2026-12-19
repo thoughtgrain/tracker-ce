@@ -40,6 +40,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
 
     gfx_.init(platform->getDisplayDriver(), platform->getTimer(), scratch);
     home_.init(scratch);
+    steps_.init(&home_);
 
     ui_.engine = &engine_;
     ui_.gfx = &gfx_;
@@ -88,6 +89,14 @@ void App::update()
 {
     ui_.nowMs = ui_.platform->getTimer()->millis();
     engine_.service();
+    // Before anything edits them this pass: a scene launch or a cleared track changed the
+    // knobs and locks on the audio side.
+    const uint32_t serial = engine_.view().settingsSerial.load();
+    if (serial != ui_.settingsSerial)
+    {
+        ui_.settingsSerial = serial;
+        ui_.pull();
+    }
     pager_.update(ui_.nowMs);
     const bool busy = project_.update();
 
@@ -157,6 +166,9 @@ void App::handleButton(Button button, bool down)
             ui_.say("Left and Right have nothing to move here");
         return;
     }
+    // Delete is the page's first too: on a page with a cursor it deletes what's under it.
+    if (button == kBtnDelete && page_->button(ui_, button, down))
+        return;
     if (!down)
         return;
 
@@ -169,22 +181,24 @@ void App::handleButton(Button button, bool down)
                 chain_.show((Device)((chain_.device() + 1) % kDeviceCount));
             show(&chain_);
             break;
+        // The three keys a tracker writes a row with write on the loop's steps here.
         case kBtnNote:
-            chain_.show(kDevTape);
-            show(&chain_);
+            steps_.show(kLaneNote);
+            show(&steps_);
             break;
         case kBtnInstr:
             chain_.show(kDevGrain);
             show(&chain_);
             break;
         case kBtnFx1:
-            chain_.show(page_ == &chain_ && chain_.device() == kDevFilter ? kDevColor : kDevFilter);
-            show(&chain_);
+            steps_.show(kLaneFx1);
+            show(&steps_);
             break;
         case kBtnFx2:
-            chain_.show(page_ == &chain_ && chain_.device() == kDevEcho ? kDevMotion : kDevEcho);
-            show(&chain_);
+            steps_.show(kLaneFx2);
+            show(&steps_);
             break;
+        case kBtnSong: show(&scenes_); break;
         case kBtnMaster:
             if (page_ == &chain_ && chain_.device() == kDevMix)
             {
@@ -212,7 +226,6 @@ void App::handleButton(Button button, bool down)
 
         case kBtnInsert: later("Inserting into a loop"); break;
         case kBtnPerform: later("Perform"); break;
-        case kBtnSong: later("Scenes"); break;
         case kBtnSampleLoad: later("Loading a WAV into a track"); break;
         case kBtnSamplePlay: later("One-shot samples"); break;
         case kBtnSampleEdit: later("The loop editor"); break;

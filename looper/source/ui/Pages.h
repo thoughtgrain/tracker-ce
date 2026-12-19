@@ -28,6 +28,11 @@ class HomePage final : public Page
     // Clear is a two-press action wherever it's asked for (Delete, the screen key).
     bool clearPressed(Ui&, int track, bool all);
     void recordPressed(Ui&, int track);
+    // The lanes' waveform pictures, for any page that draws them. refreshLanes() rebuilds at
+    // most one a frame; drawLane() draws a track's picture in the current colour.
+    void refreshLanes(Ui&);
+    bool drawLane(Ui&, int track, int x, int y);
+    static constexpr int kWaveX = 112;
 
   private:
     void buildLane(Ui&, int track);

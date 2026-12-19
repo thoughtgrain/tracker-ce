@@ -9,7 +9,7 @@ namespace
 {
 constexpr int kBodyTop = 32;
 constexpr int kLaneStep = 102;
-constexpr int kWaveX = 112;
+constexpr int kWaveX = HomePage::kWaveX;
 
 void copyLabel(char dest[14], const char* text)
 {
@@ -239,11 +239,8 @@ bool HomePage::strip(Ui& ui, int track, int step, bool down)
     return true;
 }
 
-void HomePage::draw(Ui& ui)
+void HomePage::refreshLanes(Ui& ui)
 {
-    Gfx& g = *ui.gfx;
-    const uint32_t bar = ui.engine->view().barFrames.load();
-
     // At most one lane's picture is rebuilt per frame: an upload is a few milliseconds.
     for (int n = 0; n < kTracks; n++)
     {
@@ -262,6 +259,23 @@ void HomePage::draw(Ui& ui)
             break;
         }
     }
+}
+
+bool HomePage::drawLane(Ui& ui, int track, int x, int y)
+{
+    if (ui.engine->track(track).length.load() == 0 || span_[track] == 0)
+        return false;
+    ui.gfx->bitmap1(
+      Gfx::kBitmapBase + (uint32_t)track * 0x2000, x, y, kLaneWidth, kLaneHeight, kLaneStride);
+    return true;
+}
+
+void HomePage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    const uint32_t bar = ui.engine->view().barFrames.load();
+
+    refreshLanes(ui);
 
     for (int i = 0; i < kTracks; i++)
     {
@@ -305,15 +319,8 @@ void HomePage::draw(Ui& ui)
 
         // Which devices of the chain are doing something: T G F C E M.
         static const char kLetters[] = "TGFCEM";
-        const uint8_t* p = ui.params[i];
-        const bool active[6] = {
-            p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0 || p[kTapeWow] != 0,
-            p[kGrainMix] != 0,
-            p[kFilterCutoff] != 100 || p[kFilterReso] != 0 || p[kFilterMode] != 0,
-            p[kColorDrive] != 0 || p[kColorCrush] != 0 || p[kColorTilt] != 50,
-            p[kEchoMix] != 0,
-            p[kMotionDepth] != 0 && p[kMotionTarget] != 0,
-        };
+        bool active[6];
+        chainActivity(ui.params[i], active);
         for (int d = 0; d < 6; d++)
         {
             const char letter[2] = { kLetters[d], 0 };
@@ -343,6 +350,19 @@ void HomePage::draw(Ui& ui)
                 const int x = kWaveX + (int)((uint64_t)view.position.load() * kLaneWidth / length);
                 g.colour(colour::kWhite);
                 g.rect(x, waveY - 4, 2, kLaneHeight + 8);
+            }
+        }
+        // Steps that hold a lock, marked under the lane where they act.
+        if (length > 0 && state != TrackState::kRecording)
+        {
+            g.colour(colour::kAmber);
+            for (int s = 0; s < kSteps; s++)
+            {
+                if (ui.anyLock(i, s))
+                    g.rect(kWaveX + s * kLaneWidth / kSteps + 2,
+                           waveY + kLaneHeight + 6,
+                           kLaneWidth / kSteps - 4,
+                           3);
             }
         }
         // Output meter down the right edge.

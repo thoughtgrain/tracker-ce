@@ -71,6 +71,8 @@ struct Ui
 
     uint8_t params[kTracks][kParamCount];
     int16_t globals[kGlobalCount];
+    uint16_t steps[kTracks][kSteps][kLanes]; // step locks, as words (Params.h)
+    uint32_t settingsSerial = 0;
 
     char hint[64] = "";
     uint32_t hintUntilMs = 0;
@@ -78,6 +80,13 @@ struct Ui
     void reset();
     void setParam(int track, Param id, int value);
     void setGlobal(Global id, int value);
+    void setStep(int track, int step, int lane, int word);
+    bool anyLock(int track, int step) const
+    {
+        return (steps[track][step][0] | steps[track][step][1] | steps[track][step][2]) != 0;
+    }
+    // The engine changed knobs and locks itself (a scene, a cleared track): take its values.
+    void pull();
     // One line across the bottom of the screen for a second and a half: what a key did, or
     // why it did nothing.
     void say(const char* text);
@@ -87,6 +96,10 @@ struct Ui
 // Writes the value the way the panel shows it ("1/8", "+7 st", "LP", "64").
 void formatParam(Param id, int value, char* out, int size);
 void formatGlobal(Global id, int value, char* out, int size);
+// Which devices of a chain are doing something, in the order T G F C E M.
+void chainActivity(const uint8_t* params, bool active[6]);
+// A step lock the way its cell shows it ("+7", "Rev", "Cut 30"); empty gives "".
+void formatStep(int lane, int word, char* out, int size);
 
 class Page
 {

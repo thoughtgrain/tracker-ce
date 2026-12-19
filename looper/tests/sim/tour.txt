@@ -3,7 +3,21 @@ wait 400
 screenshot 01-empty.png
 input 220 0.4
 press pad0
-wait 2000
+wait 250
+input 220 0.12
+wait 250
+input 330 0.3
+wait 250
+input 330 0.06
+wait 250
+input 165 0.45
+wait 250
+input 165 0.15
+wait 250
+input 220 0.3
+wait 250
+input 220 0.08
+wait 250
 press pad0
 wait 300
 screenshot 02-first-loop.png
@@ -15,13 +29,25 @@ press pad0
 wait 600
 input 110 0.4
 press pad12
-wait 3500
+wait 500
+input 110 0.1
+wait 500
+input 147 0.35
+wait 500
+input 147 0.05
+wait 500
+input 98 0.4
+wait 500
+input 98 0.12
+wait 500
+input 110 0.25
+wait 500
 screenshot 04-second-recording.png
 press pad12
 wait 2500
 input 0
 screenshot 05-two-loops.png
-press note
+press params
 wait 200
 press pad9
 wait 200
@@ -30,12 +56,13 @@ press instr
 turn 40
 wait 200
 screenshot 07-grain.png
-press fx1
+press params
 press s1
 turn -45
 wait 200
 screenshot 08-filter.png
-press fx2
+press params
+press params
 turn 50
 wait 200
 screenshot 09-echo.png
@@ -64,6 +91,71 @@ screenshot 16-system.png
 press perform
 wait 100
 screenshot 17-hint.png
+# Step locks: notes and effects written onto spots in the loops.
+press params
+press s1
+turn 45
+wait 60
+press params
+press params
+turn -50
+wait 60
+press note
+press pad6
+press s7
+press pad9
+turn -12
+wait 60
+press pad18
+press s1
+press pad21
+turn 3
+wait 60
+wait 300
+screenshot 19-note.png
+press fx1
+press pad5
+press s1
+press pad8
+press s2
+press pad17
+press s3
+turn -10
+wait 60
+press pad23
+press s8
+wait 300
+screenshot 20-fx1.png
+press fx2
+press pad6
+press s6
+press pad10
+press s7
+press pad17
+press s4
+wait 300
+screenshot 21-fx2.png
+press pattern
+wait 300
+screenshot 22-loops-with-locks.png
+# Scenes: store two, launch one on the bar line.
+press song
+press s1
+press pad14
+press params
+press s1
+turn -60
+wait 60
+press song
+press s2
+wait 300
+screenshot 23-scenes.png
+wait 700
+press s1
+wait 60
+screenshot 24-scene-waiting.png
+wait 4500
+screenshot 25-scene-launched.png
 press pattern
 record 3000 mix.wav
 screenshot 18-home.png
