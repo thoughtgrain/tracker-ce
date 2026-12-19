@@ -103,10 +103,10 @@ Overdubbing needs the tape at its recorded speed with Slice off, because writing
 Everything above is about setting a loop up. **Perform** is for playing them, and it's laid out like the Tracker's own Perform mode: **a column of pads is an effect, its four pads are four values of it, and each column is pointed at the loops it acts on.** Twelve columns, so twelve effects are under your hands at once. This is the one page where a row of pads isn't a track.
 
 - **Reading the screen:** it's the Tracker's Perform screen with its words changed to effects and loops. Along the top is what each column is doing right now (`---` when nothing). Under that the effect's name runs up the column, then the loops it's pointed at, then its four pads.
-- **Pads:** hold one and the column's loops get that value for as long as it's down. Shift + pad leaves it on; the Hold / Latch key makes every pad stay on until it's pressed again, the way the Tracker does it.
+- **Pads:** hold one and the column's loops get that value for as long as it's down. Shift + pad leaves it on; the Latch key (lit when on) makes every pad stay on until it's pressed again, the way the Tracker does it.
 - **Pointing a column at loops:** touch any pad in the column (or step to it with Left / Right) and the first four screen keys are Loop 1 to Loop 4 for that column. Every column starts on all four. The loops a column is on are written under its name. So Repeat can be on loop 1 alone while Filter works loops 2 and 3 and the echo throws catch everything.
 - **Changing a column's effect:** select it, then turn the encoder or use the Effect keys. Each of the eleven effects below comes as two columns' worth, its first four values and its last four, so there are 22 to choose from. Changing a column lets go of whatever it had on.
-- **Let go** (the last screen key, or Delete) releases everything left on.
+- **Release all** (the last screen key, or Delete) turns off everything left on.
 
 | Effect | Its eight values |
 | :--- | :--- |

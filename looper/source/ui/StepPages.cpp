@@ -777,12 +777,12 @@ bool PerformPage::key(Ui& ui, int index, bool down)
         case 5: setChoice(ui, column_, choice_[column_] + 1); return true;
         case 6:
             latch_ = !latch_;
-            ui.say(latch_ ? "Latch: a pad stays on until it's pressed again"
-                          : "Hold: a pad is on while it's down");
+            ui.say(latch_ ? "Latch on: a pad stays on until it's pressed again"
+                          : "Latch off: a pad is on only while it's down");
             return true;
         default:
             letGo(ui, true);
-            ui.say("Everything let go");
+            ui.say("All effects released");
             return true;
     }
 }
@@ -806,7 +806,7 @@ bool PerformPage::button(Ui& ui, Button button, bool down)
     else
     {
         letGo(ui, true);
-        ui.say("Everything let go");
+        ui.say("All effects released");
     }
     return true;
 }
@@ -899,9 +899,9 @@ void PerformPage::labels(Ui&, char text[8][14], bool lit[8])
     }
     copyLabel(text[4], "< Effect");
     copyLabel(text[5], "Effect >");
-    copyLabel(text[6], latch_ ? "Latch" : "Hold");
+    copyLabel(text[6], "Latch");
     lit[6] = latch_;
-    copyLabel(text[7], "Let go");
+    copyLabel(text[7], "Release all");
 }
 
 bool PerformPage::padLeds(Ui&, uint8_t level[kTracks][12])
