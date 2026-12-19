@@ -552,6 +552,8 @@ bool Engine::anyOtherLoop(int index) const
 void Engine::record(int index)
 {
     Track& t = tracks_[index];
+    if (index >= activeTracks() && t.state == TrackState::kEmpty)
+        return; // switched off by the Loops setting
     switch (t.state)
     {
         case TrackState::kEmpty: {
@@ -1724,7 +1726,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         // A track set to Live plays the input through its chain for as long as it has no
         // loop of its own: empty, counting in, or in the middle of its first take. The take
         // itself is recorded dry, so the loop then plays through the same chain.
-        const bool wantLive = params_[index][kTapeLive].load(std::memory_order_relaxed) != 0;
+        const bool wantLive =
+          params_[index][kTapeLive].load(std::memory_order_relaxed) != 0 && index < activeTracks();
         t.live = false;
         if (t.state == TrackState::kLoading)
             continue;

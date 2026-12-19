@@ -1165,6 +1165,22 @@ void testResample()
         CHECK(together > source * 1.9 && together < source * 2.1); // on the same frames
     }
 
+    {
+        // Loops set to 2: the third and fourth tracks take no recording, the first two do.
+        printf("loop count\n");
+        Rig two;
+        two.hz = 220.0;
+        two.press(Engine::kSetGlobal, 0, kTrackCount, 2);
+        two.run(2);
+        CHECK(two.engine->activeTracks() == 2);
+        two.press(Engine::kRecord, 2);
+        two.run(20);
+        CHECK(two.state(2) == TrackState::kEmpty);
+        two.press(Engine::kRecord, 1);
+        two.run(20);
+        CHECK(two.state(1) == TrackState::kRecording);
+    }
+
     // With the input as the source, a silent input records silence however loud the loops are.
     Rig rig;
     rig.hz = 220.0;

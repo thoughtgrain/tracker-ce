@@ -209,6 +209,28 @@ bool SystemPage::key(Ui& ui, int index, bool down)
             log_->start(ui);
         return true;
     }
+    if (index == 4)
+    {
+        // Fewer loops in use leaves more of the processor for each. A loop that holds
+        // something has to be cleared first: nothing is thrown away by a setting.
+        const int count = ui.trackCount();
+        const int next = count > 1 ? count - 1 : kTracks;
+        for (int t = next; t < count; t++)
+        {
+            const TrackView& view = ui.engine->track(t);
+            if (view.state.load() != TrackState::kEmpty || view.length.load() != 0)
+            {
+                char text[48];
+                snprintf(text, sizeof(text), "Clear loop %d first", t + 1);
+                ui.say(text);
+                return true;
+            }
+        }
+        ui.setGlobal(kTrackCount, next);
+        if (ui.track >= next)
+            ui.track = next - 1;
+        return true;
+    }
     if (index == 3 && log_->on())
     {
         log_->mark();
@@ -427,6 +449,7 @@ void SystemPage::labels(Ui& ui, char text[8][14], bool lit[8])
     lit[2] = log_->on();
     if (log_->on())
         copyLabel(text[3], "Mark");
+    snprintf(text[4], 14, "Loops: %d", ui.trackCount());
     copyLabel(text[7], live ? "Sure?" : "Flash");
     lit[7] = live;
 }

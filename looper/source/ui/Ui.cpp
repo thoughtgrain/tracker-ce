@@ -163,6 +163,8 @@ void formatGlobal(Global id, int value, char* out, int size)
         case kMetronome:
         case kMonitor: snprintf(out, size, "%s", value ? "On" : "Off"); break;
         case kLaneStyle: snprintf(out, size, "%s", value ? "Wave" : "Bars"); break;
+        case kInputSource: snprintf(out, size, "%s", value ? "Radio" : "Line in"); break;
+        case kRadioFreq: snprintf(out, size, "%d.%02d", value / 100, value % 100); break;
         case kModType:
         {
             static const char* const kTypes[] = { "Chorus", "Flange", "Vibrato", "Phaser",

@@ -10,7 +10,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 
 | Check | Result |
 | :--- | :--- |
-| Engine tests on the host (ASan, UBSan, `-Werror`) | 202 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches, all seven Mod types, resampling in step with its source |
+| Engine tests on the host (ASan, UBSan, `-Werror`) | 205 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches, all seven Mod types, resampling in step with its source, the loop count |
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
 | Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page, and the load log it switches on comes off the card well formed |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
@@ -180,6 +180,24 @@ How it works: a punch is one more layer in the same place the step locks are rea
 The rolling store costs a bar of memory per live track (about 350 KB at 120 bpm, out of the same pool the loops record into; a bar longer than 5.9 s is halved until it fits). It's taken when the track goes live and handed back when Live goes off or a take starts. It only feeds the Perform pads: the Tape and Grain knobs, the direction and the step locks still wait for a real loop.
 
 **The rows are the audio, simplified.** On the Loops page a loop is drawn as 64 rounded bars, eight to a step, each as tall as that slice is loud: the pattern editor's sample strip turned on its side. It reads at a glance, lines up with the pads, and costs no bitmap upload. Red is a row that's recording (or overdubbing, or counting in), grey one that's stopped or muted. The head follows the tape, not the clock, so a loop going backwards runs right to left, a ping-pong one goes there and back, and a random one hops a step at a time. (I tried rows of eight blocks that fill up instead; the bars say more about what's in the loop, so they stayed.) The waveform proper lives on the one-loop page, where there's room for it.
+
+### The radio as the input
+
+The original Tracker has an FM radio, and on the board it shares the codec's line input with the jack through a switch: the input is one or the other. So the radio doesn't need a mode of its own. Pick it as the **Source** on the Input page and it *is* the input, for everything the input does: any of the four tracks can record it, a live track plays it through its chain, overdubs take it, and Rec from Both mixes it with the loops.
+
+- **Source** (first knob on the Input page): Line in or Radio. Radio powers the tuner up and flips the switch; Line in flips it back and powers the tuner down.
+- **Station** (second knob): turn to tune, a channel at a time. Shift + turn seeks to the next station the radio can hear, and the knob then shows where it stopped. Tuning waits for the knob to rest for a moment, so sweeping the band doesn't send the tuner a command per channel.
+- Source and Station are saved with the project.
+
+What I haven't done: station names (RDS), a region setting (the tuner's default band and spacing are used), and a level for the radio separate from the line input's. And like everything else here it has only run in the simulator, which has no tuner, so this is the part I'd trust least until it's tried: the switch's direction and the tuner's start-up are taken from how the tracker firmware's sample recorder drives them.
+
+While adding it I found the looper never set that switch at all, and relied on where the platform's start-up left it. It now selects the jack explicitly at start-up.
+
+### How many loops: 1 to 4
+
+The System page's fifth key, **Loops**, sets how many of the four tracks are in use. The rows past that number switch off: they show as Off on the Loops page, their pads say so, and the engine gives them no recordings. A loop that holds something has to be cleared before its track can be switched off; the setting never throws audio away. It's saved with the project.
+
+Today that's a way to make the looper a one, two or three-track machine. What it's for is the processor budget: the load estimate says the full chain on four loops is at the limit of the original Tracker, and with two loops in use there's twice the room for each. The engine has the number (`Engine::activeTracks()`), and the plan is for the expensive parts to size themselves from it, more grains per loop when there are fewer loops, for one. That part isn't built; the grain count is still fixed at six a loop.
 
 ### Resampling: a track can record the other loops
 

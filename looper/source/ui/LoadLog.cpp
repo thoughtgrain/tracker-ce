@@ -72,7 +72,8 @@ bool LoadLog::start(Ui& ui)
       "# than block_us; blocks is how many ran (about %u when none were missed).\n"
       "# heap, ram_gap (between the heap and the stack right now) and ram_untouched (never\n"
       "# written by either since start-up) are bytes of the processor's own RAM.\n"
-      "# state: E empty, V live, C count-in, R recording, P playing, M muted, O overdubbing,\n"
+      "# state: - off (Loops setting), E empty, V live, C count-in, R recording, P playing, M "
+      "muted, O overdubbing,\n"
       "# S stopped, L loading. chain: T tape, G grain, F filter, C color, E echo, M motion,\n"
       "# a dash where the device is at rest. punch is the Perform effects held, as bits.\n"
       "# away is 16,384-frame pieces of the loop that are on the card, not in memory.\n"
@@ -226,7 +227,7 @@ void LoadLog::row(Ui& ui, const Pager* pager, const char* page)
         n += snprintf(out + n,
                       room - (size_t)n,
                       ",%c,%s,%u,%u,%u,%u,%x,%u",
-                      stateLetter(track),
+                      t < ui.trackCount() ? stateLetter(track) : '-',
                       chain,
                       (unsigned)track.length.load(),
                       (unsigned)p[kGrainMix],

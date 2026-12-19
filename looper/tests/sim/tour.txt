@@ -224,3 +224,29 @@ press pattern
 press pattern
 wait 600
 screenshot 34-focus-bars.png
+# Two loops in use instead of four: the other rows switch off.
+press config
+press s5
+press s5
+wait 300
+screenshot 41-system-loops.png
+press pattern
+wait 400
+screenshot 42-loops-two.png
+press pad36
+wait 300
+press config
+press s5
+press s5
+# The input page, with the radio as the source.
+press samplerec
+press s1
+turn 1
+wait 400
+press s2
+turn 113
+wait 600
+screenshot 43-input-radio.png
+press s1
+turn -1
+wait 300

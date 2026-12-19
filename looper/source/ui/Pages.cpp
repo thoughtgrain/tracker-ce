@@ -1,5 +1,7 @@
 #include "Pages.h"
 
+#include "Platform.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -405,6 +407,16 @@ void HomePage::draw(Ui& ui)
                          state == TrackState::kCountIn;
         const bool selected = i == ui.track;
 
+        if (i >= ui.trackCount())
+        {
+            // Switched off by the Loops setting on the System page.
+            char number[4];
+            snprintf(number, sizeof(number), "%d", i + 1);
+            g.colour(colour::kDim);
+            g.text(kFontBold17, 16, y + 10, number);
+            g.text(kFontRegular14, 40, y + 12, "Off");
+            continue;
+        }
         if (selected)
         {
             g.colour(colour::kPanel);
@@ -783,6 +795,25 @@ bool SettingsPage::encoder(Ui& ui, int delta)
     if (id == kTempo && ui.engine->view().barFrames.load() != 0)
     {
         ui.say("The loops set the tempo now");
+        return true;
+    }
+    if (id == kRadioFreq)
+    {
+        // A station at a time; with Shift, on to the next one the radio can hear.
+        Radio* radio = ui.platform->getRadio();
+        if (ui.shift && radio != nullptr && ui.globals[kInputSource] != 0)
+        {
+            if (!radio->isinitialized())
+            {
+                ui.say("The radio isn't answering");
+                return true;
+            }
+            radio->seek(delta > 0 ? Radio::kUp : Radio::kDown);
+            ui.say(delta > 0 ? "Seeking up" : "Seeking down");
+            return true;
+        }
+        const int spacing = radio != nullptr ? (int)(radio->getSpacing() * 100.0f + 0.5f) : 0;
+        ui.setGlobal(id, ui.globals[id] + delta * (spacing > 0 ? spacing : 10));
         return true;
     }
     ui.setGlobal(id, ui.globals[id] + delta * (id == kLatency && !ui.shift ? 8 : 1));

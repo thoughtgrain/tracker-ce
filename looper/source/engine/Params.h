@@ -130,6 +130,12 @@ enum Global : uint8_t
     kModRate,
     kModDepth,
     kModReturn,
+    // What's on the input: 0 the line-in jack, 1 the Tracker's FM radio. The radio comes in on
+    // the same codec input through a switch on the board, so it's one or the other. (The UI's:
+    // the engine only ever sees "the input".)
+    kInputSource,
+    kRadioFreq,  // the station, in units of 10 kHz: 9870 is 98.70 MHz
+    kTrackCount, // how many of the four loops are in use, 1..4
     kGlobalCount
 };
 
@@ -142,11 +148,24 @@ struct GlobalInfo
 };
 
 constexpr GlobalInfo kGlobals[kGlobalCount] = {
-    { "Tempo", 120, 40, 240 },  { "Metronome", 0, 0, 1 },    { "Click", 60, 0, 100 },
-    { "Input", 50, 0, 100 },    { "Monitor", 1, 0, 1 },      { "Size", 60, 0, 100 },
-    { "Damp", 40, 0, 100 },     { "Return", 80, 0, 100 },    { "Master", 80, 0, 100 },
-    { "Latency", 0, 0, 2000 },  { "Lanes", 1, 0, 1 },        { "Mod", 0, 0, 6 },
-    { "Mod rate", 30, 0, 100 }, { "Mod depth", 50, 0, 100 }, { "Mod level", 80, 0, 100 },
+    { "Tempo", 120, 40, 240 },
+    { "Metronome", 0, 0, 1 },
+    { "Click", 60, 0, 100 },
+    { "Input", 50, 0, 100 },
+    { "Monitor", 1, 0, 1 },
+    { "Size", 60, 0, 100 },
+    { "Damp", 40, 0, 100 },
+    { "Return", 80, 0, 100 },
+    { "Master", 80, 0, 100 },
+    { "Latency", 0, 0, 2000 },
+    { "Lanes", 1, 0, 1 },
+    { "Mod", 0, 0, 6 },
+    { "Mod rate", 30, 0, 100 },
+    { "Mod depth", 50, 0, 100 },
+    { "Mod level", 80, 0, 100 },
+    { "Source", 0, 0, 1 },
+    { "Station", 8750, 7600, 10800 },
+    { "Loops", 4, 1, 4 },
 };
 
 // -- step locks --------------------------------------------------------------------------------

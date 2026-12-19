@@ -47,6 +47,7 @@ class App
     void handleButton(Button button, bool down);
     void handlePad(int pad, bool down);
     void later(const char* what);
+    void updateInput();
     void drawFrame();
     void drawTopBar();
     void drawLabels();
@@ -80,6 +81,10 @@ class App
     std::atomic<uint32_t> eventWrite_{ 0 };
     uint32_t eventRead_ = 0;
     std::atomic<int> encoder_{ 0 };
+
+    bool radioOn_ = false;
+    int tuned_ = -1, wanted_ = -1; // the station the radio is on, and the one last asked for
+    uint32_t wantedMs_ = 0;
 
     uint8_t ledShadow_[kPads];
     uint32_t ledsAtMs_ = 0;

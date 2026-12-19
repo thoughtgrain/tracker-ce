@@ -13,7 +13,15 @@ namespace looper
 {
 namespace
 {
-constexpr Global kInputSettings[] = { kInputGain, kMonitor, kMetronome, kClickLevel, kTempo, kLatency };
+constexpr Global kInputSettings[] = { kInputSource, kRadioFreq,  kInputGain, kMonitor,
+                                      kMetronome,   kClickLevel, kTempo,     kLatency };
+
+// The radio's driver reports a finished seek through a plain function.
+std::atomic<bool> gSeekDone{ false };
+void seekDone()
+{
+    gSeekDone.store(true, std::memory_order_relaxed);
+}
 constexpr Global kSpaceSettings[] = { kSpaceSize, kSpaceDamp, kSpaceReturn, kModType,
                                       kModRate,   kModDepth,  kModReturn,   kMasterLevel };
 constexpr int kTopBar = 28;
@@ -59,6 +67,10 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
 
     Sgtl5000* codec = platform->getCodecAudio();
     codec->setInputType(Sgtl5000::kLineIn);
+    // The jack, said out loud: the board's input switch is shared with the radio, and the
+    // looper shouldn't depend on where start-up happened to leave it.
+    if (Radio* radio = platform->getRadio())
+        radio->enableLineInput(false);
     codec->setLineInLevel(0);
     codec->setHeadphoneSource(Sgtl5000::kAudioOutput);
     codec->setMasterVolume(0.8f);
@@ -102,6 +114,54 @@ void App::render(const int16_t* input, int16_t* left, int16_t* right)
     }
 }
 
+// The input switch and the radio follow two settings. Tuning waits for the knob to rest, so
+// turning through the band doesn't send the radio a command for every station on the way.
+void App::updateInput()
+{
+    Radio* radio = ui_.platform->getRadio();
+    if (radio == nullptr)
+        return;
+    const bool wantRadio = ui_.globals[kInputSource] != 0;
+    if (wantRadio != radioOn_)
+    {
+        radioOn_ = wantRadio;
+        if (wantRadio)
+        {
+            radio->enable(true);
+            radio->setSeekCallback(seekDone);
+            radio->enableLineInput(true);
+            tuned_ = -1;
+        }
+        else
+        {
+            radio->setSeekCallback(nullptr);
+            radio->enableLineInput(false);
+            radio->enable(false);
+        }
+    }
+    if (!radioOn_)
+        return;
+    radio->updateSeek();
+    if (gSeekDone.exchange(false, std::memory_order_relaxed))
+    {
+        // The radio stopped on a station: that's the setting now.
+        const int found = (int)(radio->getFrequency() * 100.0f + 0.5f);
+        ui_.setGlobal(kRadioFreq, found);
+        tuned_ = ui_.globals[kRadioFreq];
+    }
+    const int want = ui_.globals[kRadioFreq];
+    if (want != wanted_)
+    {
+        wanted_ = want;
+        wantedMs_ = ui_.nowMs;
+    }
+    if (want != tuned_ && ui_.nowMs - wantedMs_ >= 150)
+    {
+        tuned_ = want;
+        radio->setFrequency((float)want * 0.01f);
+    }
+}
+
 void App::show(Page* page)
 {
     if (page_ != page)
@@ -134,6 +194,7 @@ void App::update()
     }
     pager_.update(ui_.nowMs);
     const bool busy = project_.update();
+    updateInput();
     log_.update(ui_, &pager_, page_->title());
 
     // While a save, load or copy runs the panel is locked: the engine only promises a loop
@@ -194,10 +255,11 @@ void App::handleButton(Button button, bool down)
             return;
         if (!down)
             return;
+        const int count = ui_.trackCount();
         if (button == kBtnUp)
-            ui_.track = (ui_.track + kTracks - 1) % kTracks;
+            ui_.track = (ui_.track + count - 1) % count;
         else if (button == kBtnDown)
-            ui_.track = (ui_.track + 1) % kTracks;
+            ui_.track = (ui_.track + 1) % count;
         else
             ui_.say("Left and Right have nothing to move here");
         return;
@@ -275,6 +337,16 @@ void App::handlePad(int pad, bool down)
     const int track = pad / kPadColumns, column = pad % kPadColumns;
     if (page_->pad(ui_, track, column, down))
         return;
+    if (track >= ui_.trackCount())
+    {
+        if (down)
+        {
+            char text[48];
+            snprintf(text, sizeof(text), "Loop %d is off: System, Loops", track + 1);
+            ui_.say(text);
+        }
+        return;
+    }
     if (down)
         ui_.track = track;
     if (column >= 4)

@@ -110,6 +110,15 @@ class Engine
         kSetPunch,    // track, a = PunchKind, b = its value 1..kPunchValues, or 0 for off
     };
 
+    // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
+    // recording and don't run. This is the number to size per-track budgets from: with two
+    // loops in use there is twice the processor for each.
+    int activeTracks() const
+    {
+        const int count = globals_[kTrackCount].load(std::memory_order_relaxed);
+        return count < 1 ? 1 : (count > kTracks ? kTracks : count);
+    }
+
     // Bytes of `memory` the engine keeps for itself before the loop pool starts.
     static uint32_t reservedBytes();
 

@@ -94,6 +94,13 @@ struct Ui
     };
     bool (*ram)(Ram&) = nullptr;
 
+    // Tracks in use (the Loops setting): rows past this are switched off.
+    int trackCount() const
+    {
+        const int count = globals[kTrackCount];
+        return count < 1 ? 1 : (count > kTracks ? kTracks : count);
+    }
+
     char hint[64] = "";
     uint32_t hintUntilMs = 0;
 
