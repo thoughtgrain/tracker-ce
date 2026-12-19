@@ -709,22 +709,23 @@ void bar(Gfx& g, int x, int y, int height, int value, int max, int rest, uint32_
 }
 } // namespace
 
-// The chain pages: one device, all four loops, drawn the way the Tracker draws its own
-// parameter pages. A column is a knob and sits over its screen key; the footer names it and
-// gives the selected loop's value. A row is a loop. The red frame is what the encoder turns:
-// one cell, or the whole column while Shift is held. The selected loop's bars are white and
-// the others grey, so the numbers in the footer are never in doubt about whose they are.
+// The chain pages: one device on one loop, as a whole Tracker parameter page. A column is a
+// knob and sits over its screen key: a full-height bar for an amount, a list for a choice, its
+// name and value in the footer, the red frame on the one the encoder turns. The last column
+// is the four loops as a list with the white frame on the one this page is showing; Up and
+// Down move between them. While Shift is held the knob turns on every loop, so every loop
+// in the list gets the frame.
 void ChainPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
     Param list[8];
     const int count = columns(list);
-    const int top = kBodyTop + 36, rowStep = 89, rowHeight = 86;
-    const int focusColumn = column_[device_];
+    const int top = kBodyTop + 36, height = 356;
+    const bool off = ui.track >= ui.trackCount();
 
     // The chain along the top, in signal order. The device on show has the white frame the
-    // Tracker puts on a chosen list item; a device doing nothing to the selected loop is
-    // greyed, as the Tracker greys a parameter that isn't in effect.
+    // Tracker puts on a chosen list item; a device doing nothing to this loop is greyed, as
+    // the Tracker greys a parameter that isn't in effect.
     bool active[6] = {};
     chainActivity(ui.params[ui.track], active);
     for (int d = 0; d < kDeviceCount; d++)
@@ -738,69 +739,70 @@ void ChainPage::draw(Ui& ui)
     }
 
     char text[16];
+    for (int c = 0; c < count && !off; c++)
+    {
+        const Param id = list[c];
+        const int x = c * 100, value = ui.params[ui.track][id], max = kParams[id].max;
+        if (max > 8)
+        {
+            bar(g,
+                x,
+                top + 8,
+                height - 16,
+                value,
+                max,
+                bipolar(id) ? kParams[id].def : -1,
+                colour::kWhite);
+            continue;
+        }
+        for (int i = 0; i <= max; i++)
+        {
+            formatParam(id, i, text, sizeof(text));
+            g.colour(i == value ? colour::kWhite : colour::kText);
+            g.text(kFontLight17, x + 13, top + 9 + i * 27, text);
+        }
+        g.colour(colour::kWhite);
+        g.outline(x + 4, top + 5 + value * 27, 90, 27);
+    }
+
+    // The loops: number, what each is doing, and a line for how loud it is right now, so the
+    // page isn't deaf to what the knobs do.
     for (int t = 0; t < kTracks; t++)
     {
-        const int y = top + t * rowStep;
-        const bool row = t == ui.track, off = t >= ui.trackCount();
-        const uint32_t ink = row || ui.shift ? colour::kWhite : colour::kMid;
+        const int y = top + 5 + t * 34;
+        const bool gone = t >= ui.trackCount();
         const TrackView& view = ui.engine->track(t);
-        for (int c = 0; c < count && !off; c++)
-        {
-            const Param id = list[c];
-            const int value = ui.params[t][id], max = kParams[id].max;
-            if (max <= 8)
-            {
-                // A choice, not an amount: its name.
-                formatParam(id, value, text, sizeof(text));
-                g.colour(ink);
-                g.text(kFontLight17, c * 100 + 49, y + 31, text, kCentre);
-            }
-            else
-            {
-                bar(g,
-                    c * 100,
-                    y + 6,
-                    rowHeight - 12,
-                    value,
-                    max,
-                    bipolar(id) ? kParams[id].def : -1,
-                    ink);
-            }
-        }
-
-        // The loop this row is, what it's doing and how loud it is right now, so the page
-        // isn't deaf to what the knobs do.
-        snprintf(text, sizeof(text), "%d", t + 1);
-        g.colour(off ? colour::kDim : (row ? colour::kWhite : colour::kLabel));
-        g.text(kFontBold17, 712, y + 12, text);
         const TrackState state = view.state.load();
         const bool red = state == TrackState::kRecording || state == TrackState::kOverdubbing ||
                          state == TrackState::kCountIn;
         const bool live = view.live.load() && state == TrackState::kEmpty;
-        g.colour(off ? colour::kDim : (red ? colour::kRed : colour::kLabel));
-        g.text(kFontRegular14,
-               736,
-               y + 14,
-               off ? "Off"
-                   : (live ? "Live" : stateWord(state, view.closing.load(), view.muted.load())));
-        if (!off)
+        snprintf(text,
+                 sizeof(text),
+                 "%d %s",
+                 t + 1,
+                 gone ? "Off"
+                      : (live ? "Live" : stateWord(state, view.closing.load(), view.muted.load())));
+        g.colour(gone ? colour::kDim
+                      : (red ? colour::kRed : (t == ui.track ? colour::kWhite : colour::kText)));
+        g.text(kFontLight17, 713, y + 3, text);
+        const int level = gone ? 0 : view.level.load() * 72 / 255;
+        if (level > 2)
         {
-            const int level = view.level.load() * 78 / 255;
-            g.colour(colour::kPanel);
-            g.rect(711, y + 60, 78, 4);
-            if (level > 3)
-            {
-                g.colour(view.muted.load() ? colour::kMid : colour::kWhite);
-                g.rect(711, y + 60, level, 4);
-            }
+            g.colour(view.muted.load() ? colour::kMid : colour::kWhite);
+            g.rect(713, y + 28, level, 2);
+        }
+        if (t == ui.track || (ui.shift && !gone))
+        {
+            g.colour(colour::kWhite);
+            g.outline(704, y, 90, 32);
         }
     }
 
-    g.colour(colour::kFrame);
-    if (ui.shift)
-        g.outline(focusColumn * 100, top, 98, 3 * rowStep + rowHeight);
-    else if (ui.track < ui.trackCount())
-        g.outline(focusColumn * 100, top + ui.track * rowStep, 98, rowHeight);
+    if (!off && column_[device_] < count)
+    {
+        g.colour(colour::kFrame);
+        g.outline(column_[device_] * 100, top, 98, height);
+    }
 }
 
 void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
