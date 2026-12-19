@@ -321,6 +321,43 @@ void Gfx::text(Font font, int x, int y, const char* string, Align align)
     put(endPrim());
 }
 
+void Gfx::textUp(Font font, int x, int bottom, const char* string)
+{
+    const FontInfo& f = fonts_[font - 1];
+    // Each glyph is drawn in a square box, sampled a quarter turn round: going down the
+    // screen is going back along the glyph, going right is going down it.
+    const uint32_t side = f.width > f.height ? f.width : f.height;
+    put(bitmapHandle(font));
+    put(bitmapSizeH(side, side));
+    put(bitmapSize(side, side));
+    put((0x15u << 24) | 0);                               // A
+    put((0x16u << 24) | ((uint32_t)-256 & 0x1FFFF));      // B
+    put((0x17u << 24) | (((side - 1) * 256) & 0xFFFFFF)); // C
+    put((0x18u << 24) | 256);                             // D
+    put((0x19u << 24) | 0);                               // E
+    put(beginPrim(kBitmaps));
+    int y = bottom;
+    for (const char* c = string; *c; c++)
+    {
+        const uint32_t code = (uint8_t)*c & 127;
+        if (code != ' ' && f.widths[code] != 0 && y - (int)side >= 0 && x >= 0)
+        {
+            put(cell(code));
+            put(vertex2f(x, y - (int)side));
+        }
+        y -= f.widths[code];
+    }
+    put(endPrim());
+    // Back to upright: the transform and the size belong to everything drawn after.
+    put((0x15u << 24) | 256);
+    put((0x16u << 24) | 0);
+    put((0x17u << 24) | 0);
+    put((0x18u << 24) | 0);
+    put((0x19u << 24) | 256);
+    put(bitmapSizeH(f.width, f.height));
+    put(bitmapSize(f.width, f.height));
+}
+
 void Gfx::bitmap1(uint32_t address, int x, int y, int w, int h, int stride)
 {
     put(bitmapHandle(kScratchHandle));

@@ -83,6 +83,9 @@ class Gfx
     void endLines();
     void text(Font font, int x, int y, const char* string, Align align = kLeft);
     int textWidth(Font font, const char* string) const;
+    // Text turned a quarter turn, reading upwards from (x, bottom), the way the Tracker
+    // labels its Perform columns. x is the left edge of the column of glyphs.
+    void textUp(Font font, int x, int bottom, const char* string);
     int fontHeight(Font font) const { return fonts_[font - 1].height; }
     // A one-bit bitmap already in graphics memory, drawn in the current colour.
     void bitmap1(uint32_t address, int x, int y, int w, int h, int stride);

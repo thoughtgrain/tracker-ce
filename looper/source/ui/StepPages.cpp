@@ -813,9 +813,12 @@ bool PerformPage::button(Ui& ui, Button button, bool down)
 
 void PerformPage::draw(Ui& ui)
 {
+    // The Tracker's Perform screen, for loops: along the top what each effect is doing now,
+    // then its name up the column and the loops it's pointed at, then its four pads.
     Gfx& g = *ui.gfx;
     constexpr int kLeft = 4, kSlot = (Gfx::kWidth - 2 * kLeft) / kColumns; // 66
-    constexpr int kHead = kBodyTop + 6, kTop = kBodyTop + 62, kStep = 86;
+    constexpr int kNow = kBodyTop + 6, kBand = kBodyTop + 34, kBandHeight = 112;
+    constexpr int kLoops = kBand + kBandHeight + 6, kTop = kLoops + 26, kStep = 57;
 
     // The selected column: the one the screen keys and the encoder are talking about.
     g.colour(colour::kPanel);
@@ -827,20 +830,30 @@ void PerformPage::draw(Ui& ui)
     for (int t = 0; t < kTracks; t++)
         there[t] = ui.engine->track(t).length.load() > 0 || ui.engine->track(t).live.load();
 
+    const int nameWide = g.fontHeight(kFontRegular14);
     for (int c = 0; c < kColumns; c++)
     {
         const int x = kLeft + c * kSlot, middle = x + kSlot / 2;
         const PunchInfo& info = kPunches[kind(c)];
-        g.colour(c == column_ ? colour::kWhite : colour::kText);
-        g.text(kFontRegular12, middle, kHead + 4, info.half[half(c)], kCentre);
+        const uint8_t now = active(c);
+        g.colour(now != 0 ? colour::kAmber : colour::kDim);
+        g.text(kFontRegular14, middle, kNow, now != 0 ? info.labels[now - 1] : "---", kCentre);
         // The loops it's pointed at.
         for (int t = 0; t < kTracks; t++)
         {
             const char digit[2] = { (char)('1' + t), 0 };
             const bool on = (loops_[c] & (1 << t)) != 0;
             g.colour(on ? (there[t] ? colour::kAmber : colour::kMid) : colour::kDim);
-            g.text(kFontRegular12, x + 11 + t * 13, kHead + 26, digit);
+            g.text(kFontRegular12, x + 11 + t * 13, kLoops, digit);
         }
+    }
+    for (int c = 0; c < kColumns; c++)
+    {
+        g.colour(c == column_ ? colour::kWhite : colour::kText);
+        g.textUp(kFontRegular14,
+                 kLeft + c * kSlot + (kSlot - nameWide) / 2,
+                 kBand + kBandHeight,
+                 kPunches[kind(c)].half[half(c)]);
     }
 
     // The pads. Three passes, a colour each: resting, left on, and under a finger.
@@ -855,7 +868,7 @@ void PerformPage::draw(Ui& ui)
                 const uint8_t value = (uint8_t)(half(c) * kCells + r + 1);
                 const int which = held_[c] == value ? 2 : (latched_[c] == value ? 1 : 0);
                 if (which == pass)
-                    g.roundRect(kLeft + c * kSlot + 2, kTop + r * kStep, kSlot - 4, kStep - 6);
+                    g.roundRect(kLeft + c * kSlot + 2, kTop + r * kStep, kSlot - 4, kStep - 5);
             }
         }
     }
@@ -870,7 +883,7 @@ void PerformPage::draw(Ui& ui)
             g.colour(lit ? colour::kBlack : (loops_[c] != 0 ? colour::kText : colour::kDim));
             g.text(kFontRegular12,
                    kLeft + c * kSlot + kSlot / 2,
-                   kTop + r * kStep + 32,
+                   kTop + r * kStep + 18,
                    info.labels[value - 1],
                    kCentre);
         }
