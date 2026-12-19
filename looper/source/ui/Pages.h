@@ -35,6 +35,14 @@ class HomePage final : public Page
     bool drawLane(Ui&, int track, int x, int y, int bars = kBars);
     static bool barsStyle(const Ui& ui) { return ui.globals[kLaneStyle] == 0; }
     static constexpr int kBars = 64; // eight to a step
+    static void measureBars(const Engine&,
+                            int track,
+                            uint32_t start,
+                            uint32_t frames,
+                            uint32_t length,
+                            uint8_t* out);
+    // Flips a track's tape direction, keeping its speed.
+    static void reversePressed(Ui&, int track);
     static constexpr int kWaveX = 112;
 
   private:

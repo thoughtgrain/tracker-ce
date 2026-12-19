@@ -31,6 +31,29 @@ class StepsPage final : public Page
     int step_ = 0;
 };
 
+// One loop, large: the selected track on its own, with its steps written out underneath and a
+// zoom that measures the audio it shows. Selecting another track (a pad, Up / Down) moves the
+// focus with it.
+class FocusPage final : public Page
+{
+  public:
+    void init(HomePage* home) { home_ = home; }
+    const char* title() const override { return "Loop"; }
+    bool key(Ui&, int index, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+  private:
+    HomePage* home_ = nullptr;
+    bool speedFocus_ = false;
+    int zoom_ = 0; // the window is 1 / (1 << zoom_) of the loop
+    uint8_t bars_[HomePage::kBars] = {};
+    uint32_t builtSerial_ = ~0u, builtStart_ = ~0u, builtFrames_ = 0, builtMs_ = 0;
+    int builtTrack_ = -1;
+};
+
 class ScenePage final : public Page
 {
   public:

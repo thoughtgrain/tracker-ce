@@ -101,14 +101,25 @@ static const uint8_t* heightCurve()
 // It's the pattern editor's sample strip turned on its side, and it costs no bitmap upload.
 void HomePage::buildBars(Ui& ui, int track, uint32_t length, uint32_t frames)
 {
-    const Engine& engine = *ui.engine;
+    measureBars(*ui.engine, track, 0, frames, length, bars_[track]);
+}
+
+// kBars heights (0 .. kLaneHeight / 2 - 1) for `frames` of a loop from `start`: any window of
+// it, so a zoomed view measures what it shows instead of stretching a picture.
+void HomePage::measureBars(const Engine& engine,
+                           int track,
+                           uint32_t start,
+                           uint32_t frames,
+                           uint32_t length,
+                           uint8_t* out)
+{
     const uint8_t* curve = heightCurve();
     const uint8_t* peaks = engine.peaks(track);
     const uint32_t stride = frames / kBars / 96 + 1; // at most 96 samples a bar
     for (int b = 0; b < kBars; b++)
     {
-        const uint32_t from = (uint32_t)((uint64_t)b * frames / kBars);
-        uint32_t to = (uint32_t)((uint64_t)(b + 1) * frames / kBars);
+        const uint32_t from = start + (uint32_t)((uint64_t)b * frames / kBars);
+        uint32_t to = start + (uint32_t)((uint64_t)(b + 1) * frames / kBars);
         to = to > length ? length : to;
         int loudest = 0;
         bool sampled = from < to;
@@ -130,7 +141,7 @@ void HomePage::buildBars(Ui& ui, int track, uint32_t length, uint32_t frames)
             for (uint32_t c = from >> Engine::kPeakShift; c <= (to - 1) >> Engine::kPeakShift; c++)
                 loudest = peaks[c] * 128 > loudest ? peaks[c] * 128 : loudest;
         }
-        bars_[track][b] = curve[(loudest > 32767 ? 32767 : loudest) >> 8];
+        out[b] = curve[(loudest > 32767 ? 32767 : loudest) >> 8];
     }
 }
 
@@ -263,6 +274,19 @@ bool HomePage::clearPressed(Ui& ui, int track, bool all)
     clearArmedMs_ = ui.nowMs;
     ui.say(all ? "Press again to clear ALL tracks" : "Press again to clear this track");
     return true;
+}
+
+void HomePage::reversePressed(Ui& ui, int track)
+{
+    const int speed = ui.params[track][kTapeSpeed];
+    if (speed == 80)
+    {
+        ui.say("The tape is stopped: turn Speed first");
+        return;
+    }
+    // Speed runs -2x .. +2x either side of 80, so the other direction is its mirror image.
+    ui.setParam(track, kTapeSpeed, 160 - speed);
+    ui.say(speed > 80 ? "Backwards" : "Forwards");
 }
 
 // Rec, the first screen key and the first pad of a row all come here.
@@ -466,6 +490,12 @@ void HomePage::draw(Ui& ui)
             snprintf(text, sizeof(text), "%u.%u s", (unsigned)(length / 44100), (unsigned)(length % 44100 / 4410));
         g.colour(colour::kMid);
         g.text(kFontRegular12, 16, y + 40, text);
+        // A loop running backwards says so: tracks can each go their own way.
+        if (length > 0 && ui.params[i][kTapeSpeed] < 80)
+        {
+            g.colour(colour::kAmber);
+            g.text(kFontRegular12, 16 + g.textWidth(kFontRegular12, text) + 8, y + 40, "rev");
+        }
 
         // Which devices of the chain are doing something: T G F C E M.
         static const char kLetters[] = "TGFCEM";

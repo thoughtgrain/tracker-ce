@@ -41,6 +41,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     gfx_.init(platform->getDisplayDriver(), platform->getTimer(), scratch);
     home_.init(scratch);
     steps_.init(&home_);
+    focus_.init(&home_);
 
     ui_.engine = &engine_;
     ui_.gfx = &gfx_;
@@ -174,7 +175,9 @@ void App::handleButton(Button button, bool down)
 
     switch (button)
     {
-        case kBtnPattern: show(&home_); break;
+        // Pattern is the loops; pressed again it's the selected loop on its own, and back.
+        case kBtnPattern: show(page_ == &home_ ? static_cast<Page*>(&focus_) : &home_); break;
+        case kBtnSampleEdit: show(&focus_); break;
         case kBtnParams:
             // Walks the chain, device by device.
             if (page_ == &chain_)
@@ -228,7 +231,6 @@ void App::handleButton(Button button, bool down)
         case kBtnPerform: later("Perform"); break;
         case kBtnSampleLoad: later("Loading a WAV into a track"); break;
         case kBtnSamplePlay: later("One-shot samples"); break;
-        case kBtnSampleEdit: later("The loop editor"); break;
         default: break;
     }
 }

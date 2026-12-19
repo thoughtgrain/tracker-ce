@@ -273,7 +273,226 @@ void StepsPage::leds(Ui& ui, uint8_t level[kTracks][8])
     }
 }
 
-// -- Scenes ------------------------------------------------------------------------------------
+// -- Focus -------------------------------------------------------------------------------------
+bool FocusPage::key(Ui& ui, int index, bool down)
+{
+    if (!down)
+        return true;
+    const uint8_t track = (uint8_t)ui.track;
+    const TrackView& view = ui.engine->track(ui.track);
+    switch (index)
+    {
+        case 0: home_->recordPressed(ui, ui.track); return true;
+        case 1:
+            if (view.length.load() == 0)
+                ui.say("No loop on this track yet");
+            else
+                ui.engine->post(Engine::kPlayStop, track);
+            return true;
+        case 2: ui.engine->post(Engine::kMute, track); return true;
+        case 3:
+            if (view.undo.load() == 0)
+                ui.say("Nothing to undo yet");
+            else
+                ui.engine->post(Engine::kUndo, track);
+            return true;
+        case 4: HomePage::reversePressed(ui, ui.track); return true;
+        case 5: speedFocus_ = true; return true;
+        case 6: zoom_ = (zoom_ + 1) % 4; return true;
+        case 7: speedFocus_ = false; return true;
+    }
+    return false;
+}
+
+bool FocusPage::encoder(Ui& ui, int delta)
+{
+    const Param id = speedFocus_ ? kTapeSpeed : kLevel;
+    ui.setParam(ui.track, id, ui.params[ui.track][id] + delta);
+    return true;
+}
+
+void FocusPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    const int t = ui.track;
+    const TrackView& view = ui.engine->track(t);
+    const TrackState state = view.state.load();
+    const uint32_t length = view.length.load();
+    const bool muted = view.muted.load();
+    const bool red = state == TrackState::kRecording || state == TrackState::kOverdubbing ||
+                     state == TrackState::kCountIn;
+    static const char* const kStates[] = { "Empty", "Count", "Rec", "Play", "Dub", "Stop", "Load" };
+    constexpr int x0 = 16, width = Gfx::kWidth - 32;
+    constexpr int laneTop = kBodyTop + 62, laneHalf = 74, middle = laneTop + laneHalf;
+
+    // Who and what, on one line.
+    char text[48], value[16];
+    snprintf(text, sizeof(text), "%d", t + 1);
+    g.colour(colour::kWhite);
+    g.text(kFontBold17, x0, kBodyTop + 6, text);
+    g.colour(red ? colour::kRed : (muted ? colour::kMid : colour::kText));
+    g.text(kFontBold17, x0 + 28, kBodyTop + 6, muted && !red ? "Muted" : kStates[(int)state]);
+    const uint32_t bar = ui.engine->view().barFrames.load();
+    if (length > 0)
+    {
+        formatParam(kTapeSpeed, ui.params[t][kTapeSpeed], value, sizeof(value));
+        if (bar > 0 && state != TrackState::kRecording)
+            snprintf(text,
+                     sizeof(text),
+                     "%u bar%s   %s",
+                     (unsigned)(length / bar),
+                     length / bar == 1 ? "" : "s",
+                     value);
+        else
+            snprintf(text,
+                     sizeof(text),
+                     "%u.%u s   %s",
+                     (unsigned)(length / 44100),
+                     (unsigned)(length % 44100 / 4410),
+                     value);
+        g.colour(colour::kMid);
+        g.text(kFontRegular14, x0 + 110, kBodyTop + 9, text);
+    }
+    // Its chain, spelled out: lit where a device is doing something.
+    bool active[6];
+    chainActivity(ui.params[t], active);
+    int nameX = Gfx::kWidth - 16;
+    for (int d = 5; d >= 0; d--)
+    {
+        nameX -= g.textWidth(kFontRegular14, kDeviceNames[d]);
+        g.colour(active[d] ? colour::kAmber : colour::kDim);
+        g.text(kFontRegular14, nameX, kBodyTop + 9, kDeviceNames[d]);
+        nameX -= 14;
+    }
+
+    if (length == 0 || state == TrackState::kCountIn)
+    {
+        g.colour(colour::kDim);
+        g.rect(x0, middle, width, 1);
+        g.colour(colour::kMid);
+        g.text(kFontLight17,
+               Gfx::kWidth / 2,
+               middle + 40,
+               state == TrackState::kCountIn ? "counting in"
+                                             : "Nothing here yet. Rec starts a take.",
+               kCentre);
+        return;
+    }
+
+    // The window: the whole loop, or the half, quarter or eighth of it the head is in.
+    const int zoom = state == TrackState::kRecording ? 0 : zoom_;
+    const uint32_t head = view.position.load() < length ? view.position.load() : length - 1;
+    const uint32_t frames = length >> zoom;
+    const uint32_t window = (uint32_t)(((uint64_t)head << zoom) / length);
+    const uint32_t start = (uint32_t)((uint64_t)window * length >> zoom);
+    const uint32_t serial = view.peakSerial.load();
+    const bool changed = t != builtTrack_ || start != builtStart_ || frames != builtFrames_;
+    // Measured again when what's shown changes, and no more than a few times a second while
+    // a take is being written under it.
+    if (changed || (serial != builtSerial_ && ui.nowMs - builtMs_ > 120))
+    {
+        builtTrack_ = t;
+        builtStart_ = start;
+        builtFrames_ = frames;
+        builtSerial_ = serial;
+        builtMs_ = ui.nowMs;
+        HomePage::measureBars(*ui.engine, t, start, frames, length, bars_);
+    }
+
+    const int slot = width / HomePage::kBars;
+    const int radius16 = slot * 16 * 3 / 10, radius = (radius16 + 8) / 16;
+    g.colour(red ? colour::kRed
+                 : (muted || state == TrackState::kStopped ? colour::kMid : colour::kText));
+    g.beginLines(radius16);
+    for (int b = 0; b < HomePage::kBars; b++)
+    {
+        int half = bars_[b] * laneHalf / (HomePage::kLaneHeight / 2 - 1);
+        half = half > radius ? half - radius : 0;
+        const int cx = x0 + b * slot + slot / 2;
+        g.segment(cx, middle - half, cx, middle + half);
+    }
+    g.endLines();
+    if (state != TrackState::kRecording)
+    {
+        g.colour(colour::kWhite);
+        g.rect(
+          x0 + (int)((uint64_t)(head - start) * width / frames), laneTop - 6, 2, 2 * laneHalf + 12);
+    }
+    // Zoomed in, a strip under the lane shows which part of the loop this is.
+    const int mapY = laneTop + 2 * laneHalf + 14;
+    if (zoom > 0)
+    {
+        g.colour(colour::kDim);
+        g.rect(x0, mapY, width, 3);
+        g.colour(colour::kText);
+        g.rect(x0 + (int)((uint64_t)start * width / length), mapY, width >> zoom, 3);
+    }
+
+    // The steps in view, each written out the way the Note and FX pages hold them.
+    const int shown = kSteps >> zoom, first = (int)window * shown, cell = width / shown;
+    const int cellTop = mapY + 12;
+    const uint8_t playing = view.step.load();
+    for (int i = 0; i < shown; i++)
+    {
+        const int s = first + i, x = x0 + i * cell;
+        if (s == playing)
+        {
+            g.colour(colour::kWhite);
+            g.rect(x + 1, cellTop, cell - 2, 3);
+        }
+        else
+        {
+            g.colour(colour::kDim);
+            g.rect(x + 1, cellTop + 1, cell - 2, 1);
+        }
+        snprintf(text, sizeof(text), "%d", s + 1);
+        g.colour(colour::kMid);
+        g.text(kFontRegular12, x + 6, cellTop + 10, text);
+        for (int l = 0; l < kLanes; l++)
+        {
+            formatStep(l, ui.steps[t][s][l], value, sizeof(value));
+            if (value[0] == 0)
+                continue;
+            g.colour(l == kLaneNote ? colour::kWhite : colour::kText);
+            g.text(
+              l == kLaneNote ? kFontBold17 : kFontRegular14, x + 6, cellTop + 30 + l * 24, value);
+        }
+    }
+}
+
+void FocusPage::labels(Ui& ui, char text[8][14], bool lit[8])
+{
+    const TrackView& view = ui.engine->track(ui.track);
+    const TrackState state = view.state.load();
+    copyLabel(text[0],
+              state == TrackState::kEmpty         ? "Rec"
+              : state == TrackState::kCountIn     ? "Cancel"
+              : state == TrackState::kRecording   ? "Close"
+              : state == TrackState::kOverdubbing ? "End dub"
+                                                  : "Overdub");
+    lit[0] = state == TrackState::kRecording || state == TrackState::kOverdubbing;
+    copyLabel(text[1], state == TrackState::kStopped ? "Play" : "Stop");
+    copyLabel(text[2], "Mute");
+    lit[2] = view.muted.load();
+    copyLabel(text[3], view.undo.load() == 2 ? "Redo" : "Undo");
+    copyLabel(text[4], "Reverse");
+    lit[4] = ui.params[ui.track][kTapeSpeed] < 80;
+    char value[12];
+    formatParam(kTapeSpeed, ui.params[ui.track][kTapeSpeed], value, sizeof(value));
+    snprintf(text[5], 14, "Spd %.9s", value);
+    lit[5] = speedFocus_;
+    snprintf(text[6], 14, "Zoom x%d", 1 << zoom_);
+    snprintf(text[7], 14, "Level %d", ui.params[ui.track][kLevel]);
+    lit[7] = !speedFocus_;
+}
+
+void FocusPage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    loopLeds(ui, level);
+}
+
+// -- Scenes
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 bool ScenePage::key(Ui& ui, int index, bool down)
 {
     if (!down)

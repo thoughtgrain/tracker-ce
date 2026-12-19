@@ -112,6 +112,24 @@ screenshot 21-fx2.png
 press pattern
 wait 300
 screenshot 22-loops-with-locks.png
+# One loop on its own: Pattern again. Zoom in, then run it backwards.
+press pattern
+wait 300
+screenshot 28-focus.png
+press pad5
+press s7
+press s7
+wait 400
+screenshot 29-focus-zoomed.png
+press s7
+press s7
+press pad16
+press s5
+wait 800
+screenshot 30-focus-reversed.png
+press pattern
+wait 300
+screenshot 31-loops-one-reversed.png
 # Scenes: store two, launch one on the bar line.
 press song
 press s1

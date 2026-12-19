@@ -64,6 +64,7 @@ class App
     SystemPage system_;
     StepsPage steps_;
     ScenePage scenes_;
+    FocusPage focus_;
     Page* page_ = nullptr;
 
     // Panel events wait here for the main loop. One writer at a time: the platform reports

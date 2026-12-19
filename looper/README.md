@@ -62,7 +62,8 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Play | Transport: stop everything, or start it all from bar 1. Shift + Play: metronome |
 | Delete | Clear the selected track (press twice). Shift + Delete: clear all. On Note, FX1 and FX2 it takes the lock off the step under the cursor, and on Scenes it empties the scene last touched |
 | Copy | Duplicate the selected track into the next empty one, effects and all |
-| Pattern | Loops (home) |
+| Pattern | Loops (home). Pressed again: the selected loop on its own (see One loop), and back |
+| S.Edit | Straight to the selected loop on its own |
 | Note | A pitch on a step of the loop (see Step locks) |
 | FX1 / FX2 | An effect on a step of the loop, two per step |
 | Song | Scenes |
@@ -73,7 +74,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | File | Projects: 32 slots |
 | Config | System: card test, memory, the way back to the tracker firmware |
 
-Perform, S.Load, S.Play, S.Edit and Insert don't have their function yet. They say so on screen when pressed: no key does nothing silently.
+Perform, S.Load, S.Play and Insert don't have their function yet. They say so on screen when pressed: no key does nothing silently.
 
 Pad lights mean one thing each: off is nothing there, dim is there and idle, lit is on, bright is happening now, blinking is waiting for the bar line.
 
@@ -97,6 +98,14 @@ A chain page shows one device for all four tracks at once: rows are tracks, colu
 Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
 
 **The lanes are the audio, simplified.** A loop is drawn as 64 rounded bars, eight to a step, each as tall as that slice is loud: the pattern editor's sample strip turned on its side. The Note and FX pages draw four to a step, the way the strip is four to a row. It reads at a glance, lines up with the pads, and costs no bitmap upload. System → **Lanes** switches to a waveform instead: a loop short enough that a pixel covers less than 512 frames (about eight seconds across the screen) is drawn from its samples like a sample editor; longer ones, and loops partly on the card, from a coarser peak table.
+
+## One loop: Pattern again, or S.Edit
+
+The Loops page is the overview. Press Pattern a second time (or S.Edit) and the selected loop gets the screen to itself: its bars large, its chain spelled out with the devices in use lit, and its eight steps written out underneath with whatever notes and effects they hold. Pressing a pad on another row, or Up / Down, moves the focus to that track; the pads keep working for all four.
+
+- The screen keys are the things you do to one loop: Overdub, Play / Stop, Mute, Undo, **Reverse**, Speed, **Zoom**, Level. The encoder turns Level, or Speed after pressing its key.
+- **Reverse** flips the tape's direction and keeps its speed. Every track has its own direction and speed, so one loop can run backwards at half speed under three that don't. A loop running backwards is marked `rev` on the Loops page. (Overdubbing still needs the tape forwards at x1.)
+- **Zoom** steps through x1, x2, x4, x8. Zoomed in, the view follows the head a half, quarter or eighth of the loop at a time, the strip under the lane shows which part it is, and the bars are measured again from the audio in view, so they show more the closer you get.
 
 ## Step locks: Note, FX1, FX2
 
@@ -138,7 +147,8 @@ A project is a folder on the card, `/Looper/01` … `/Looper/32`: one stereo 16-
 ## What isn't here yet
 
 - MIDI (clock in and out, foot-switch actions), the mic and FM radio as sources, codec gain control.
-- The pages behind Perform, S.Load, S.Play and S.Edit.
+- The pages behind Perform, S.Load and S.Play.
+- Editing in the one-loop view beyond what's there: trimming, moving the loop start, a cursor to place locks without leaving the page.
 - Steps finer than eighths. Eight a loop is coarse once a loop is more than a couple of bars; 16 and 32 with the strip as a window is the next step.
 - Morphing between scenes, and chaining them into an arrangement.
 - The plan's "hold a key and turn" gesture, and its single binding table that generates the control reference; the controls currently live in `source/ui/App.cpp` and the pages.
