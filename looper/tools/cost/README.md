@@ -37,6 +37,19 @@ make -C looper cost COST_ARGS="--only grain --blocks 96"
 
 The load log (the System page's Log key) writes `load_us` and `peak_us` once a second, with what each loop was using. Set up the same scenarios on a Tracker, and the log gives the real figure for each one. Three or four of those are enough to replace the guesses in the table above with numbers fitted to the hardware, and from then on this tool predicts the cost of a change before it's flashed.
 
+## From a session to an estimate: `--log`
+
+```
+python3 looper/tools/cost/cost.py looper/build-cost/cost.elf --log log001.csv
+```
+
+Give it a load log and it rebuilds every set-up the log passed through (which loops were playing, live or overdubbing, which devices were on, which sends were open), runs each in the emulator, and prints the estimate next to what the log measured.
+
+- **With a log from the simulator**, that's the answer to "what would the session I just played cost on an original Tracker": the simulator can't know, so its log has 0 for the load, and this fills it in.
+- **With a log from a Tracker**, it's the calibration: the last line is the measured load over the likely estimate. Near 1 means the model fits; anything else is the factor to correct it by.
+
+The log says which devices are on, not how every knob is set, so the rebuild uses middling values, and "Tape is on" is taken as Wow, the dearest thing Tape does.
+
 ## What it found, and what I fixed
 
 The first run said the full chain on four loops would break up on an original Tracker, and the profile said why. Four causes, each fixed in the engine and checked with this tool before and after:

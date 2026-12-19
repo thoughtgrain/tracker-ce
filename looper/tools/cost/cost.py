@@ -202,9 +202,10 @@ class Rig:
 
     def loops(self, count, blocks=172):
         """Record `count` loops of about half a second each; later ones close on the bar line."""
-        for track in range(count):
+        tracks = range(count) if isinstance(count, int) else count
+        for n, track in enumerate(tracks):
             self.post(RECORD, track)
-            self.run(blocks if track == 0 else blocks // 2)
+            self.run(blocks if n == 0 else blocks // 2)
             self.post(RECORD, track)
             for _ in range(4 * blocks):
                 if self.m.call('cost_state', track) == PLAYING:
@@ -293,14 +294,103 @@ def scenarios():
     ]
 
 
+def replay(args):
+    """Estimate every distinct set-up in a load log, next to what the log measured."""
+    import csv
+    rows = [r for r in csv.DictReader(l for l in open(args.log) if not l.startswith('#'))]
+    if not rows:
+        sys.exit('no rows in ' + args.log)
+
+    def key(row):
+        return tuple((row['t%d_state' % t], row['t%d_chain' % t], int(row['t%d_grain' % t]) > 0,
+                      int(row['t%d_mod' % t]) > 0, int(row['t%d_space' % t]) > 0) for t in range(1, 5))
+
+    # Runs of rows with the same set-up, in the order they happened.
+    runs = []
+    for row in rows:
+        if runs and runs[-1][0] == key(row):
+            runs[-1][1].append(row)
+        else:
+            runs.append((key(row), [row]))
+
+    estimates = {}
+
+    def estimate(k):
+        if k in estimates:
+            return estimates[k]
+        rig = Rig(args.elf)
+        looped = [t for t in range(4) if k[t][0] in 'PMOS']
+        rig.loops(looped)
+        for t in range(4):
+            state, chain_, grain, mod, space = k[t]
+            if state == 'V':
+                rig.param(t, 'live', 1)
+            if state == 'S':
+                rig.post(PLAYSTOP, t)
+            names = []
+            if 'T' in chain_: names.append('wow')   # the log can't say which tape knob: Wow is the dear one
+            if 'F' in chain_: names += ['filter', 'reso']
+            if 'C' in chain_: names += ['drive', 'crush']
+            if 'E' in chain_: names.append('echo')
+            if 'M' in chain_: names.append('motion')
+            if grain: names.append('grain')
+            if mod: names.append('mod')
+            if space: names.append('space')
+            values = dict(filter=('cutoff', 60), reso=('reso', 40), drive=('drive', 50), crush=('crush', 40),
+                          echo=('echo', 50), grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40))
+            for name in names:
+                if name == 'motion':
+                    rig.param(t, 'motion_depth', 60)
+                    rig.param(t, 'motion_target', 1)
+                else:
+                    rig.param(t, *values[name])
+            rig.run(1)
+        for t in range(4):
+            if k[t][0] in 'OR':
+                rig.post(RECORD, t)
+        rig.run(4)
+        measured, _ = rig.measure(args.blocks)
+        estimates[k] = {m: sum(r[m] for r in measured) / len(measured) for m in MODELS}
+        return estimates[k]
+
+    block_us = BLOCK_US
+    print('%s: %d rows, %d set-ups in a row\n' % (args.log, len(rows), len(runs)))
+    print('%9s %5s  %-31s %22s  %s' % ('from', 'rows', 'loops: state and chain', 'estimate low/likely/high', 'logged average, worst'))
+    ratios = []
+    for k, group in runs:
+        e = estimate(k)
+        load = sum(int(r['load_us']) for r in group) / len(group)
+        peak = max(int(r['peak_us']) for r in group)
+        over = sum(int(r['over']) for r in group)
+        text = ' '.join('%s:%s%s%s%s' % (s_, c, 'g' if g else '', 'm' if m else '', 's' if sp else '') for s_, c, g, m, sp in k)
+        logged = 'not measured (a simulator log)'
+        if load > 5:
+            logged = '%3.0f%%, %3.0f%%%s' % (100 * load / block_us, 100 * peak / block_us, ', %d dropouts' % over if over else '')
+            if len(group) >= 3:
+                ratios.append(load / e['likely'])
+        print('%8.0fs %5d  %-31s %6.0f%% / %3.0f%% / %3.0f%%   %s' % (
+            int(group[0]['ms']) / 1000, len(group), text, *(100 * e[m] / block_us for m in MODELS), logged))
+        sys.stdout.flush()
+    if ratios:
+        ratios.sort()
+        print('\nMeasured against the likely estimate: median %.2f, from %.2f to %.2f over %d set-ups.' % (
+            ratios[len(ratios) // 2], ratios[0], ratios[-1], len(ratios)))
+        print('A median near 1 means the model fits; otherwise it is the factor to put the estimates right by.')
+    else:
+        print('\nThis log has no measured load (the simulator writes 0), so there is nothing to compare with yet.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('elf')
     parser.add_argument('--blocks', type=int, default=48, help='blocks measured per scenario')
     parser.add_argument('--csv', help='write every scenario as a row')
     parser.add_argument('--profile', action='store_true', help='under each scenario, the functions that cost the most')
+    parser.add_argument('--log', help='a load log from the System page: estimate each set-up in it, next to what it measured')
     parser.add_argument('--only', help='run scenarios whose name contains this')
     args = parser.parse_args()
+    if args.log:
+        return replay(args)
 
     print('Estimated cost of one audio block on the original Tracker (%d Hz Cortex-M4, %.0f us a block).' % (CPU_HZ, BLOCK_US))
     print('An estimate from emulated code, not a measurement on a device.\n')

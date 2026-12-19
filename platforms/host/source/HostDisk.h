@@ -19,6 +19,18 @@ bool isOpen();
 // Pulls the card out or puts it back (FileSystemImpl notices on its next update()).
 void setInserted(bool inserted);
 
+// How fast the card is, for headless runs. Without this a read or write takes no simulated
+// time at all, which no card manages: the firmware's streaming and saving then look better
+// than they are. Speeds are KB/s (0 = instant, the default), `commandUs` is the fixed cost of
+// each read or write command, and `stallMs` is a pause after every `stallEveryKb` written,
+// the way a card stops to tidy itself. Audio blocks fall due during the wait, as they do on
+// the device, where the audio interrupt runs over the main loop's card access.
+void setSpeed(uint32_t readKbs,
+              uint32_t writeKbs,
+              uint32_t commandUs = 0,
+              uint32_t stallMs = 0,
+              uint32_t stallEveryKb = 2048);
+
 // Makes a new FAT image of `sizeMb` and copies a folder into it (the folder's contents become
 // the card's root). Used for --make-card. Prints what it does; false on any failure.
 bool makeImage(const std::string& imagePath, uint32_t sizeMb, const std::string& fromFolder);

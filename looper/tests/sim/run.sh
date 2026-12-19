@@ -6,7 +6,8 @@
 # tour.txt  walks every page on a build with the Tracker's real memory size, and runs the
 #           load log, which has to come out of the card well formed.
 # long.txt  records a loop longer than memory on a build with 4 MB, saves it, clears, loads
-#           it back and plays it: the audio must have no holes anywhere.
+#           it back and plays it, on a card with a real card's speed: the audio must have no
+#           holes anywhere.
 # locks.txt sets step locks and a scene, saves, clears, loads and saves again: the settings
 #           file has to hold them, and come out the same the second time.
 set -euo pipefail
@@ -35,7 +36,9 @@ mkdir -p "$out/locks/card"
 "$sim" --extract-card "$out/locks.img" --to "$out/locks/card" >/dev/null
 
 "$small" --make-card "$out/long.img" --from "$out/card" --size 128 >/dev/null
-"$small" --card "$out/long.img" --headless --script "$here/long.txt" --out "$out/long"
+# A modest card, not an instant one: 4 MB/s reads, 2 MB/s writes, 0.3 ms a command and a
+# 120 ms pause after every 2 MB written. The loop has to play without holes on that.
+"$small" --card "$out/long.img" --headless --card-speed 4000,2000,300,120 --script "$here/long.txt" --out "$out/long"
 mkdir -p "$out/long/card"
 "$small" --extract-card "$out/long.img" --to "$out/long/card" >/dev/null
 
