@@ -51,6 +51,9 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     pager_.init(&engine_, reels_.init(platform->getFileSystem()) ? &reels_ : nullptr);
     project_.init(&ui_, platform->getFileSystem(), &pager_);
     system_.setPager(&pager_);
+    log_.init("Tracker Looper " LOOPER_VERSION,
+              (bytes - scratchBytes - Engine::reservedBytes()) / 4);
+    system_.setLog(&log_);
     file_.init(&project_);
     system_.init("Tracker Looper " LOOPER_VERSION, bytes - scratchBytes, scratch + ((HomePage::kScratchBytes + 3) & ~3u));
 
@@ -71,6 +74,11 @@ void App::event(EventKind kind, uint8_t index)
     eventWrite_.store(w + 1, std::memory_order_release);
 }
 
+namespace
+{
+constexpr uint32_t kBlockUs = (uint32_t)((float)kBlock * 1000000.0f / kSampleRate);
+}
+
 void App::render(const int16_t* input, int16_t* left, int16_t* right)
 {
     Timer* timer = ui_.platform != nullptr ? ui_.platform->getTimer() : nullptr;
@@ -83,6 +91,14 @@ void App::render(const int16_t* input, int16_t* left, int16_t* right)
         ui_.audioUs.store(audioSum_ >> 6, std::memory_order_relaxed);
         if (took > ui_.audioPeakUs.load(std::memory_order_relaxed))
             ui_.audioPeakUs.store(took, std::memory_order_relaxed);
+        if (took > ui_.audioLogPeakUs.load(std::memory_order_relaxed))
+            ui_.audioLogPeakUs.store(took, std::memory_order_relaxed);
+        // Only this interrupt writes these two, so a plain load and store is enough.
+        ui_.audioBlocks.store(ui_.audioBlocks.load(std::memory_order_relaxed) + 1,
+                              std::memory_order_relaxed);
+        if (took > kBlockUs)
+            ui_.audioOver.store(ui_.audioOver.load(std::memory_order_relaxed) + 1,
+                                std::memory_order_relaxed);
     }
 }
 
@@ -118,6 +134,7 @@ void App::update()
     }
     pager_.update(ui_.nowMs);
     const bool busy = project_.update();
+    log_.update(ui_, &pager_, page_->title());
 
     // While a save, load or copy runs the panel is locked: the engine only promises a loop
     // stays where it is in memory while nobody records or undoes on it.

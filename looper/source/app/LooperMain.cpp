@@ -31,6 +31,44 @@ bool gReady = false;
 alignas(4) int16_t gInput[looper::kBlock * 2];
 bool gHaveInput = false;
 
+#if defined(__arm__)
+// The processor's RAM above the statics is one stretch shared by the heap, growing up from
+// the end of .bss, and the stack, growing down from the top (interrupts use the same stack).
+// Filling it with a pattern at start-up shows afterwards how far either has ever reached,
+// which is the number that says how close the looper comes to running out.
+extern "C"
+{
+    extern unsigned long _ebss;
+    extern unsigned long _estack;
+    extern char* __brkval;
+}
+constexpr uint32_t kPaint = 0xC0DEC0DEu;
+
+void paintRam()
+{
+    uint32_t* word = (uint32_t*)(((uintptr_t)__brkval + 3u) & ~(uintptr_t)3u);
+    // Stops well short of this function's own frame; an interrupt arriving meanwhile only
+    // writes above the part still to be filled or leaves its marks, which is what's wanted.
+    uint32_t* end = (uint32_t*)__builtin_frame_address(0) - 128;
+    while (word < end)
+        *word++ = kPaint;
+}
+
+bool probeRam(looper::Ui::Ram& ram)
+{
+    const uintptr_t heapEnd = ((uintptr_t)__brkval + 3u) & ~(uintptr_t)3u;
+    const uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    const uint32_t* word = (const uint32_t*)heapEnd;
+    while ((uintptr_t)word < here && *word == kPaint)
+        word++;
+    ram.total = (uint32_t)((uintptr_t)&_estack - (uintptr_t)&_ebss);
+    ram.heap = (uint32_t)((uintptr_t)__brkval - (uintptr_t)&_ebss);
+    ram.gap = (uint32_t)(here - heapEnd);
+    ram.untouched = (uint32_t)((uintptr_t)word - heapEnd);
+    return true;
+}
+#endif
+
 void startDisplay(Platform* platform)
 {
     // Called early in hardware bring-up, before the card and the rest: black, then on.
@@ -47,6 +85,10 @@ class LooperImpl final : public Tracker
     void init(Platform* platform) override
     {
         platform_ = platform;
+#if defined(__arm__)
+        paintRam();
+        gApp.setRamProbe(probeRam);
+#endif
         gApp.init(platform, gMemory, sizeof(gMemory));
         gReady = true;
     }

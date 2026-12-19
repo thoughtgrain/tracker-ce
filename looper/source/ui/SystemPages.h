@@ -2,6 +2,7 @@
 #ifndef LOOPER_SYSTEM_PAGES_H_
 #define LOOPER_SYSTEM_PAGES_H_
 
+#include "LoadLog.h"
 #include "Project.h"
 
 namespace looper
@@ -41,6 +42,7 @@ class SystemPage final : public Page
         buffer_ = buffer;
     }
     void setPager(Pager* pager) { pager_ = pager; }
+    void setLog(LoadLog* log) { log_ = log; }
     const char* title() const override { return "System"; }
     void enter(Ui&) override;
     bool key(Ui&, int index, bool down) override;
@@ -61,6 +63,10 @@ class SystemPage final : public Page
 
     void testCard(Ui&);
     Pager* pager_ = nullptr;
+    LoadLog* log_ = nullptr;
+    Ui::Ram ram_;
+    uint32_t ramMs_ = 0;
+    bool ramKnown_ = false;
     uint8_t* buffer_ = nullptr;
     uint32_t writeKbs_ = 0, readKbs_ = 0; // 0 until the test has run
     bool testFailed_ = false;

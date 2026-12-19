@@ -12,10 +12,10 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 | :--- | :--- |
 | Engine tests on the host (ASan, UBSan, `-Werror`) | 187 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches, all seven Mod types |
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
-| Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page |
+| Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page, and the load log it switches on comes off the card well formed |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
 | Simulator: long loop (`tests/sim/long.txt`) | 40 s recorded into 15 s of memory, saved, cleared, loaded, played: no holes in the audio or the saved WAV |
-| ARM build, original Tracker | Flash 227 KB of 1 MB, RAM 129 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
+| ARM build, original Tracker | Flash 231 KB of 1 MB, RAM 133 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
 | On a Tracker | **Not done.** Boot, display, pads, codec levels, CPU load and SD speed are all unmeasured |
 
 The simulated hardware is the Tracker+ board (that's what `platforms/host` models). The looper only talks to the `Platform` interface, which is the same on both, but "it works in the simulator" is not "it works on an OG".
@@ -24,9 +24,34 @@ The simulated hardware is the Tracker+ board (that's what `platforms/host` model
 
 1. **Does it boot and draw.** If the screen stays black, use the Tracker's own firmware recovery (the pinhole) and flash the tracker firmware again; nothing here touches the bootloader.
 2. **System page → Card test.** It measures your card's read and write speed. One stereo track is 172 KB/s; the number tells you how many long tracks the card can feed.
-3. **CPU.** Four tracks with every device on is a lot of float maths for a 180 MHz Cortex-M4 reading from SDRAM. The System page has an **Audio load** row for this: how much of each audio block's time the looper used, averaged, and the worst block since you opened the page. Anything near 100% is a dropout. I'd read it with four loops playing, then with Grain on all four, then with a Mod send open. It reads 0% in the simulator, which doesn't model the processor's speed.
+3. **CPU.** Four tracks with every device on is a lot of float maths for a 180 MHz Cortex-M4 reading from SDRAM. The System page has an **Audio load** row for this: how much of each audio block's time the looper used, averaged, and the worst block since you opened the page. Anything near 100% is a dropout. I'd read it with four loops playing, then with Grain on all four, then with a Mod send open. It reads 0% in the simulator, which doesn't model the processor's speed. Better than reading it: switch the **Log** on (next section) and send me the file.
 4. **Latency.** Input page → Latency moves overdubs earlier by the codec's round trip. It's 0 until someone measures it.
 5. **Input level.** Line in is set to the codec's lowest gain step. That may be too quiet.
+
+### The load log
+
+The numbers on the System page are a glance. To tune this firmware I need the record: what the load was, and what was running when it was that. So the System page has a **Log** key (the third screen key).
+
+- **Log** starts it; the key stays lit and reads **Stop log**. Then play the looper the way you would: record, turn devices on, hold Perform pads, go to other pages. It keeps logging wherever you are.
+- **Mark** (the fourth key, there while the log is on) puts a mark in the log. Press it when you hear a click or a dropout, so I can find the second it happened.
+- **Stop log** ends it. The file is `/Looper/Logs/log001.csv` on the card, the next free number each time; an old log is never written over.
+
+Once a second it writes one row:
+
+| Columns | What they say |
+| :--- | :--- |
+| `load_us`, `peak_us` | The average time an audio block took and the longest in that second, in microseconds. A block lasts 2,901 µs, written at the top of the file as `block_us` |
+| `over`, `blocks` | Blocks that took longer than a block lasts (each one is a dropout), and how many blocks ran. About 344 a second when none were missed |
+| `free_frames` | Loop memory left, in frames |
+| `heap`, `ram_gap`, `ram_untouched` | The processor's own RAM, in bytes: the heap's size, the room between the heap and the stack right now, and how much of that room nothing has ever written to since start-up. The last one is the real margin. It's also on the System page as **RAM** on a device |
+| `screen_words`, `drop_cmd`, `drop_frame` | The size of the last display list, and commands or frames that were dropped |
+| `card_ms`, `card_gaps`, `card_errors` | What the log's own last write to the card took, and the long-loop gaps and card errors so far |
+| `mod_type`, `marks`, `page` | Which Mod is selected, how many marks so far, and the page on screen |
+| `t1_state` … `t4_away` | For each loop: what it's doing (empty, live, recording, playing, muted, overdubbing, stopped), which chain devices are on (`T-F-E-` is Tape, Filter and Echo), its length, its grain mix and its Mod and Space sends, the Perform effects held on it, and how much of it is on the card |
+
+**How it stays out of its own measurements.** Rows wait in memory and go to the card ten at a time, from the main loop, never from the audio interrupt, so the log can't add to `load_us`. The file is opened and closed for each write, so if the looper freezes or you pull the power, everything up to the last ten seconds is on the card: the log matters most exactly when things go wrong. The one place it can show up is a long loop streaming from the same card, and `card_ms` is there so that can be told apart.
+
+The RAM columns are 0 in the simulator, which has no heap and stack to measure. On the device the free RAM is filled with a pattern at start-up, and the measurement is how much of the pattern is still there.
 
 ## Build it
 

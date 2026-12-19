@@ -23,6 +23,8 @@ class App
     App();
     // `memory` is the loop RAM: 4-byte aligned, never freed.
     void init(Platform* platform, uint8_t* memory, uint32_t bytes);
+    // How this build measures the processor's RAM, if it can. Set before init.
+    void setRamProbe(bool (*probe)(Ui::Ram&)) { ui_.ram = probe; }
     void update();
 
     // Audio interrupt. The block is timed so the System page can say how much of the
@@ -56,6 +58,7 @@ class App
     Project project_;
     Pager pager_;
     CardReels reels_;
+    LoadLog log_;
 
     HomePage home_;
     ChainPage chain_;

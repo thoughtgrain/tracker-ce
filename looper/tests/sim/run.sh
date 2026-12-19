@@ -3,7 +3,8 @@
 #
 #   looper/tests/sim/run.sh [output-dir]
 #
-# tour.txt  walks every page on a build with the Tracker's real memory size.
+# tour.txt  walks every page on a build with the Tracker's real memory size, and runs the
+#           load log, which has to come out of the card well formed.
 # long.txt  records a loop longer than memory on a build with 4 MB, saves it, clears, loads
 #           it back and plays it: the audio must have no holes anywhere.
 # locks.txt sets step locks and a scene, saves, clears, loads and saves again: the settings
@@ -24,6 +25,9 @@ small="$looper/host/build-small/looper-sim"
 
 "$sim" --make-card "$out/tour.img" --from "$out/card" --size 64 >/dev/null
 "$sim" --card "$out/tour.img" --headless --script "$here/tour.txt" --out "$out/tour"
+
+mkdir -p "$out/tour/card"
+"$sim" --extract-card "$out/tour.img" --to "$out/tour/card" >/dev/null
 
 "$sim" --make-card "$out/locks.img" --from "$out/card" --size 64 >/dev/null
 "$sim" --card "$out/locks.img" --headless --script "$here/locks.txt" --out "$out/locks"
@@ -68,6 +72,15 @@ sounding(out + '/tour/mix.wav', 2.9)
 holes(out + '/long/long-play.wav', 41)             # the long loop, played from memory and card
 holes(out + '/long/card/Looper/05/track1.wav', 39)  # the project file a save wrote
 holes(out + '/long/long-loaded.wav', 41)           # the same loop after clear and load
+
+# The load log the tour switched on: a header, then rows that all have the header's columns,
+# one of them after the mark, and loops showing as playing.
+log = [l for l in open(out + '/tour/card/Looper/Logs/log001.csv').read().split('\n') if l and not l.startswith('#')]
+names, rows = log[0].split(','), [l.split(',') for l in log[1:]]
+ok = len(rows) >= 5 and all(len(r) == len(names) for r in rows) and rows[-1][names.index('marks')] == '1' \
+    and any(r[names.index('t1_state')] == 'P' for r in rows) and all(int(r[names.index('blocks')]) > 300 for r in rows[1:])
+failed = failed or not ok
+print('%s load log: %d columns, %d rows' % ('ok  ' if ok else 'FAIL', len(names), len(rows)))
 
 # The project written before the clear and the one written after the load.
 first = open(out + '/locks/card/Looper/03/project.txt').read()

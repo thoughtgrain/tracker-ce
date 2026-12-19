@@ -181,6 +181,10 @@ screenshot 38-space-mod.png
 press config
 wait 2200
 screenshot 39-system.png
+# The load log: on here, left running through the Perform section, marked and stopped below.
+press s3
+wait 3200
+screenshot 40-logging.png
 # Perform: columns are effects, each pointed at its loops.
 # Repeat (column 1) on loop 1 only; Filter (column 5) on loops 2 and 3, left on; an echo throw
 # held on everything; the last column turned to another effect.
@@ -212,6 +216,9 @@ press delete
 wait 100
 # The one-loop page as rounded bars instead of the waveform.
 press config
+press s4
+wait 1200
+press s3
 press s2
 press pattern
 press pattern

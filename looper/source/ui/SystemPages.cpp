@@ -201,6 +201,20 @@ bool SystemPage::key(Ui& ui, int index, bool down)
         ui.setGlobal(kLaneStyle, ui.globals[kLaneStyle] ? 0 : 1);
         return true;
     }
+    if (index == 2)
+    {
+        if (log_->on())
+            log_->stop(ui);
+        else
+            log_->start(ui);
+        return true;
+    }
+    if (index == 3 && log_->on())
+    {
+        log_->mark();
+        ui.say("Marked in the log");
+        return true;
+    }
     if (index != 7)
         return false;
     if (count_ == 0)
@@ -321,6 +335,27 @@ void SystemPage::draw(Ui& ui)
                  (unsigned)(peak * 100 / blockUs));
         row("Audio load", text);
     }
+    // Measuring walks the free RAM, so it's done every couple of seconds, not every frame.
+    if (ui.ram != nullptr && (ramMs_ == 0 || ui.nowMs - ramMs_ > 2000))
+    {
+        ramMs_ = ui.nowMs | 1;
+        ramKnown_ = ui.ram(ram_);
+    }
+    const Ui::Ram& ram = ram_;
+    if (ramKnown_)
+    {
+        snprintf(text,
+                 sizeof(text),
+                 "%u KB never used, of %u",
+                 (unsigned)(ram.untouched / 1024),
+                 (unsigned)(ram.total / 1024));
+        row("RAM", text);
+    }
+    if (log_->on())
+        snprintf(text, sizeof(text), "%s, %u s", log_->name(), (unsigned)log_->rows());
+    else
+        snprintf(text, sizeof(text), "Off");
+    row("Log", text);
     row("SD card", ui.platform->getFileSystem()->isSdCardInserted() ? "In" : "None");
     snprintf(text, sizeof(text), "%u of 2040 words", (unsigned)g.lastWords());
     row("Screen", text);
@@ -388,6 +423,10 @@ void SystemPage::labels(Ui& ui, char text[8][14], bool lit[8])
     const bool live = armed_ && ui.nowMs - armedMs_ < 3000;
     copyLabel(text[0], "Card test");
     copyLabel(text[1], ui.globals[kLaneStyle] ? "Loop: wave" : "Loop: bars");
+    copyLabel(text[2], log_->on() ? "Stop log" : "Log");
+    lit[2] = log_->on();
+    if (log_->on())
+        copyLabel(text[3], "Mark");
     copyLabel(text[7], live ? "Sure?" : "Flash");
     lit[7] = live;
 }

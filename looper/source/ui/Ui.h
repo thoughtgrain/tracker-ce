@@ -78,6 +78,21 @@ struct Ui
     // worst since the System page last looked. Written in the interrupt.
     std::atomic<uint32_t> audioUs{ 0 };
     std::atomic<uint32_t> audioPeakUs{ 0 };
+    // For the load log: the worst block since its last row, how many blocks have run, and how
+    // many of them took longer than a block lasts (each of those is a dropout).
+    std::atomic<uint32_t> audioLogPeakUs{ 0 };
+    std::atomic<uint32_t> audioBlocks{ 0 };
+    std::atomic<uint32_t> audioOver{ 0 };
+
+    // The processor's own RAM, in bytes, where the build can measure it (the device can, the
+    // simulator can't). `total` is what the heap and the stack share; `gap` is what lies
+    // between them now; `untouched` is what neither has written since start-up, which is the
+    // real margin.
+    struct Ram
+    {
+        uint32_t total = 0, heap = 0, gap = 0, untouched = 0;
+    };
+    bool (*ram)(Ram&) = nullptr;
 
     char hint[64] = "";
     uint32_t hintUntilMs = 0;
