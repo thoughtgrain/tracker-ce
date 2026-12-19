@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace
 {
@@ -20,6 +21,71 @@ bool gRecordingOn = false;
 int gPeak = 0;
 float gToneHz = 0.0f, gToneLevel = 0.0f;
 double gTonePhase = 0.0, gTonePhaseRight = 0.0;
+
+// Input patterns: 0 none, 1 beat, 2 pluck. Eighth notes at 120 bpm are 11,025 frames.
+int gPattern = 0;
+uint64_t gPatternFrame = 0;
+uint32_t gNoise = 0x1234567u;
+float gNoiseBefore = 0.0f;
+double gKickPhase = 0.0, gPluckPhase = 0.0;
+constexpr uint32_t kEighth = 11025;
+
+float noise()
+{
+    gNoise = gNoise * 1664525u + 1013904223u;
+    return (float)(int32_t)gNoise * (1.0f / 2147483648.0f);
+}
+
+void patternSample(float& left, float& right)
+{
+    const uint32_t eighth = (uint32_t)(gPatternFrame / kEighth) % 8;
+    const float t = (float)(gPatternFrame % kEighth) / 44100.0f; // since this eighth started
+    left = right = 0.0f;
+    if (gPattern == 1)
+    {
+        static const bool kKick[8] = { true, false, false, true, true, false, false, false };
+        static const bool kSnare[8] = { false, false, true, false, false, false, true, true };
+        if (kKick[eighth])
+        {
+            if (gPatternFrame % kEighth == 0)
+                gKickPhase = 0.0;
+            gKickPhase += (45.0 + 120.0 * std::exp(-t * 30.0)) / 44100.0;
+            const float kick =
+              (float)std::sin(gKickPhase * 6.283185307179586) * std::exp(-t * 9.0f);
+            left += kick;
+            right += kick;
+        }
+        const float n = noise();
+        if (kSnare[eighth])
+        {
+            const float snare =
+              n * std::exp(-t * 18.0f) * 0.55f +
+              (float)std::sin(t * 190.0 * 6.283185307179586) * std::exp(-t * 26.0f) * 0.4f;
+            left += snare * 0.8f;
+            right += snare;
+        }
+        // Hats: the noise with its lows taken out, short, louder off the beat.
+        const float hat = (n - gNoiseBefore) * std::exp(-t * ((eighth & 1) ? 35.0f : 70.0f)) *
+                          ((eighth & 1) ? 0.22f : 0.12f);
+        gNoiseBefore = n;
+        left += hat;
+        right += hat * 0.6f;
+    }
+    else if (gPattern == 2)
+    {
+        static const float kRatio[8] = { 1.0f, 1.5f, 2.0f, 1.5f, 1.25f, 1.5f, 2.0f, 3.0f };
+        gPluckPhase += 110.0 * kRatio[eighth] / 44100.0;
+        gPluckPhase -= std::floor(gPluckPhase);
+        float v = 0.0f;
+        for (int k = 1; k <= 5; k++)
+            v += (float)std::sin(gPluckPhase * k * 6.283185307179586) *
+                 std::exp(-t * 3.5f * (float)k) / (float)k;
+        const float attack = t < 0.004f ? t / 0.004f : 1.0f;
+        left = v * attack * ((eighth & 1) ? 0.7f : 1.0f);
+        right = v * attack * ((eighth & 1) ? 1.0f : 0.7f);
+    }
+    gPatternFrame++;
+}
 
 void put16(FILE* f, uint16_t v)
 {
@@ -44,6 +110,15 @@ void setInputTone(float hz, float level)
 {
     gToneHz = hz;
     gToneLevel = level;
+    gPattern = 0;
+}
+
+void setInputPattern(const char* name, float level)
+{
+    gPattern = strcmp(name, "beat") == 0 ? 1 : (strcmp(name, "pluck") == 0 ? 2 : 0);
+    gPatternFrame = 0;
+    gToneHz = 0.0f;
+    gToneLevel = level;
 }
 
 void renderBlock()
@@ -53,7 +128,16 @@ void renderBlock()
     for (int i = 0; i < hostRuntime::kBlockSamples; i++)
     {
         int16_t left = 0, right = 0;
-        if (gToneHz > 0.0f)
+        if (gPattern != 0)
+        {
+            float l, r;
+            patternSample(l, r);
+            l = std::fmax(-1.0f, std::fmin(1.0f, l * gToneLevel));
+            r = std::fmax(-1.0f, std::fmin(1.0f, r * gToneLevel));
+            left = (int16_t)(l * 32767.0f);
+            right = (int16_t)(r * 32767.0f);
+        }
+        else if (gToneHz > 0.0f)
         {
             left = (int16_t)(std::sin(gTonePhase * 6.283185307179586) * gToneLevel * 32767.0);
             right = (int16_t)(std::sin(gTonePhaseRight * 6.283185307179586) * gToneLevel * 32767.0);

@@ -1,47 +1,21 @@
 # A walk through the looper: record, overdub, a second track, every page.
 wait 400
 screenshot 01-empty.png
-input 220 0.4
+input beat 0.7
 press pad0
-wait 250
-input 220 0.12
-wait 250
-input 330 0.3
-wait 250
-input 330 0.06
-wait 250
-input 165 0.45
-wait 250
-input 165 0.15
-wait 250
-input 220 0.3
-wait 250
-input 220 0.08
-wait 250
+wait 2000
 press pad0
 wait 300
 screenshot 02-first-loop.png
-input 330 0.3
+input 330 0.06
 press pad0
 wait 1500
 screenshot 03-overdub.png
 press pad0
 wait 600
-input 110 0.4
+input pluck 0.6
 press pad12
-wait 500
-input 110 0.1
-wait 500
-input 147 0.35
-wait 500
-input 147 0.05
-wait 500
-input 98 0.4
-wait 500
-input 98 0.12
-wait 500
-input 110 0.25
-wait 500
+wait 3500
 screenshot 04-second-recording.png
 press pad12
 wait 2500

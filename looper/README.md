@@ -96,6 +96,8 @@ A chain page shows one device for all four tracks at once: rows are tracks, colu
 
 Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
 
+**The lanes are the audio.** A loop short enough that a pixel covers less than 512 frames (about eight seconds across the screen) is drawn from its samples, lowest and highest per column, like a sample editor. Longer loops, and loops that are partly on the card, are drawn from a peak table instead, which is coarser and symmetric.
+
 ## Step locks: Note, FX1, FX2
 
 This is the part that's borrowed from what the Tracker is. A tracker row has a note and two effects; here a loop is eight steps (the same eighths the pad strip shows) and each step can hold a note and two effects. They're written on a spot in the loop and act every time the loop passes through it. Nothing is rendered into the audio: take a lock off and the step is what you recorded.

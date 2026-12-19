@@ -211,8 +211,11 @@ bool Script::run(const Command& c, uint64_t nowMs)
     }
     else if (c.verb == "input")
     {
-        const float hz = strtof(c.arg.c_str(), nullptr);
-        hostAudio::setInputTone(hz, c.arg2.empty() ? 0.5f : strtof(c.arg2.c_str(), nullptr));
+        const float level = c.arg2.empty() ? 0.5f : strtof(c.arg2.c_str(), nullptr);
+        if (c.arg == "beat" || c.arg == "pluck")
+            hostAudio::setInputPattern(c.arg.c_str(), level);
+        else
+            hostAudio::setInputTone(strtof(c.arg.c_str(), nullptr), level);
     }
     else if (c.verb == "card")
     {

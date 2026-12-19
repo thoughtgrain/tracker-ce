@@ -52,7 +52,19 @@ def holes(path, least_seconds):
     failed = failed or not ok
     print('%s %s: %.1f s, %d silent windows' % ('ok  ' if ok else 'FAIL', path[len(out) + 1:], n / 44100, len(quiet)))
 
-holes(out + '/tour/mix.wav', 2.9)
+# The tour records a drum pattern, which has real gaps between hits: only its length and that
+# it's mostly sound are checked.
+def sounding(path, least_seconds):
+    global failed
+    w = wave.open(path)
+    n = w.getnframes()
+    data = struct.unpack('<%dh' % (2 * n), w.readframes(n))
+    windows = [max(abs(x) for x in data[2 * i:2 * (i + 4410):7]) >= 500 for i in range(0, n - 4410, 4410)]
+    ok = n >= least_seconds * 44100 and sum(windows) * 2 > len(windows)
+    failed = failed or not ok
+    print('%s %s: %.1f s, sound in %d of %d windows' % ('ok  ' if ok else 'FAIL', path[len(out) + 1:], n / 44100, sum(windows), len(windows)))
+
+sounding(out + '/tour/mix.wav', 2.9)
 holes(out + '/long/long-play.wav', 41)             # the long loop, played from memory and card
 holes(out + '/long/card/Looper/05/track1.wav', 39)  # the project file a save wrote
 holes(out + '/long/long-loaded.wav', 41)           # the same loop after clear and load

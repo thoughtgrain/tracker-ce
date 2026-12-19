@@ -27,6 +27,9 @@ bool isRecording();
 // What's "plugged into" the line input: a sine at `hz` (the right channel a fifth above, so
 // stereo mistakes show), or silence for 0. `level` is 0..1 of full scale.
 void setInputTone(float hz, float level);
+// Something that looks and sounds like playing rather than a test tone, at 120 bpm:
+// "beat" is a kick, snare and hat pattern, "pluck" a decaying arpeggio. Anything else is off.
+void setInputPattern(const char* name, float level);
 // Peak level of the last block, 0..32768 (the headless runner prints it).
 int peak();
 } // namespace hostAudio

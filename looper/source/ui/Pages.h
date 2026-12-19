@@ -36,6 +36,7 @@ class HomePage final : public Page
 
   private:
     void buildLane(Ui&, int track);
+    bool buildLaneFromSamples(Ui&, int track, uint32_t length, uint32_t frames);
     uint32_t span(Ui&, int track) const;
 
     uint8_t* bits_ = nullptr;

@@ -1,5 +1,6 @@
 #include "Pages.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -81,13 +82,84 @@ uint32_t HomePage::span(Ui& ui, int track) const
     return window;
 }
 
+// A lane short enough that a pixel is less than one peak cell is drawn from the audio itself:
+// the lowest and highest sample of each column, the way a sample editor draws a waveform. The
+// peak table (one loudest value per 512 frames, no sign) is for loops too long for that, and
+// for audio that's on the card rather than in memory.
+bool HomePage::buildLaneFromSamples(Ui& ui, int track, uint32_t length, uint32_t frames)
+{
+    if (frames / kLaneWidth >= Engine::kPeakFrames || frames < (uint32_t)kLaneWidth)
+        return false;
+    // A gentle curve, so quiet playing is visible without flattening loud playing into a bar.
+    static uint8_t curve[129];
+    if (curve[128] == 0)
+    {
+        for (int i = 0; i <= 128; i++)
+            curve[i] =
+              (uint8_t)(powf((float)i / 128.0f, 0.6f) * (float)(kLaneHeight / 2 - 1) + 0.5f);
+    }
+    const Engine& engine = *ui.engine;
+    const int middle = kLaneHeight / 2;
+    // At most 48 samples a column: enough to catch the shape, cheap enough for one pass.
+    const uint32_t perColumn = frames / kLaneWidth;
+    const uint32_t stride = perColumn / 48 + 1;
+    int prevTop = middle, prevBottom = middle;
+    for (int x = 0; x < kLaneWidth; x++)
+    {
+        const uint32_t from = (uint32_t)((uint64_t)x * frames / kLaneWidth);
+        uint32_t to = (uint32_t)((uint64_t)(x + 1) * frames / kLaneWidth);
+        if (from >= length)
+            break;
+        if (to > length)
+            to = length;
+        int low = 32767, high = -32768;
+        for (uint32_t f = from; f < to; f += stride)
+        {
+            const uint16_t chunk = engine.chunkOf(track, f >> kChunkShift);
+            if (chunk == kNoChunk)
+                return false; // part of the loop is on the card: use the peak table
+            const int16_t* frame = engine.chunkMemory(chunk) + 2 * (f & kChunkMask);
+            const int v = (frame[0] + frame[1]) / 2;
+            low = v < low ? v : low;
+            high = v > high ? v : high;
+        }
+        if (low > high)
+            continue;
+        auto row = [&](int v)
+        {
+            const int h = curve[(v < 0 ? -v : v) >> 8];
+            return v < 0 ? middle + h : middle - h;
+        };
+        int top = row(high), bottom = row(low);
+        // Joined to the column before, so a slow wave is a line and not a row of dots.
+        if (x > 0)
+        {
+            if (top > prevBottom)
+                top = prevBottom;
+            if (bottom < prevTop)
+                bottom = prevTop;
+        }
+        prevTop = row(high);
+        prevBottom = row(low);
+        const uint8_t mask = (uint8_t)(0x80 >> (x & 7));
+        for (int y = top; y <= bottom; y++)
+            bits_[y * kLaneStride + (x >> 3)] |= mask;
+    }
+    return true;
+}
+
 void HomePage::buildLane(Ui& ui, int track)
 {
     memset(bits_, 0, kLaneBytes);
     const uint32_t length = ui.engine->track(track).length.load();
     const uint32_t frames = span_[track];
-    if (length > 0 && frames > 0)
+    if (length > 0 && frames > 0 && buildLaneFromSamples(ui, track, length, frames))
     {
+        // drawn
+    }
+    else if (length > 0 && frames > 0)
+    {
+        memset(bits_, 0, kLaneBytes);
         const uint8_t* peaks = ui.engine->peaks(track);
         const uint32_t cells = (length + Engine::kPeakFrames - 1) >> Engine::kPeakShift;
         const uint32_t spanCells = (frames + Engine::kPeakFrames - 1) >> Engine::kPeakShift;
