@@ -64,6 +64,7 @@ class App
     SystemPage system_;
     StepsPage steps_;
     ScenePage scenes_;
+    PerformPage perform_;
     FocusPage focus_;
     Page* page_ = nullptr;
 

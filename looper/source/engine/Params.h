@@ -196,6 +196,24 @@ constexpr uint16_t fxWord(StepFx type, int value)
     return (uint16_t)(type << 8 | (value & 0xFF));
 }
 
+// -- punches ----------------------------------------------------------------------------------
+// What a hand can do to one loop while a pad is held: bits of a track's punch mask
+// (Engine::kSetPunch). They sit on top of the knobs and the step locks and are never stored.
+enum Punch : uint8_t
+{
+    kPunchReverse, // every step plays backwards, the steps still in order
+    kPunchHalf,    // every step at half speed, an octave down
+    kPunchRepeat2, // the step under the head when it's pressed is held, and its first half,
+    kPunchRepeat4, // quarter
+    kPunchRepeat8, // or eighth repeats
+    kPunchFilter,  // the filter closed
+    kPunchEcho,    // into the echo
+    kPunchSpace,   // into the reverb
+    kPunchCount
+};
+constexpr const char* kPunchNames[kPunchCount] = { "Reverse", "Half",   "Rpt 1/2", "Rpt 1/4",
+                                                   "Rpt 1/8", "Filter", "Echo",    "Space" };
+
 // -- scenes ------------------------------------------------------------------------------------
 constexpr int kScenes = 8;
 constexpr uint8_t kNoScene = 0xFF;

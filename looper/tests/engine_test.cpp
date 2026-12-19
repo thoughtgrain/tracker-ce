@@ -870,6 +870,108 @@ void testLive()
     }
 }
 
+void testPunches()
+{
+    printf("punches: what a held pad does to one loop, and that letting go puts it back\n");
+    const std::vector<int16_t> source = lockSource();
+    auto tape = [&](uint32_t i) { return (int)source[2 * (i % kLockLoop)]; };
+    const uint32_t L = kLockLoop, S = kStepFrames;
+    auto count = [&](Rig& rig, uint32_t from, uint32_t to, auto expect)
+    {
+        int bad = 0;
+        for (uint32_t i = from; i < to; i++)
+            bad += differs(rig.out[2 * i], expect(i)) ? 1 : 0;
+        return bad;
+    };
+    auto start = [&](Rig& rig, int mask)
+    {
+        loadLockLoop(rig, source);
+        rig.press(Engine::kSetPunch, 0, mask);
+        rig.press(Engine::kTransport);
+        rig.keep = true;
+    };
+    {
+        // Reverse held: every step backwards, the steps in order. Let go: the loop as it was.
+        Rig rig;
+        start(rig, 1 << kPunchReverse);
+        rig.run((int)(2 * L / 128));
+        // (Each step starts with the short crossfade where the head moves.)
+        int wrongInside = 0;
+        for (uint32_t i = L; i < 2 * L; i++)
+        {
+            const uint32_t step = (i - L) / S, into = i - L - step * S;
+            if (into >= 512)
+                wrongInside += differs(rig.out[2 * i], tape(step * S + S - 1 - into)) ? 1 : 0;
+        }
+        CHECK(wrongInside == 0);
+        rig.press(Engine::kSetPunch, 0, 0);
+        rig.run((int)(L / 128));
+        CHECK(count(rig, 2 * L + 512, 3 * L, [&](uint32_t i) { return tape(i); }) == 0);
+    }
+    {
+        // Half: every step from its start at half speed.
+        Rig rig;
+        start(rig, 1 << kPunchHalf);
+        rig.run((int)(2 * L / 128));
+        int bad = 0;
+        for (uint32_t i = L; i < 2 * L; i += 2)
+        {
+            const uint32_t step = (i - L) / S, into = i - L - step * S;
+            if (into >= 512)
+                bad += differs(rig.out[2 * i], tape(step * S + into / 2)) ? 1 : 0;
+        }
+        CHECK(bad == 0);
+        CHECK(rig.maxStep() < 1200); // step to step without a click
+    }
+    {
+        // Repeat pressed in the middle of step 2 and held through steps 3 and 4: the first
+        // half of step 2, over and over, in time with where the loop would have been.
+        Rig rig;
+        start(rig, 0);
+        const uint32_t press = L + 2 * S + 1280, release = L + 5 * S;
+        rig.run((int)(press / 128));
+        rig.press(Engine::kSetPunch, 0, 1 << kPunchRepeat2);
+        rig.run((int)((release - press) / 128));
+        rig.press(Engine::kSetPunch, 0, 0);
+        rig.run((int)(L / 128));
+        CHECK(count(rig, L, press, [&](uint32_t i) { return tape(i); }) == 0);
+        CHECK(count(rig,
+                    press + 512,
+                    release,
+                    [&](uint32_t i) { return tape(2 * S + (i - L - 2 * S) % (S / 2)); }) <
+              600); // all of it but the declick at each turn
+        CHECK(rig.engine->track(0).punch.load() == 0);
+        CHECK(count(rig, release + 512, release + L, [&](uint32_t i) { return tape(i); }) == 0);
+    }
+    {
+        // The knob punches: on a loop, and on a live track too.
+        Rig rig;
+        start(rig, 0);
+        rig.run((int)(2 * L / 128));
+        rig.press(Engine::kSetPunch, 0, 1 << kPunchFilter);
+        rig.run((int)(L / 128));
+        CHECK(count(rig, 2 * L + 512, 3 * L, [&](uint32_t i) { return tape(i); }) > 1000);
+        rig.press(Engine::kSetPunch, 0, 0);
+        rig.run((int)(2 * L / 128));
+        CHECK(count(rig, 4 * L, 5 * L, [&](uint32_t i) { return tape(i); }) == 0);
+
+        rig.hz = 3000.0;
+        rig.press(Engine::kSetParam, 1, kTapeLive, 1);
+        rig.press(Engine::kPlayStop, 0);
+        rig.run(200);
+        const size_t before = rig.out.size() / 2;
+        rig.run(100);
+        rig.press(Engine::kSetPunch, 1, 1 << kPunchFilter);
+        rig.run(200);
+        int open = 0, closed = 0;
+        for (size_t i = before; i < before + 100 * 128; i++)
+            open = std::max(open, std::abs((int)rig.out[2 * i]));
+        for (size_t i = before + 200 * 128; i < before + 300 * 128; i++)
+            closed = std::max(closed, std::abs((int)rig.out[2 * i]));
+        CHECK(open > 6000 && closed < open / 2);
+    }
+}
+
 int main()
 {
     testFreeTakeLoopsWithoutAClick();
@@ -885,6 +987,7 @@ int main()
     testScenes();
     testDirections();
     testLive();
+    testPunches();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

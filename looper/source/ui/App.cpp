@@ -74,6 +74,8 @@ void App::show(Page* page)
 {
     if (page_ != page)
     {
+        if (page_ != nullptr)
+            page_->leave(ui_);
         page_ = page;
         page_->enter(ui_);
     }
@@ -228,7 +230,7 @@ void App::handleButton(Button button, bool down)
         case kBtnCopy: project_.copyTrack(ui_.track); break;
 
         case kBtnInsert: later("Inserting into a loop"); break;
-        case kBtnPerform: later("Perform"); break;
+        case kBtnPerform: show(&perform_); break;
         case kBtnSampleLoad: later("Loading a WAV into a track"); break;
         case kBtnSamplePlay: later("One-shot samples"); break;
         default: break;

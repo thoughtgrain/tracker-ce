@@ -107,6 +107,7 @@ class Page
     virtual ~Page() = default;
     virtual const char* title() const = 0;
     virtual void enter(Ui&) {}
+    virtual void leave(Ui&) {} // another page is about to be shown
     // Each returns true if the control did something. False makes the app say so on screen:
     // no control is ever silently dead.
     virtual bool key(Ui&, int index, bool down) = 0; // the eight screen keys, 0..7

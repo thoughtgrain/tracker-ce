@@ -44,6 +44,7 @@ struct TrackView
     std::atomic<uint32_t> countIn{ 0 };  // frames of count-in left
     std::atomic<uint32_t> generation{ 0 }; // changes when the track is cleared
     std::atomic<uint32_t> underruns{ 0 };  // blocks the head spent on audio still on the card
+    std::atomic<uint8_t> punch{ 0 };       // Punch bits held on the track
     std::atomic<bool> live{ false };       // no loop: the input is playing through the chain
     std::atomic<bool> backward{ false };   // the head is moving towards the loop's start
     std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
@@ -104,6 +105,7 @@ class Engine
         kSceneStore,  // a = scene: keep the tracks' knobs, locks, mutes and play states
         kSceneLaunch, // a = scene: bring them back at the next bar line
         kSceneClear,  // a = scene
+        kSetPunch,    // track, a = mask of Punch bits held on that track right now
     };
 
     // Bytes of `memory` the engine keeps for itself before the loop pool starts.
@@ -219,6 +221,8 @@ class Engine
         bool stepRetouch = false; // a note or Reverse: the tape runs free for this step
         bool stepReverse = false;
         uint8_t stepRepeat = 0;
+        uint8_t punch = 0;        // Punch bits held
+        uint8_t punchStep = 0xFF; // the step a held Repeat keeps, 0xFF while none is held
         float stepRatio = 1.0f;
         uint32_t stepStart = 0, stepLength = 0;
         Param lockParam[2] = { kParamCount, kParamCount };

@@ -683,4 +683,154 @@ void ScenePage::leds(Ui& ui, uint8_t level[kTracks][8])
     loopLeds(ui, level);
 }
 
+// -- Perform -----------------------------------------------------------------------------------
+
+void PerformPage::send(Ui& ui, int track)
+{
+    ui.engine->post(Engine::kSetPunch, (uint8_t)track, held_[track] | latched_[track]);
+}
+
+void PerformPage::leave(Ui& ui)
+{
+    // A pad still down when the page changes would never be seen coming up.
+    for (int t = 0; t < kTracks; t++)
+    {
+        if (held_[t] != 0)
+        {
+            held_[t] = 0;
+            send(ui, t);
+        }
+    }
+}
+
+bool PerformPage::strip(Ui& ui, int track, int step, bool down)
+{
+    const uint8_t bit = (uint8_t)(1 << step);
+    if (down && ui.shift)
+        latched_[track] ^= bit;
+    else if (down)
+        held_[track] |= bit;
+    else
+        held_[track] &= (uint8_t)~bit;
+    send(ui, track);
+    return true;
+}
+
+bool PerformPage::key(Ui& ui, int index, bool down)
+{
+    // The screen keys leave a punch on for the selected track: a free hand.
+    if (down)
+    {
+        latched_[ui.track] ^= (uint8_t)(1 << index);
+        send(ui, ui.track);
+    }
+    return true;
+}
+
+bool PerformPage::button(Ui& ui, Button button, bool down)
+{
+    if (button != kBtnDelete)
+        return false;
+    if (down)
+    {
+        for (int t = 0; t < kTracks; t++)
+        {
+            latched_[t] = 0;
+            send(ui, t);
+        }
+        ui.say("Everything let go");
+    }
+    return true;
+}
+
+void PerformPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    g.colour(colour::kMid);
+    g.text(kFontRegular14,
+           Gfx::kWidth - 16,
+           kBodyTop + 8,
+           "Hold a pad.  Shift + pad leaves it on.  Delete lets go.",
+           kRight);
+
+    const int x0 = HomePage::kWaveX;
+    for (int t = 0; t < kTracks; t++)
+    {
+        const TrackView& view = ui.engine->track(t);
+        const int y = kRowTop + t * kRowStep;
+        const bool selected = t == ui.track;
+        const bool sounding = view.length.load() > 0 || view.live.load();
+        if (selected)
+        {
+            g.colour(colour::kPanel);
+            g.rect(0, y, Gfx::kWidth, kRowStep - 6);
+            g.colour(colour::kWhite);
+            g.rect(0, y, 4, kRowStep - 6);
+        }
+        char number[4];
+        snprintf(number, sizeof(number), "%d", t + 1);
+        g.colour(selected ? colour::kWhite : colour::kMid);
+        g.text(kFontBold17, 16, y + 28, number);
+        g.colour(colour::kMid);
+        g.text(kFontRegular12,
+               40,
+               y + 33,
+               view.live.load() ? "live" : (view.length.load() > 0 ? "" : "empty"));
+
+        // Three passes, a colour each: resting, left on, and under a finger.
+        const uint8_t on = held_[t] | latched_[t];
+        g.beginRound(7);
+        for (int pass = 0; pass < 3; pass++)
+        {
+            g.colour(pass == 0 ? colour::kFaint : (pass == 1 ? colour::kText : colour::kAmber));
+            for (int s = 0; s < kPunchCount; s++)
+            {
+                const uint8_t bit = (uint8_t)(1 << s);
+                const int which = (held_[t] & bit) != 0 ? 2 : ((on & bit) != 0 ? 1 : 0);
+                if (which == pass)
+                    g.roundRect(x0 + s * kCell + 2, y + 5, kCell - 4, 68);
+            }
+        }
+        g.endRound();
+        for (int s = 0; s < kPunchCount; s++)
+        {
+            const bool lit = (on & (1 << s)) != 0;
+            // A live track has no tape to turn round or repeat: only the last three reach it.
+            const bool reaches = view.length.load() > 0 || (view.live.load() && s >= kPunchFilter);
+            g.colour(lit ? colour::kBlack : (sounding && reaches ? colour::kText : colour::kDim));
+            g.text(kFontRegular14, x0 + s * kCell + kCell / 2, y + 30, kPunchNames[s], kCentre);
+        }
+        // The step the loop is on, as on the lock pages.
+        const uint8_t playing = view.step.load();
+        if (playing < kSteps)
+        {
+            g.colour(colour::kWhite);
+            g.rect(x0 + playing * kCell + 1, y + 77, kCell - 2, 3);
+        }
+    }
+}
+
+void PerformPage::labels(Ui& ui, char text[8][14], bool lit[8])
+{
+    for (int k = 0; k < kPunchCount; k++)
+    {
+        copyLabel(text[k], kPunchNames[k]);
+        lit[k] = (latched_[ui.track] & (1 << k)) != 0;
+    }
+}
+
+void PerformPage::leds(Ui&, uint8_t level[kTracks][8])
+{
+    for (int t = 0; t < kTracks; t++)
+    {
+        for (int s = 0; s < kPunchCount; s++)
+        {
+            const uint8_t bit = (uint8_t)(1 << s);
+            level[t][s] = (held_[t] & bit) != 0
+                            ? led::kBright
+                            : ((latched_[t] & bit) != 0 ? led::kLit : led::kDim);
+        }
+    }
+}
+
 } // namespace looper

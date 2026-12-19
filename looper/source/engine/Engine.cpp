@@ -401,6 +401,7 @@ void Engine::handle(const Message& m)
             }
             break;
         case kMute: t.muted = !t.muted; break;
+        case kSetPunch: t.punch = (uint8_t)m.a; break;
         case kClear: clear(m.track); break;
         case kUndo:
             if (t.undoValid && !t.dubbing && t.dubGain <= 0.0f)
@@ -816,6 +817,16 @@ float Engine::value(int track, Param id, float motion, Param target) const
         v = t.lockValue[1];
     else if (id == t.lockParam[0])
         v = t.lockValue[0];
+    // A held punch replaces both: it's the hand on the knob.
+    if (t.punch != 0)
+    {
+        if (id == kFilterCutoff && (t.punch & (1 << kPunchFilter)) != 0)
+            v = 0.22f;
+        else if (id == kEchoMix && (t.punch & (1 << kPunchEcho)) != 0)
+            v = 0.85f;
+        else if (id == kSpaceSend && (t.punch & (1 << kPunchSpace)) != 0)
+            v = 0.85f;
+    }
     if (id == target)
         v = clampf(v + motion, 0.0f, 1.0f);
     return v;
@@ -871,11 +882,24 @@ void Engine::readStep(int index)
     if (!playing || t.length < (uint32_t)kSteps)
     {
         t.stepNow = 0xFF;
+        t.punchStep = 0xFF;
         return;
     }
     // The step is a place on the tape, not a time in the bar: backwards, or shuffled, a lock
     // still acts on the audio it was written on.
-    const uint32_t step = (uint32_t)((uint64_t)t.playPos * kSteps / t.length);
+    uint32_t step = (uint32_t)((uint64_t)t.playPos * kSteps / t.length);
+    // A held Repeat keeps the step it was pressed on, locks and all, until it's let go.
+    const uint8_t punch = t.punch;
+    const uint8_t punchRepeat = (punch & (1 << kPunchRepeat8)) != 0   ? 3
+                                : (punch & (1 << kPunchRepeat4)) != 0 ? 2
+                                : (punch & (1 << kPunchRepeat2)) != 0 ? 1
+                                                                      : 0;
+    if (punchRepeat == 0)
+        t.punchStep = 0xFF;
+    else if (t.punchStep == 0xFF)
+        t.punchStep = (uint8_t)step;
+    else
+        step = t.punchStep;
     t.stepEntered = step != t.stepNow;
     t.stepNow = (uint8_t)step;
     t.stepStart = (uint32_t)((uint64_t)step * t.length / kSteps);
@@ -910,6 +934,15 @@ void Engine::readStep(int index)
             t.lockValue[lane] = (float)(amount > 100 ? 100 : amount) * 0.01f;
         }
     }
+    if ((punch & (1 << kPunchReverse)) != 0)
+        t.stepReverse = t.stepRetouch = true;
+    if ((punch & (1 << kPunchHalf)) != 0)
+    {
+        t.stepRatio *= 0.5f;
+        t.stepRetouch = true;
+    }
+    if (punchRepeat != 0)
+        t.stepRepeat = punchRepeat;
 }
 
 void Engine::applyScene(int index)
@@ -1215,8 +1248,11 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
         if (repeat)
         {
             // How far into the step the loop is, in the order it's being played.
+            // (Round the loop: a held Repeat keeps its step after the clock has left it.)
             const uint32_t into =
-              sign > 0 ? t.playPos - t.stepStart : t.stepStart + t.stepLength - 1 - t.playPos;
+              (sign > 0 ? t.playPos + t.length - t.stepStart
+                        : t.stepStart + t.stepLength - 1 + t.length - t.playPos) %
+              t.length;
             const uint32_t phase = into % windowLength;
             want = sign > 0 ? windowStart + phase : windowStart + windowLength - 1 - phase;
         }
@@ -1767,6 +1803,7 @@ void Engine::publish()
         v.step.store(t.stepNow, std::memory_order_relaxed);
         v.backward.store(t.movingBack, std::memory_order_relaxed);
         v.live.store(t.live, std::memory_order_relaxed);
+        v.punch.store(t.punch, std::memory_order_relaxed);
         v.closing.store(t.target != 0, std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
         if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)

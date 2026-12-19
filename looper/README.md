@@ -10,7 +10,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 
 | Check | Result |
 | :--- | :--- |
-| Engine tests on the host (ASan, UBSan, `-Werror`) | 126 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks |
+| Engine tests on the host (ASan, UBSan, `-Werror`) | 137 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches |
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
 | Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
@@ -67,6 +67,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Note | A pitch on a step of the loop (see Step locks) |
 | FX1 / FX2 | An effect on a step of the loop, two per step |
 | Song | Scenes |
+| Perform | Hands on the loops: each row's strip is eight things to do to that loop while the pad is held (see Perform) |
 | Instr | Grain |
 | Master | Mix, then Space (the shared reverb) and master level |
 | Params | Walk the whole chain, device by device (Left / Right do the same once you're there) |
@@ -74,7 +75,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | File | Projects: 32 slots |
 | Config | System: card test, memory, the way back to the tracker firmware |
 
-Perform, S.Load, S.Play and Insert don't have their function yet. They say so on screen when pressed: no key does nothing silently.
+S.Load, S.Play and Insert don't have their function yet. They say so on screen when pressed: no key does nothing silently.
 
 Pad lights mean one thing each: off is nothing there, dim is there and idle, lit is on, bright is happening now, blinking is waiting for the bar line.
 
@@ -96,6 +97,28 @@ Each track has its own chain, in this order, and every knob is per track:
 A chain page shows one device for all four tracks at once: rows are tracks, columns are knobs. Shift + encoder turns the knob on all four; key 8 resets the device (Shift: on all tracks). That matrix, with a pad strip per track, is the part that's meant to feel like this hardware and nothing else.
 
 Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
+
+### Perform
+
+Everything above is about setting a loop up. **Perform** is for playing them. On that page each row's eight strip pads are eight things to do to *that* loop for as long as the pad is down, so four fingers can be on four loops at once:
+
+| Pad | While it's held |
+| :--- | :--- |
+| Reverse | Every step plays backwards, the steps still in order, so it stays on the beat |
+| Half | Every step at half speed, an octave down, restarting on each step |
+| Rpt 1/2, 1/4, 1/8 | The step the loop is on when you press is held, and its first half, quarter or eighth repeats. The widest one held wins |
+| Filter | The filter closed |
+| Echo | Into the echo: a throw, with the tail carrying on after you let go |
+| Space | Into the reverb |
+
+- **Let go and the loop is where it would have been.** The bar clock never stops, so a stutter held for three beats drops you back in on the fourth. That's the same rule the step locks follow.
+- **Shift + pad leaves it on**, and so do the screen keys for the selected track, for when you need the hand back. Delete lets go of everything left on.
+- Pads combine: Reverse with a Repeat is a backwards stutter, Half with Filter is the classic slowdown.
+- Punches sit on top of the knobs and the step locks, and they're never saved: not in a project, not in a scene. They're the performance, not the arrangement.
+- On a live track only Filter, Echo and Space do anything, since there's no tape to turn round. The page greys out what doesn't reach.
+- The left four pads of each row are still Record, Play, Mute and Undo, here as everywhere.
+
+How it works: a punch is one more layer in the same place the step locks are read, once per audio block. A pad press is a command through the same queue as every other control, so it lands on the next 128-frame block, about 3 ms, plus however long the main loop takes to see the pad. I haven't measured that on a device.
 
 **A track doesn't need a loop to be useful.** Select an empty track and its Stop key reads **Live** instead (it's also the Source knob on the Tape device). A live track plays the input through its own chain: filter, color, echo, its level and pan, its send to Space. Nothing is kept. That gives you an effected channel to play through next to the loops, or a way to dial in a sound before committing to it:
 

@@ -173,6 +173,20 @@ press s2
 wait 2500
 screenshot 35-live.png
 input 0
+# Perform: a stutter held on track 1, the filter left closed on track 2, an echo throw on the
+# live track.
+press perform
+hold shift
+press pad21
+release shift
+hold pad6
+hold pad34
+wait 600
+screenshot 36-perform.png
+release pad6
+release pad34
+press delete
+wait 100
 # The one-loop page as rounded bars instead of the waveform.
 press config
 press s2

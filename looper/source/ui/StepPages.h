@@ -69,6 +69,26 @@ class ScenePage final : public Page
     int cursor_ = 0; // the scene last touched: what Delete clears
 };
 
+// Perform: the strips are hands on the loops. Each row's eight pads are eight things to do
+// to that loop for as long as the pad is held (Params.h, Punch); Shift + pad leaves it on.
+class PerformPage final : public Page
+{
+  public:
+    const char* title() const override { return "Perform"; }
+    void leave(Ui&) override;
+    bool key(Ui&, int index, bool down) override;
+    bool button(Ui&, Button, bool down) override;
+    bool strip(Ui&, int track, int step, bool down) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+  private:
+    void send(Ui&, int track);
+    uint8_t held_[kTracks] = {};    // pads down now
+    uint8_t latched_[kTracks] = {}; // left on with Shift or a screen key
+};
+
 } // namespace looper
 
 #endif
