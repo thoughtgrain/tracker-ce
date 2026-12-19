@@ -173,6 +173,14 @@ press s2
 wait 2500
 screenshot 35-live.png
 input 0
+# The shared modulation effect, on the Space page with the reverb.
+press master
+press master
+wait 100
+screenshot 38-space-mod.png
+press config
+wait 2200
+screenshot 39-system.png
 # Perform: columns are effects, each pointed at its loops.
 # Repeat (column 1) on loop 1 only; Filter (column 5) on loops 2 and 3, left on; an echo throw
 # held on everything; the last column turned to another effect.

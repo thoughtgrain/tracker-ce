@@ -10,12 +10,12 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 
 | Check | Result |
 | :--- | :--- |
-| Engine tests on the host (ASan, UBSan, `-Werror`) | 170 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches |
+| Engine tests on the host (ASan, UBSan, `-Werror`) | 187 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches, all seven Mod types |
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
 | Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
 | Simulator: long loop (`tests/sim/long.txt`) | 40 s recorded into 15 s of memory, saved, cleared, loaded, played: no holes in the audio or the saved WAV |
-| ARM build, original Tracker | Flash 197 KB of 1 MB, RAM 131 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
+| ARM build, original Tracker | Flash 227 KB of 1 MB, RAM 129 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
 | On a Tracker | **Not done.** Boot, display, pads, codec levels, CPU load and SD speed are all unmeasured |
 
 The simulated hardware is the Tracker+ board (that's what `platforms/host` models). The looper only talks to the `Platform` interface, which is the same on both, but "it works in the simulator" is not "it works on an OG".
@@ -24,7 +24,7 @@ The simulated hardware is the Tracker+ board (that's what `platforms/host` model
 
 1. **Does it boot and draw.** If the screen stays black, use the Tracker's own firmware recovery (the pinhole) and flash the tracker firmware again; nothing here touches the bootloader.
 2. **System page → Card test.** It measures your card's read and write speed. One stereo track is 172 KB/s; the number tells you how many long tracks the card can feed.
-3. **CPU.** Four tracks with every device on is a lot of float maths for a 180 MHz Cortex-M4 reading from SDRAM. If audio breaks up, it shows first with Grain on all four tracks.
+3. **CPU.** Four tracks with every device on is a lot of float maths for a 180 MHz Cortex-M4 reading from SDRAM. The System page has an **Audio load** row for this: how much of each audio block's time the looper used, averaged, and the worst block since you opened the page. Anything near 100% is a dropout. I'd read it with four loops playing, then with Grain on all four, then with a Mod send open. It reads 0% in the simulator, which doesn't model the processor's speed.
 4. **Latency.** Input page → Latency moves overdubs earlier by the codec's round trip. It's 0 until someone measures it.
 5. **Input level.** Line in is set to the codec's lowest gain step. That may be too quiet.
 
@@ -85,7 +85,7 @@ Pad lights mean one thing each: off is nothing there, dim is there and idle, lit
 
 Each track has its own chain, in this order, and every knob is per track:
 
-**Tape → Grain → Filter → Color → Echo → Mix**, with **Motion** modulating one parameter of your choice, and one shared **Space** reverb fed by each track's send.
+**Tape → Grain → Filter → Color → Echo → Mix**, with **Motion** modulating one parameter of your choice, and two shared effects fed by each track's sends: the **Space** reverb and **Mod**.
 
 - **Tape** is the loop's own playback head: speed from −2× to +2× through zero (the strip's eight pads are −2, −1, −½, stop, ½, 1, 1½, 2), Slice (repeat a half, quarter… thirty-second of the loop from where the head is), and Wow.
 - **Grain** plays six grains out of the loop itself: mix, size, density, spread, pitch (±2 octaves).
@@ -93,6 +93,10 @@ Each track has its own chain, in this order, and every knob is per track:
 - **Color** is drive, crush and a tilt EQ.
 - **Echo** is a tape-style delay whose times are divisions of the bar, with feedback and tone.
 - **Motion** is a slow modulator (sine, triangle, steps, drift) aimed at cutoff, speed, grain spread or pitch, pan, echo mix, level, crush or grain size.
+
+- **Mod** is the CE firmware's own modulation effect, the one on its Perform page's Engine side: chorus, flanger, vibrato, phaser, ring mod, crush and noise. Each loop has a Mod send on the Mix page; the type, rate, depth and return level are on the Space page (Master twice).
+
+**How Mod got here, and why it's a send.** I didn't rewrite it. The looper compiles `core/AudioEngine/performEngine/PerformModules.cpp` exactly as it is in the CE tree, so the two firmwares run the same code and a fix in one is a fix in the other. On the CE side that engine only runs on the Tracker+ and Mini, because the original Tracker's processor doesn't have room for it next to eight tracks of sampler. The looper is a lighter load, but it's the same 180 MHz chip, so there's one Mod for all four loops instead of one each: the cost is fixed no matter how many loops send to it, and it stops running a moment after the last send closes. Of the CE engine's modules, Mod is the only one I took. Its delays, reverb and grains overlap what Echo, Space and Grain already do here, and each would have been more load on the processor for no new sound.
 
 A chain page shows one device for all four tracks at once: rows are tracks, columns are knobs. Shift + encoder turns the knob on all four; key 8 resets the device (Shift: on all tracks). That matrix, with a pad strip per track, is the part that's meant to feel like this hardware and nothing else.
 
@@ -105,7 +109,7 @@ Everything above is about setting a loop up. **Perform** is for playing them, an
 - **Reading the screen:** it's the Tracker's Perform screen with its words changed to effects and loops. Along the top is what each column is doing right now (`---` when nothing). Under that the effect's name runs up the column, then the loops it's pointed at, then its four pads.
 - **Pads:** hold one and the column's loops get that value for as long as it's down. Shift + pad leaves it on; the Latch key (lit when on) makes every pad stay on until it's pressed again, the way the Tracker does it.
 - **Pointing a column at loops:** touch any pad in the column (or step to it with Left / Right) and the first four screen keys are Loop 1 to Loop 4 for that column. Every column starts on all four. The loops a column is on are written under its name. So Repeat can be on loop 1 alone while Filter works loops 2 and 3 and the echo throws catch everything.
-- **Changing a column's effect:** select it, then turn the encoder or use the Effect keys. Each of the eleven effects below comes as two columns' worth, its first four values and its last four, so there are 22 to choose from. Changing a column lets go of whatever it had on.
+- **Changing a column's effect:** select it, then turn the encoder or use the Effect keys. Each of the twelve effects below comes as two columns' worth, its first four values and its last four, so there are 24 to choose from. Changing a column lets go of whatever it had on.
 - **Release all** (the last screen key, or Delete) turns off everything left on.
 
 | Effect | Its eight values |
@@ -115,13 +119,14 @@ Everything above is about setting a loop up. **Perform** is for playing them, an
 | Filter | Cutoff from 80 down to 8 |
 | Echo | Throws at six depths, then Regen and Hold: the echo feeding itself, keeping what's in it |
 | Space | Reverb send, 30 to 100 |
+| Mod | Mod send, 30 to 100: throw a loop into the chorus, ring mod or whatever Mod is set to |
 | Grain | Grains instead of the tape, at −12 to +24 semitones (0 is the tape scattered at pitch) |
 | Crush, Drive | 30 to 100 |
 | Wow | Tape wobble, 20 to 100 |
 | Level | Cut (silence, with the echo and reverb left ringing), then up to 100. 80 is as recorded |
 | Pan | Hard left to hard right |
 
-The columns start as Repeat, Reverse, Pitch −, Pitch +, Filter, Filter lo, Echo, Echo hold, Space +, Grain +, Crush + and Level −. Which effect a column has and which loops it's on aren't saved yet; they reset with the power.
+The columns start as Repeat, Reverse, Pitch −, Pitch +, Filter, Filter lo, Echo, Echo hold, Space +, Grain +, Mod + and Level −. Which effect a column has and which loops it's on aren't saved yet; they reset with the power.
 
 I tried this page as rows first (an effect per row, eight values each, the left four pads choosing loops). Columns won: twelve effects at once beats four, and four values of each is enough when the other four are a column away.
 

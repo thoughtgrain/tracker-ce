@@ -157,6 +157,13 @@ void formatGlobal(Global id, int value, char* out, int size)
         case kMetronome:
         case kMonitor: snprintf(out, size, "%s", value ? "On" : "Off"); break;
         case kLaneStyle: snprintf(out, size, "%s", value ? "Wave" : "Bars"); break;
+        case kModType:
+        {
+            static const char* const kTypes[] = { "Chorus", "Flange", "Vibrato", "Phaser",
+                                                  "Ring",   "Crush",  "Noise" };
+            snprintf(out, size, "%s", kTypes[value < 0 || value > 6 ? 0 : value]);
+            break;
+        }
         case kLatency: snprintf(out, size, "%d.%d ms", value * 10 / 441, (value * 100 / 441) % 10); break;
         default: snprintf(out, size, "%d", value); break;
     }

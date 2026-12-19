@@ -16,16 +16,19 @@ CORE      := $(ROOT)/core
 DEV       := build-device
 LIB_DIR   := $(DEV)/tracker/build-MK66-ORIGINAL
 
+# The tracker firmware's perform engine modules: the looper's modulation effect is one of them.
+PERFORM   := $(CORE)/AudioEngine/performEngine
+
 include sources.mk
 
 # -- host tests --------------------------------------------------------------------------------
 test:
 	@mkdir -p build-test
-	$(CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isource \
-	  tests/engine_test.cpp source/engine/Engine.cpp source/engine/Fx.cpp -o build-test/engine_test
+	$(CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isource -I$(PERFORM) \
+	  tests/engine_test.cpp source/engine/Engine.cpp source/engine/Fx.cpp $(PERFORM)/PerformModules.cpp -o build-test/engine_test
 	./build-test/engine_test
-	$(CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isource \
-	  tests/pager_test.cpp source/engine/Engine.cpp source/engine/Fx.cpp source/engine/Pager.cpp -o build-test/pager_test
+	$(CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isource -I$(PERFORM) \
+	  tests/pager_test.cpp source/engine/Engine.cpp source/engine/Fx.cpp source/engine/Pager.cpp $(PERFORM)/PerformModules.cpp -o build-test/pager_test
 	./build-test/pager_test
 
 sim:
@@ -40,9 +43,9 @@ ARM_FLAGS := -MMD -MP -fno-common -g -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-a
   -D__NEWLIB__ -DKINETISK -D__MK66FX1M0__ -DF_CPU=180000000
 LOOPER_FLAGS := -std=gnu++17 $(ARM_FLAGS) -Wall -Wextra -Werror -Wdouble-promotion -fsingle-precision-constant \
   -DLOOPER_SAMPLE_RATE=44117.647f -DLOOPER_VERSION=\"$(VERSION)\" \
-  -Isource -I$(CORE)/include -I$(CORE)/libs -I$(CORE)/libs/fonts
+  -Isource -I$(CORE)/include -I$(CORE)/libs -I$(CORE)/libs/fonts -I$(PERFORM) -I$(CORE)/config
 CORE_FLAGS := -std=gnu++20 $(ARM_FLAGS) -includecstdint -w -fno-builtin \
-  -I$(CORE)/include -I$(CORE)/config -I$(CORE)/source -I$(CORE)/libs -I$(CORE)/libs/fonts -I$(CORE)/libs/NewDisplay
+  -I$(CORE)/include -I$(CORE)/config -I$(CORE)/source -I$(CORE)/libs -I$(CORE)/libs/fonts -I$(CORE)/libs/NewDisplay -I$(PERFORM)
 
 LOOPER_OBJS := $(patsubst %.cpp,$(DEV)/obj/looper/%.o,$(LOOPER_SOURCES))
 CORE_OBJS   := $(patsubst %.cpp,$(DEV)/obj/core/%.o,$(LOOPER_CORE_SOURCES))

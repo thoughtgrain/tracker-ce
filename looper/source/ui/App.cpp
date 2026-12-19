@@ -14,7 +14,8 @@ namespace looper
 namespace
 {
 constexpr Global kInputSettings[] = { kInputGain, kMonitor, kMetronome, kClickLevel, kTempo, kLatency };
-constexpr Global kSpaceSettings[] = { kSpaceSize, kSpaceDamp, kSpaceReturn, kMasterLevel };
+constexpr Global kSpaceSettings[] = { kSpaceSize, kSpaceDamp, kSpaceReturn, kModType,
+                                      kModRate,   kModDepth,  kModReturn,   kMasterLevel };
 constexpr int kTopBar = 28;
 constexpr int kLabelTop = 444;
 constexpr uint8_t kNoLed = 0xFF;
@@ -68,6 +69,21 @@ void App::event(EventKind kind, uint8_t index)
     const uint32_t w = eventWrite_.load(std::memory_order_relaxed);
     events_[w % kEvents].store((uint16_t)(0x8000 | (kind << 8) | index), std::memory_order_relaxed);
     eventWrite_.store(w + 1, std::memory_order_release);
+}
+
+void App::render(const int16_t* input, int16_t* left, int16_t* right)
+{
+    Timer* timer = ui_.platform != nullptr ? ui_.platform->getTimer() : nullptr;
+    const uint32_t before = timer != nullptr ? timer->micros() : 0;
+    engine_.render(input, left, right);
+    if (timer != nullptr)
+    {
+        const uint32_t took = timer->micros() - before;
+        audioSum_ += took - (audioSum_ >> 6); // a running average over 64 blocks, times 64
+        ui_.audioUs.store(audioSum_ >> 6, std::memory_order_relaxed);
+        if (took > ui_.audioPeakUs.load(std::memory_order_relaxed))
+            ui_.audioPeakUs.store(took, std::memory_order_relaxed);
+    }
 }
 
 void App::show(Page* page)

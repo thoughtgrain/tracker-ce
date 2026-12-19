@@ -51,6 +51,7 @@ class SystemPage final : public Page
 
   private:
     static constexpr int kMaxFirmware = 8;
+    uint32_t loadMs_ = 0, loadPeak_ = 0;
     const char* version_ = "";
     uint32_t loopBytes_ = 0;
     char firmware_[kMaxFirmware][48];

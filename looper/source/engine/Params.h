@@ -52,6 +52,7 @@ enum Param : uint8_t
     kSpaceSend,
     kTapeDirection, // Direction below: which way the loop runs against the bar clock
     kTapeLive,      // 1 = with no loop on it, the track plays the input through its chain
+    kModSend,       // into the shared modulation effect (chorus, flanger, phaser...)
     kParamCount
 };
 
@@ -93,7 +94,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Shape", kDevMotion, 0, 3 },      { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
     { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
     { "Space", kDevMix, 0, 100 },       { "Direction", kDevTape, 0, 3 },
-    { "Source", kDevTape, 0, 1 },
+    { "Source", kDevTape, 0, 1 },       { "Mod", kDevMix, 0, 100 },
 };
 
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",  "Filter", "Color",
@@ -113,6 +114,11 @@ enum Global : uint8_t
     kMasterLevel,
     kLatency,   // frames an overdub is placed back by (the codec's round trip)
     kLaneStyle, // how the one-loop page draws it: 0 rounded bars, 1 the waveform (not the engine's)
+    // The shared modulation effect: the tracker firmware's own Mod module, on a send.
+    kModType, // chorus, flanger, vibrato, phaser, ring, crush, noise
+    kModRate,
+    kModDepth,
+    kModReturn,
     kGlobalCount
 };
 
@@ -125,10 +131,11 @@ struct GlobalInfo
 };
 
 constexpr GlobalInfo kGlobals[kGlobalCount] = {
-    { "Tempo", 120, 40, 240 }, { "Metronome", 0, 0, 1 }, { "Click", 60, 0, 100 },
-    { "Input", 50, 0, 100 },   { "Monitor", 1, 0, 1 },   { "Size", 60, 0, 100 },
-    { "Damp", 40, 0, 100 },    { "Return", 80, 0, 100 }, { "Master", 80, 0, 100 },
-    { "Latency", 0, 0, 2000 }, { "Lanes", 1, 0, 1 },
+    { "Tempo", 120, 40, 240 },  { "Metronome", 0, 0, 1 },    { "Click", 60, 0, 100 },
+    { "Input", 50, 0, 100 },    { "Monitor", 1, 0, 1 },      { "Size", 60, 0, 100 },
+    { "Damp", 40, 0, 100 },     { "Return", 80, 0, 100 },    { "Master", 80, 0, 100 },
+    { "Latency", 0, 0, 2000 },  { "Lanes", 1, 0, 1 },        { "Mod", 0, 0, 6 },
+    { "Mod rate", 30, 0, 100 }, { "Mod depth", 50, 0, 100 }, { "Mod level", 80, 0, 100 },
 };
 
 // -- step locks --------------------------------------------------------------------------------
@@ -214,6 +221,7 @@ enum PunchKind : uint8_t
     kPunchWow,
     kPunchLevel,
     kPunchPan,
+    kPunchMod, // into the shared modulation effect
     kPunchKindCount
 };
 constexpr int kPunchValues = 8;
@@ -315,6 +323,13 @@ constexpr PunchInfo kPunches[kPunchKindCount] = {
       { "L", "L70", "L40", "L15", "R15", "R40", "R70", "R" },
       kPan,
       { 0.0f, 0.15f, 0.30f, 0.42f, 0.58f, 0.70f, 0.85f, 1.0f },
+      kParamCount,
+      {} },
+    { "Mod",
+      { "Mod", "Mod +" },
+      { "30", "40", "50", "60", "70", "80", "90", "100" },
+      kModSend,
+      { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
       kParamCount,
       {} },
 };

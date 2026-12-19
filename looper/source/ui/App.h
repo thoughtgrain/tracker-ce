@@ -25,8 +25,9 @@ class App
     void init(Platform* platform, uint8_t* memory, uint32_t bytes);
     void update();
 
-    // Audio interrupt.
-    void render(const int16_t* input, int16_t* left, int16_t* right) { engine_.render(input, left, right); }
+    // Audio interrupt. The block is timed so the System page can say how much of the
+    // processor the looper is using: on the original Tracker that's the limit that matters.
+    void render(const int16_t* input, int16_t* left, int16_t* right);
 
     // From the platform's switch and encoder callbacks.
     enum EventKind : uint8_t
@@ -63,6 +64,7 @@ class App
     FilePage file_;
     SystemPage system_;
     StepsPage steps_;
+    uint32_t audioSum_ = 0;
     ScenePage scenes_;
     PerformPage perform_;
     FocusPage focus_;

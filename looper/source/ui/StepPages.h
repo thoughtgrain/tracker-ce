@@ -102,9 +102,9 @@ class PerformPage final : public Page
 
     int column_ = 0;
     uint8_t choice_[kColumns] = {
-        kPunchRepeat * 2,    kPunchRepeat * 2 + 1, kPunchPitch * 2,     kPunchPitch * 2 + 1,
-        kPunchFilter * 2,    kPunchFilter * 2 + 1, kPunchEcho * 2,      kPunchEcho * 2 + 1,
-        kPunchSpace * 2 + 1, kPunchGrain * 2 + 1,  kPunchCrush * 2 + 1, kPunchLevel * 2,
+        kPunchRepeat * 2,    kPunchRepeat * 2 + 1, kPunchPitch * 2,   kPunchPitch * 2 + 1,
+        kPunchFilter * 2,    kPunchFilter * 2 + 1, kPunchEcho * 2,    kPunchEcho * 2 + 1,
+        kPunchSpace * 2 + 1, kPunchGrain * 2 + 1,  kPunchMod * 2 + 1, kPunchLevel * 2,
     };
     uint8_t loops_[kColumns] = { 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF };
     uint8_t held_[kColumns] = {};    // the value under a finger, 1..8, or 0

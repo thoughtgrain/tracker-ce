@@ -15,6 +15,8 @@
 
 #include "Fx.h"
 #include "Params.h"
+// The tracker firmware's modulation module (core/AudioEngine/performEngine), used as it is.
+#include "PerformModules.h"
 #include "Tape.h"
 
 namespace looper
@@ -255,7 +257,7 @@ class Engine
         Echo echo;
         Motion motion;
         Rng rng;
-        float gainL = 0.0f, gainR = 0.0f, send = 0.0f;
+        float gainL = 0.0f, gainR = 0.0f, send = 0.0f, modSend = 0.0f;
         float liveGain = 0.0f; // fades the input in and out of a live track's chain
         // A live track's rolling store: the last bar of input, kept in the (otherwise unused)
         // start of its tape and written over as the sound goes on, so the pads that need
@@ -304,6 +306,9 @@ class Engine
     std::atomic<uint16_t> steps_[kTracks][kSteps][kLanes];
     Scene scenes_[kScenes];
     uint8_t pendingScene_ = kNoScene;
+    perform::ModModule mod_;
+    int modTail_ = 0; // blocks the modulation effect still runs for after the last send
+    bool modFreeze_ = false;
     float monitorGain_ = -1.0f; // below 0: not set yet, so the first block doesn't fade
     uint8_t* peaks_[kTracks] = {};
     std::atomic<uint8_t> rescan_[kTracks]; // main loop: rebuild this track's peaks

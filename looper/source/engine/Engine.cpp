@@ -32,9 +32,15 @@ inline float parabolaSine(float phase) // phase 0..1
 }
 } // namespace
 
+// The modulation module's two delay lines: 16 KB, as the module itself says.
+static uint32_t modBytes()
+{
+    return (perform::ModModule::kInfo.scratchBytes + 3u) & ~3u;
+}
+
 uint32_t Engine::reservedBytes()
 {
-    return kTracks * kPeakCells + kTracks * kEchoBytes + kSpaceBytes;
+    return kTracks * kPeakCells + kTracks * kEchoBytes + kSpaceBytes + modBytes();
 }
 
 void Engine::init(uint8_t* memory, uint32_t bytes)
@@ -53,6 +59,8 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
     }
     space_.init(reinterpret_cast<float*>(next));
     next += kSpaceBytes;
+    mod_.init(next, modBytes(), 0x4D4F4421u);
+    next += modBytes();
     pool_.init(next, bytes - reservedBytes());
 
     for (int i = 0; i < kTracks; i++)
@@ -1660,6 +1668,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     float outL[kBlock] = {}, outR[kBlock] = {};
     float sendL[kBlock] = {}, sendR[kBlock] = {};
     bool sending = false;
+    float modL[kBlock] = {}, modR[kBlock] = {};
+    bool modding = false;
     bool anyLive = false;
 
     for (int index = 0; index < kTracks; index++)
@@ -1825,6 +1835,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             const float stepL = (wantL - t.gainL) * (1.0f / kBlock);
             const float stepR = (wantR - t.gainR) * (1.0f / kBlock);
             const float stepSend = (wantSend * wantSend - t.send) * (1.0f / kBlock);
+            const float wantMod = value(index, kModSend, motion, target);
+            const float stepMod = (wantMod * wantMod - t.modSend) * (1.0f / kBlock);
             float peak = 0.0f;
             for (int i = 0; i < kBlock; i++)
             {
@@ -1835,14 +1847,19 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 const float b = r[i] * t.gainR;
                 outL[i] += a;
                 outR[i] += b;
+                t.modSend += stepMod;
                 sendL[i] += a * t.send;
                 sendR[i] += b * t.send;
+                modL[i] += a * t.modSend;
+                modR[i] += b * t.modSend;
                 const float m = a < 0.0f ? -a : a;
                 if (m > peak)
                     peak = m;
             }
             if (t.send > 0.0f)
                 sending = true;
+            if (t.modSend > 0.0f)
+                modding = true;
             const uint8_t meter = (uint8_t)(peak >= 1.0f ? 255 : peak * 255.0f);
             if (meter > t.meter)
                 t.meter = meter;
@@ -1867,6 +1884,39 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     }
     const float spaceReturn = (float)globals_[kSpaceReturn].load() * 0.01f;
     space_.process(sendL, sendR, outL, outR, spaceReturn * spaceReturn * 0.6f);
+
+    // The shared modulation effect, all wet: it's a send, so the dry part is the loop itself.
+    // It runs on for a while after the last send so a flange can ring out, then rests.
+    if (modding)
+        modTail_ = 256;
+    if (modTail_ > 0)
+    {
+        modTail_--;
+        int16_t dryL[kBlock], dryR[kBlock], wetL[kBlock], wetR[kBlock];
+        for (int i = 0; i < kBlock; i++)
+        {
+            dryL[i] = saturate((int32_t)(modL[i] * 32767.0f));
+            dryR[i] = saturate((int32_t)(modR[i] * 32767.0f));
+        }
+        mod_.setParam(perform::ModModule::kType, (float)globals_[kModType].load());
+        mod_.setParam(perform::ModModule::kRate, (float)globals_[kModRate].load());
+        mod_.setParam(perform::ModModule::kDepth, (float)globals_[kModDepth].load());
+        mod_.setParam(perform::ModModule::kMix, 100.0f);
+        perform::ProcessContext context;
+        context.history = nullptr;
+        context.sampleRate = kSampleRate;
+        context.tempoBpm = (float)view_.tempoTenths.load(std::memory_order_relaxed) * 0.1f;
+        context.blockCounter = clock_ / (uint32_t)kBlock;
+        context.requestFreeze = &modFreeze_;
+        mod_.process(dryL, dryR, wetL, wetR, context);
+        const float level = (float)globals_[kModReturn].load() * 0.0125f;
+        const float gain = level * level * (1.0f / 32768.0f);
+        for (int i = 0; i < kBlock; i++)
+        {
+            outL[i] += (float)wetL[i] * gain;
+            outR[i] += (float)wetR[i] * gain;
+        }
+    }
 
     // The dry input, unless a live track is already playing it: that track is the monitor
     // then, and hearing both would double the input.

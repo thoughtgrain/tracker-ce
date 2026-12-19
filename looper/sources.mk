@@ -5,9 +5,11 @@ LOOPER_SOURCES := source/engine/Engine.cpp source/engine/Fx.cpp source/engine/Pa
   source/ui/Project.cpp source/ui/CardReels.cpp source/ui/App.cpp source/app/LooperMain.cpp
 
 # The few files of the tracker firmware the looper uses as they are: the fonts, their
-# decompressor, and the card-path helpers the platform code calls.
+# decompressor, the card-path helpers the platform code calls, and the perform engine's
+# modules (the looper's shared modulation effect is its Mod module).
 LOOPER_CORE_SOURCES := libs/NewDisplay/CompressionRLE.cpp \
   libs/fonts/RobotoMono-Bold_17_L4.cpp libs/fonts/RobotoMono-Light_14_L4.cpp \
   libs/fonts/RobotoMono-Light_17_L4.cpp libs/fonts/RobotoMono-Regular_12_L4.cpp \
   libs/fonts/RobotoMono-Regular_14_L4.cpp \
-  source/SdPaths.cpp source/SdTextFile.cpp source/util_string.cpp
+  source/SdPaths.cpp source/SdTextFile.cpp source/util_string.cpp \
+  AudioEngine/performEngine/PerformModules.cpp

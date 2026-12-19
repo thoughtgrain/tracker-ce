@@ -74,6 +74,11 @@ struct Ui
     uint16_t steps[kTracks][kSteps][kLanes]; // step locks, as words (Params.h)
     uint32_t settingsSerial = 0;
 
+    // How long the audio interrupt spent on a block, in microseconds: an average, and the
+    // worst since the System page last looked. Written in the interrupt.
+    std::atomic<uint32_t> audioUs{ 0 };
+    std::atomic<uint32_t> audioPeakUs{ 0 };
+
     char hint[64] = "";
     uint32_t hintUntilMs = 0;
 

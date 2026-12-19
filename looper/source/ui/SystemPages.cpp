@@ -305,6 +305,22 @@ void SystemPage::draw(Ui& ui)
     snprintf(text, sizeof(text), "%u:%02u of %u:%02u free", (unsigned)(left / 60), (unsigned)(left % 60),
              (unsigned)(total / 60), (unsigned)(total % 60));
     row("Loop memory", text);
+    {
+        // A block is 128 frames: 2.9 ms. The worst block is kept for a couple of seconds.
+        const uint32_t blockUs = (uint32_t)(128.0f * 1000000.0f / kSampleRate);
+        if (ui.nowMs - loadMs_ > 2000)
+        {
+            loadMs_ = ui.nowMs;
+            loadPeak_ = ui.audioPeakUs.exchange(0);
+        }
+        const uint32_t peak = loadPeak_ > ui.audioPeakUs.load() ? loadPeak_ : ui.audioPeakUs.load();
+        snprintf(text,
+                 sizeof(text),
+                 "%u%%, worst %u%% of a block",
+                 (unsigned)(ui.audioUs.load() * 100 / blockUs),
+                 (unsigned)(peak * 100 / blockUs));
+        row("Audio load", text);
+    }
     row("SD card", ui.platform->getFileSystem()->isSdCardInserted() ? "In" : "None");
     snprintf(text, sizeof(text), "%u of 2040 words", (unsigned)g.lastWords());
     row("Screen", text);

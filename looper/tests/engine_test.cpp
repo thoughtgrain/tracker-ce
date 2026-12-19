@@ -1080,6 +1080,52 @@ void testLiveRing()
     CHECK(rig.engine->view().freeFrames.load() == before);
 }
 
+void testMod()
+{
+    printf("mod: the tracker firmware's modulation module on a send\n");
+    const std::vector<int16_t> source = lockSource();
+    auto tape = [&](uint32_t i) { return (int)source[2 * (i % kLockLoop)]; };
+    const uint32_t L = kLockLoop;
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kTransport);
+    rig.keep = true;
+    auto pass = [&](int from)
+    {
+        int bad = 0, loud = 0;
+        for (uint32_t i = (uint32_t)from * L + 512; i < (uint32_t)(from + 1) * L; i++)
+        {
+            bad += differs(rig.out[2 * i], tape(i)) ? 1 : 0;
+            loud = std::max(loud, std::abs((int)rig.out[2 * i]));
+        }
+        return std::make_pair(bad, loud);
+    };
+    rig.run((int)(2 * L / 128));
+    CHECK(pass(1).first == 0); // nothing sent: the loop alone, and the module isn't run
+    for (int type = 0; type < 7; type++)
+    {
+        // Every type adds something to the loop without blowing up.
+        rig.press(Engine::kSetGlobal, 0, kModType, type);
+        rig.press(Engine::kSetParam, 0, kModSend, 100);
+        const int from = (int)(rig.out.size() / 2 / L);
+        rig.run((int)(2 * L / 128));
+        const auto heard = pass(from + 1);
+        CHECK(heard.first > 1000);
+        CHECK(heard.second < 30000);
+        rig.press(Engine::kSetParam, 0, kModSend, 0);
+        rig.run((int)(2 * L / 128)); // and rings out
+    }
+    {
+        const int from = (int)(rig.out.size() / 2 / L);
+        rig.run((int)(L / 128));
+        CHECK(pass(from).first == 0);
+        // From a Perform pad too.
+        rig.press(Engine::kSetPunch, 0, kPunchMod, 8);
+        rig.run((int)(L / 128));
+        CHECK(pass(from + 1).first > 1000);
+    }
+}
+
 int main()
 {
     testFreeTakeLoopsWithoutAClick();
@@ -1097,6 +1143,7 @@ int main()
     testLive();
     testPunches();
     testLiveRing();
+    testMod();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }
