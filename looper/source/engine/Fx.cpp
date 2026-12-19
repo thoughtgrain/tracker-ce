@@ -300,8 +300,63 @@ void Color::set(float drive, float crush, float tilt)
         highGain_ = 0.0f;
 }
 
+void Color::setMore(float compress, float noise, float noiseDecay, float noiseTone)
+{
+    noise_ = noise * noise * 1.5f;
+    // How much of the follower is left after a block: gone in 20 ms .. 4 s.
+    const float blocks = 0.02f * pitchRatio(noiseDecay * 92.0f) * (kSampleRate / kBlock);
+    hang_ = 1.0f - 1.0f / (blocks < 1.0f ? 1.0f : blocks);
+    // The noise's band is what gets through one low-pass and not through a lower one:
+    // centred 150 Hz .. 9 kHz, about two octaves wide.
+    const float hz = 150.0f * pitchRatio(noiseTone * 71.0f);
+    wide_ = clampf(2.0f * kPi * hz * 2.0f / kSampleRate, 0.0f, 0.95f);
+    narrow_ = clampf(2.0f * kPi * hz * 0.5f / kSampleRate, 0.0f, 0.95f);
+    compress_ = compress > 0.001f || gain_ < 0.999f;
+    // One knob: the threshold comes down from full scale to a tenth of it while the ratio
+    // goes from 1 to 8, and the makeup keeps a full-scale sound at full scale.
+    threshold_ = 1.0f - 0.9f * compress;
+    ratio_ = 1.0f + 7.0f * compress;
+    makeup_ = 1.0f / (threshold_ + (1.0f - threshold_) / ratio_);
+}
+
 void Color::process(float* left, float* right)
 {
+    if (noise_ > 0.0f || follow_ > 0.0005f)
+    {
+        // The follower jumps up to the loudest sample of the block and falls away at Decay.
+        float peak = 0.0f;
+        for (int i = 0; i < kBlock; i++)
+        {
+            const float l = left[i] < 0.0f ? -left[i] : left[i];
+            const float r = right[i] < 0.0f ? -right[i] : right[i];
+            peak = l > peak ? l : peak;
+            peak = r > peak ? r : peak;
+        }
+        const float from = follow_;
+        follow_ = peak > follow_ * hang_ ? peak : follow_ * hang_;
+        float level = from * noise_;
+        const float step = (follow_ - from) * noise_ * (1.0f / kBlock);
+        constexpr float kUnit = 1.0f / 32768.0f;
+        float a0 = nA_[0], a1 = nA_[1], b0 = nB_[0], b1 = nB_[1];
+        for (int i = 0; i < kBlock; i++)
+        {
+            // One random word is a sample for each side.
+            const uint32_t word = rng_.next();
+            const float nl = (float)(int16_t)(word & 0xFFFF) * kUnit;
+            const float nr = (float)(int16_t)(word >> 16) * kUnit;
+            a0 += wide_ * (nl - a0);
+            b0 += narrow_ * (a0 - b0);
+            a1 += wide_ * (nr - a1);
+            b1 += narrow_ * (a1 - b1);
+            level += step;
+            left[i] += (a0 - b0) * level;
+            right[i] += (a1 - b1) * level;
+        }
+        nA_[0] = a0;
+        nA_[1] = a1;
+        nB_[0] = b0;
+        nB_[1] = b1;
+    }
     if (drive_)
     {
         for (int i = 0; i < kBlock; i++)
@@ -334,6 +389,31 @@ void Color::process(float* left, float* right)
             lpR_ += kCoef * (right[i] - lpR_);
             left[i] = lpL_ * lowGain_ + (left[i] - lpL_) * highGain_;
             right[i] = lpR_ * lowGain_ + (right[i] - lpR_) * highGain_;
+        }
+    }
+    if (compress_)
+    {
+        float peak = 0.0f;
+        for (int i = 0; i < kBlock; i++)
+        {
+            const float l = left[i] < 0.0f ? -left[i] : left[i];
+            const float r = right[i] < 0.0f ? -right[i] : right[i];
+            peak = l > peak ? l : peak;
+            peak = r > peak ? r : peak;
+        }
+        // Above the threshold, what's over it is divided by the ratio. Down fast, back slowly.
+        float want = makeup_;
+        if (peak > threshold_)
+            want *= (threshold_ + (peak - threshold_) / ratio_) / peak;
+        const float from = gain_;
+        gain_ += (want < gain_ ? 0.6f : 0.04f) * (want - gain_);
+        float gain = from;
+        const float step = (gain_ - from) * (1.0f / kBlock);
+        for (int i = 0; i < kBlock; i++)
+        {
+            gain += step;
+            left[i] *= gain;
+            right[i] *= gain;
         }
     }
 }

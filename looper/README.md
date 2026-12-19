@@ -138,7 +138,11 @@ Each track has its own chain, in this order, and every knob is per track:
     - **Noise** lets each resonator's loudness wander at random, on its own.
     - **Rate** is how fast Waves and Noise move, 0.25 to 16 Hz. It's the one knob here the S-4 comparison didn't ask for: without it both would be stuck at one speed.
   - Still different from the S-4's Ring: eight bands rather than 48, and Noise has one Rate shared with Waves instead of its own rate and decay.
-- **Color** is drive, crush and a tilt EQ.
+- **Color** is the dirt, in the line of the S-4's Deform, and runs in this order: noise, drive, crush, tilt, compress.
+  - **Drive** is saturation, **Crush** is sample-rate reduction, **Tilt** darkens below the middle and brightens above it.
+  - **Compress** is one knob: as it goes up the threshold comes down and the ratio rises to 8, and the makeup gain keeps a full-scale sound where it was. It pulls the quiet parts of a loop up towards the loud ones.
+  - **Noise** adds noise that follows how loud the loop is, before the drive, so the drive and crush chew on it too. **N decay** is how long it hangs on after the sound (20 ms to 4 s): short, it's grit on the hits; long, it's a bed of hiss that swells with the loop. **N tone** moves the noise's band from dark to bright.
+  - Different from Deform: there's no dry/wet knob (the page is full at seven), Crush has one mode, and the noise has one type where the S-4 offers white, pink and dust.
 - **Echo** is a tape-style delay whose times are divisions of the bar, with feedback and tone.
 - **Motion** is a slow modulator (sine, triangle, steps, drift) aimed at cutoff, speed, grain spread or pitch, pan, echo mix, level, crush or grain size.
 

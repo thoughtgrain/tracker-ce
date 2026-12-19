@@ -2049,6 +2049,10 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             t.color.set(value(index, kColorDrive, motion, target),
                         value(index, kColorCrush, motion, target),
                         value(index, kColorTilt, motion, target));
+            t.color.setMore(value(index, kColorCompress, motion, target),
+                            value(index, kColorNoise, motion, target),
+                            value(index, kColorNoiseDecay, motion, target),
+                            value(index, kColorNoiseTone, motion, target));
             t.color.process(l, r);
 
             static constexpr float kEchoBars[8] = { 0.0625f, 0.125f, 0.1875f, 0.25f, 0.375f, 0.5f, 0.75f, 1.0f };

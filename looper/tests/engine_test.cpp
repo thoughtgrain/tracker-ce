@@ -363,12 +363,13 @@ void testEachEffectDoesSomething()
         Param param;
         int value;
     };
-    const Case cases[] = { { "speed half", kTapeSpeed, 62 },  { "speed reverse", kTapeSpeed, 25 },
-                           { "slice", kTapeSlice, 3 },         { "wow", kTapeWow, 80 },
-                           { "grain", kGrainMix, 100 },        { "filter", kFilterCutoff, 30 },
-                           { "drive", kColorDrive, 80 },       { "crush", kColorCrush, 60 },
-                           { "tilt", kColorTilt, 10 },         { "echo", kEchoMix, 70 },
-                           { "space", kSpaceSend, 80 },        { "pan", kPan, 0 } };
+    const Case cases[] = { { "speed half", kTapeSpeed, 62 }, { "speed reverse", kTapeSpeed, 25 },
+                           { "slice", kTapeSlice, 3 },       { "wow", kTapeWow, 80 },
+                           { "grain", kGrainMix, 100 },      { "filter", kFilterCutoff, 30 },
+                           { "drive", kColorDrive, 80 },     { "crush", kColorCrush, 60 },
+                           { "tilt", kColorTilt, 10 },       { "echo", kEchoMix, 70 },
+                           { "space", kSpaceSend, 80 },      { "compress", kColorCompress, 80 },
+                           { "noise", kColorNoise, 80 },     { "pan", kPan, 0 } };
     std::vector<int16_t> reference;
     for (int c = -1; c < (int)(sizeof(cases) / sizeof(cases[0])); c++)
     {
@@ -1414,6 +1415,51 @@ void testGrains()
     CHECK(differ(render(kGrainPattern, 100), render(kGrainPattern, 100)) == 0);
 }
 
+void testColor()
+{
+    printf("color: noise that follows the sound, and the one-knob compressor\n");
+    // A second of a loud tone, then a second of a quiet one, through the device alone.
+    auto run =
+      [](float compress, float noise, float decay, double* loud, double* quiet, double* after)
+    {
+        Color color;
+        double sums[3] = {};
+        for (int b = 0; b < 1050; b++)
+        {
+            float l[kBlock], r[kBlock];
+            const float level = b < 350 ? 0.8f : (b < 700 ? 0.08f : 0.0f);
+            for (int i = 0; i < kBlock; i++)
+                l[i] = r[i] =
+                  level * sinf(6.2831853f * 220.0f * (float)(b * kBlock + i) / kSampleRate);
+            color.set(0.0f, 0.0f, 0.5f);
+            color.setMore(compress, noise, decay, 0.5f);
+            color.process(l, r);
+            // Skip the first tenth of a second of each part: the gain is still moving.
+            if (b % 350 >= 35)
+                for (int i = 0; i < kBlock; i++)
+                    sums[b / 350] += (double)l[i] * l[i];
+        }
+        *loud = sqrt(sums[0]);
+        *quiet = sqrt(sums[1]);
+        *after = sqrt(sums[2]);
+    };
+    double loud, quiet, after, cLoud, cQuiet, cAfter;
+    run(0.0f, 0.0f, 0.4f, &loud, &quiet, &after);
+    CHECK(loud > 9.0 * quiet && loud < 11.0 * quiet && after == 0.0); // untouched: ten to one
+    run(0.8f, 0.0f, 0.4f, &cLoud, &cQuiet, &cAfter);
+    printf(
+      "  loud to quiet: %.1f to 1 without, %.1f to 1 compressed\n", loud / quiet, cLoud / cQuiet);
+    CHECK(cLoud / cQuiet < 0.6 * loud / quiet);        // the two are closer together
+    CHECK(cLoud < loud * 1.3 && cQuiet > quiet * 1.5); // mostly by bringing the quiet one up
+    double nLoud, nQuiet, shortTail, longTail;
+    run(0.0f, 1.0f, 0.0f, &nLoud, &nQuiet, &shortTail);
+    CHECK(nLoud > loud * 1.01 && nQuiet > quiet * 1.01); // noise on both, in proportion
+    CHECK((nLoud - loud) > 3.0 * (nQuiet - quiet));
+    run(0.0f, 1.0f, 1.0f, &nLoud, &nQuiet, &longTail);
+    printf("  noise after the sound stops: %.3f short decay, %.3f long\n", shortTail, longTail);
+    CHECK(longTail > 20.0 * (shortTail + 1e-6)); // and it hangs on as long as Decay says
+}
+
 void testMod()
 {
     printf("mod: the tracker firmware's modulation module on a send\n");
@@ -1480,6 +1526,7 @@ int main()
     testMod();
     testRing();
     testGrains();
+    testColor();
     testResample();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;

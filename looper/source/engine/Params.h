@@ -66,10 +66,14 @@ enum Param : uint8_t
     kFilterNoise, // each resonator's loudness wandering at random
     kFilterRate,  // how fast Waves and Noise move: 0.25 .. 16 Hz
     kGrainCount,  // how many of the engine's kGrainPool grains this loop may have at once
-    kGrainContour, // 50 = a round grain; below it strikes and decays, above it's flat-topped
-    kGrainWarp,    // the place grains are taken from drifts, smoothly and at random
-    kGrainPattern, // a fixed run of octaves and fifths the grains step through
-    kGrainDetune,  // each grain a little off pitch, flat to the left and sharp to the right
+    kGrainContour,    // 50 = a round grain; below it strikes and decays, above it's flat-topped
+    kGrainWarp,       // the place grains are taken from drifts, smoothly and at random
+    kGrainPattern,    // a fixed run of octaves and fifths the grains step through
+    kGrainDetune,     // each grain a little off pitch, flat to the left and sharp to the right
+    kColorCompress,   // one knob: the threshold comes down and the ratio goes up together
+    kColorNoise,      // noise that follows how loud the loop is, added before the drive
+    kColorNoiseDecay, // how long the noise hangs on after the sound: 20 ms .. 4 s
+    kColorNoiseTone,  // where the noise's band sits, dark to bright
     kParamCount
 };
 
@@ -128,7 +132,9 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Noise", kDevFilter2, 0, 100 },   { "Rate", kDevFilter2, 30, 100 },
     { "Grains", kDevGrain, 8, 64 },     { "Contour", kDevGrain, 50, 100 },
     { "Warp", kDevGrain2, 0, 100 },     { "Pattern", kDevGrain2, 0, 100 },
-    { "Detune", kDevGrain2, 0, 100 },
+    { "Detune", kDevGrain2, 0, 100 },   { "Compress", kDevColor, 0, 100 },
+    { "Noise", kDevColor, 0, 100 },     { "N decay", kDevColor, 40, 100 },
+    { "N tone", kDevColor, 50, 100 },
 };
 
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",    "Filter",

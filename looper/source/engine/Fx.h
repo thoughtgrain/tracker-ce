@@ -108,11 +108,14 @@ class Ring
     bool on_ = false;
 };
 
-// Drive (saturation), Crush (sample-rate reduction) and Tilt (dark/bright).
+// Noise that follows the sound, Drive (saturation), Crush (sample-rate reduction), Tilt
+// (dark/bright) and a one-knob compressor, in that order.
 class Color
 {
   public:
     void set(float drive, float crush, float tilt);
+    // All 0..1. Leaving both amounts at 0 leaves the sound as set() alone has it.
+    void setMore(float compress, float noise, float noiseDecay, float noiseTone);
     void process(float* left, float* right);
 
   private:
@@ -122,6 +125,14 @@ class Color
     float lowGain_ = 1.0f, highGain_ = 1.0f;
     float lpL_ = 0.0f, lpR_ = 0.0f;
     bool drive_ = false, crush_ = false, tilt_ = false;
+    // noise
+    Rng rng_;
+    float noise_ = 0.0f, follow_ = 0.0f, hang_ = 0.0f;
+    float wide_ = 0.0f, narrow_ = 0.0f;
+    float nA_[2] = {}, nB_[2] = {};
+    // compressor
+    float threshold_ = 1.0f, ratio_ = 1.0f, makeup_ = 1.0f, gain_ = 1.0f;
+    bool compress_ = false;
 };
 
 // Stereo delay whose time glides like tape when it changes.

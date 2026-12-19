@@ -150,7 +150,8 @@ void chainActivity(const uint8_t* p, bool active[6])
     active[1] = p[kGrainMix] != 0;
     active[2] = p[kFilterCutoff] != 100 || p[kFilterReso] != 0 || p[kFilterMode] != 0 ||
                 p[kFilterRing] != 0 || p[kFilterSlope] != 50;
-    active[3] = p[kColorDrive] != 0 || p[kColorCrush] != 0 || p[kColorTilt] != 50;
+    active[3] = p[kColorDrive] != 0 || p[kColorCrush] != 0 || p[kColorTilt] != 50 ||
+                p[kColorCompress] != 0 || p[kColorNoise] != 0;
     active[4] = p[kEchoMix] != 0;
     active[5] = p[kMotionDepth] != 0 && p[kMotionTarget] != 0;
 }
