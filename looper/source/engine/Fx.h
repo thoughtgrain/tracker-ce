@@ -54,8 +54,8 @@ struct Rng
 class Filter
 {
   public:
-    // cutoff and reso 0..1, mode 0 low-pass, 1 band-pass, 2 high-pass
-    void set(float cutoff, float reso, int mode);
+    // cutoff and reso 0..1; slope 0 low-pass, 0.5 band-pass, 1 high-pass, and anything between
+    void set(float cutoff, float reso, float slope);
     void process(float* left, float* right);
     void reset() { ic1_[0] = ic1_[1] = ic2_[0] = ic2_[1] = 0.0f; }
 
@@ -63,7 +63,7 @@ class Filter
     float g_ = 0.0f, k_ = 2.0f;
     float a1_ = 0.0f, a2_ = 0.0f, a3_ = 0.0f;
     float ic1_[2] = {}, ic2_[2] = {};
-    int mode_ = 0;
+    float low_ = 1.0f, band_ = 0.0f, high_ = 0.0f;
     bool bypass_ = true;
 };
 
@@ -78,8 +78,18 @@ class Ring
     static constexpr int kScales = 6; // harmonics, fifths, major, minor, pentatonic, whole tone
     // Call before the filter, with the block the filter is about to change.
     void feed(const float* left, const float* right);
-    // amount, decay and cutoff 0..1; pitch in semitones from C2; mode as the filter's
-    void set(float amount, float decay, int pitch, int scale, float cutoff, int mode);
+    // amount, decay and cutoff 0..1; pitch in semitones from C2; slope as the filter's;
+    // tilt -1..1; waves, noise and rate 0..1
+    void set(float amount,
+             float decay,
+             int pitch,
+             int scale,
+             float cutoff,
+             float slope,
+             float tilt,
+             float waves,
+             float noise,
+             float rate);
     // Call after the filter: crossfades the filtered block towards the bank.
     void process(float* left, float* right);
     bool on() const { return on_; }
@@ -88,7 +98,12 @@ class Ring
     float in_[kBlock];
     float c1_[kBands] = {}, c2_[kBands] = {}, norm_[kBands] = {}, hz_[kBands] = {};
     float drive_[kBands] = {}, y1_[kBands] = {}, y2_[kBands] = {};
-    float amount_ = 0.0f, last_ = 0.0f, decay_ = -1.0f;
+    // Waves and Noise: each resonator's loudness now, and where it's heading this block.
+    float level_[kBands], want_[kBands], wander_[kBands], aim_[kBands];
+    float phase_ = 0.0f, due_ = 0.0f;
+    Rng rng_;
+    bool moving_ = false;
+    float amount_ = 0.0f, last_ = 0.0f, decay_ = -1.0f, tilt_ = -2.0f;
     int pitch_ = -1000, scale_ = -1;
     bool on_ = false;
 };

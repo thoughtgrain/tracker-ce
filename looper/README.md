@@ -125,7 +125,13 @@ Each track has its own chain, in this order, and every knob is per track:
   - **Pitch** moves the bank's root ±24 semitones from C2.
   - **Scale** is how the eight are tuned above the root: the harmonic series, stacked fifths, a major or minor chord, a pentatonic, or whole tones.
   - **Cutoff and Mode shape the bank too**: they decide which resonators the loop reaches, so with Ring up, sweeping the cutoff walks up the chord instead of up the spectrum. Motion on Cutoff does the same on its own.
-  - What the S-4's Ring has that this doesn't yet: a continuous low/band/high morph (Mode is three steps here), Tilt, and the Waves and Noise movement of single bands.
+  - **Filter 2** is the filter's second page, next along the chain (Right, or Params again):
+    - **Slope** bends the filter's shape continuously. At 0 it's the Mode as set; turning it up morphs on towards high-pass, down towards low-pass, through band-pass on the way, so Mode is the coarse choice and Slope the hand on it. The resonators follow the same shape.
+    - **Tilt** leans the bank: up, the high resonators ring louder and up to four times as long while the low ones die away sooner; down, the other way round.
+    - **Waves** sends a wave of loudness travelling up through the eight resonators.
+    - **Noise** lets each resonator's loudness wander at random, on its own.
+    - **Rate** is how fast Waves and Noise move, 0.25 to 16 Hz. It's the one knob here the S-4 comparison didn't ask for: without it both would be stuck at one speed.
+  - Still different from the S-4's Ring: eight bands rather than 48, and Noise has one Rate shared with Waves instead of its own rate and decay.
 - **Color** is drive, crush and a tilt EQ.
 - **Echo** is a tape-style delay whose times are divisions of the bar, with feedback and tone.
 - **Motion** is a slow modulator (sine, triangle, steps, drift) aimed at cutoff, speed, grain spread or pitch, pan, echo mix, level, crush or grain size.

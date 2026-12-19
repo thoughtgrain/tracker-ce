@@ -1858,15 +1858,24 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         if (!silent || !t.echo.idle() || echoMix > 0.0f)
         {
             const float cutoff = value(index, kFilterCutoff, motion, target);
-            const int mode = params_[index][kFilterMode].load(std::memory_order_relaxed);
+            // Mode picks low, band or high; Slope bends on from there, all the way either way.
+            const float slope =
+              clampf(0.5f * (float)params_[index][kFilterMode].load(std::memory_order_relaxed) +
+                       (value(index, kFilterSlope, motion, target) - 0.5f) * 2.0f,
+                     0.0f,
+                     1.0f);
             t.resonators.set(value(index, kFilterRing, motion, target),
                              value(index, kFilterDecay, motion, target),
                              (int)params_[index][kFilterPitch].load(std::memory_order_relaxed) - 24,
                              params_[index][kFilterScale].load(std::memory_order_relaxed),
                              cutoff,
-                             mode);
+                             slope,
+                             value(index, kFilterTilt, motion, target) * 2.0f - 1.0f,
+                             value(index, kFilterWaves, motion, target),
+                             value(index, kFilterNoise, motion, target),
+                             value(index, kFilterRate, motion, target));
             t.resonators.feed(l, r);
-            t.filter.set(cutoff, value(index, kFilterReso, motion, target), mode);
+            t.filter.set(cutoff, value(index, kFilterReso, motion, target), slope);
             t.filter.process(l, r);
             t.resonators.process(l, r);
             t.color.set(value(index, kColorDrive, motion, target),

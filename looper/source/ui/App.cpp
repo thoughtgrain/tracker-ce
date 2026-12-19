@@ -278,7 +278,7 @@ void App::handleButton(Button button, bool down)
         case kBtnParams:
             // Walks the chain, device by device.
             if (page_ == &chain_)
-                chain_.show((Device)((chain_.device() + 1) % kDeviceCount));
+                chain_.show(chainStep(chain_.device(), 1));
             show(&chain_);
             break;
         // The three keys a tracker writes a row with write on the loop's steps here.

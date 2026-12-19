@@ -640,7 +640,7 @@ bool ChainPage::button(Ui&, Button button, bool down)
     if (button != kBtnLeft && button != kBtnRight)
         return false;
     if (down)
-        device_ = (Device)((device_ + (button == kBtnRight ? 1 : kDeviceCount - 1)) % kDeviceCount);
+        device_ = chainStep(device_, button == kBtnRight ? 1 : -1);
     return true;
 }
 
@@ -680,8 +680,8 @@ namespace
 // Knobs that rest in the middle and go both ways from it.
 bool bipolar(Param id)
 {
-    return id == kTapeSpeed || id == kGrainPitch || id == kFilterPitch || id == kColorTilt ||
-           id == kPan;
+    return id == kTapeSpeed || id == kGrainPitch || id == kFilterPitch || id == kFilterSlope ||
+           id == kFilterTilt || id == kColorTilt || id == kPan;
 }
 
 // The Tracker's own parameter bar: a dark track with a white block rising from the bottom,
@@ -729,14 +729,18 @@ void ChainPage::draw(Ui& ui)
     // the Tracker greys a parameter that isn't in effect.
     bool active[6] = {};
     chainActivity(ui.params[ui.track], active);
-    for (int d = 0; d < kDeviceCount; d++)
+    for (int at = 0; at < kDeviceCount; at++)
     {
+        const Device d = kChainOrder[at];
         const bool shown = d == device_;
-        g.colour(shown ? colour::kWhite : (d < 6 && active[d] ? colour::kText : colour::kLabel));
-        g.text(kFontLight17, 12 + d * 112, kBodyTop + 5, kDeviceNames[d]);
+        // The filter's second page is lit by the same thing its first is.
+        const int light = d == kDevFilter2 ? (int)kDevFilter : (int)d;
+        g.colour(shown ? colour::kWhite
+                       : (light < 6 && active[light] ? colour::kText : colour::kLabel));
+        g.text(kFontLight17, 10 + at * 99, kBodyTop + 5, kDeviceNames[d]);
         if (shown)
             g.outline(
-              3 + d * 112, kBodyTop + 2, g.textWidth(kFontLight17, kDeviceNames[d]) + 18, 28);
+              2 + at * 99, kBodyTop + 2, g.textWidth(kFontLight17, kDeviceNames[d]) + 16, 28);
     }
 
     char text[16];

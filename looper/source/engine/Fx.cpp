@@ -33,11 +33,21 @@ float pitchRatio(float semitones)
 }
 
 // -- Filter ------------------------------------------------------------------------------------
-void Filter::set(float cutoff, float reso, int mode)
+// How much of the low-pass, band-pass and high-pass outputs a slope is made of.
+static void slopeMix(float slope, float& low, float& band, float& high)
 {
-    mode_ = mode;
+    slope = clampf(slope, 0.0f, 1.0f);
+    low = slope < 0.5f ? 1.0f - 2.0f * slope : 0.0f;
+    high = slope > 0.5f ? 2.0f * slope - 1.0f : 0.0f;
+    band = 1.0f - low - high;
+}
+
+void Filter::set(float cutoff, float reso, float slope)
+{
+    slopeMix(slope, low_, band_, high_);
     // Wide open low-pass (or fully closed high-pass) with no resonance does nothing: skip it.
-    bypass_ = reso <= 0.001f && ((mode == 0 && cutoff >= 0.999f) || (mode == 2 && cutoff <= 0.001f));
+    bypass_ =
+      reso <= 0.001f && ((low_ >= 1.0f && cutoff >= 0.999f) || (high_ >= 1.0f && cutoff <= 0.001f));
     if (bypass_)
         return;
     // 30 Hz .. 18 kHz on an exponential scale: 2^(cutoff * 9.23) * 30
@@ -57,6 +67,7 @@ void Filter::process(float* left, float* right)
     if (bypass_)
         return;
     float* channels[2] = { left, right };
+    const int kind = low_ >= 1.0f ? 0 : (band_ >= 1.0f ? 1 : (high_ >= 1.0f ? 2 : 3));
     for (int ch = 0; ch < 2; ch++)
     {
         float ic1 = ic1_[ch], ic2 = ic2_[ch];
@@ -69,7 +80,14 @@ void Filter::process(float* left, float* right)
             const float v2 = ic2 + a2_ * ic1 + a3_ * v3;
             ic1 = 2.0f * v1 - ic1;
             ic2 = 2.0f * v2 - ic2;
-            data[i] = mode_ == 0 ? v2 : (mode_ == 1 ? v1 : v0 - k_ * v1 - v2);
+            // The three plain shapes stay as cheap as they were; only a slope between two
+            // of them pays for the mix.
+            data[i] =
+              kind == 0
+                ? v2
+                : (kind == 1 ? v1
+                             : (kind == 2 ? v0 - k_ * v1 - v2
+                                          : low_ * v2 + band_ * v1 + high_ * (v0 - k_ * v1 - v2)));
         }
         // Resonance near the top can ring up on hot input; keep the state finite and sane.
         ic1_[ch] = clampf(ic1, -8.0f, 8.0f);
@@ -100,7 +118,16 @@ void Ring::feed(const float* left, const float* right)
         in_[i] = 0.5f * (left[i] + right[i]);
 }
 
-void Ring::set(float amount, float decay, int pitch, int scale, float cutoff, int mode)
+void Ring::set(float amount,
+               float decay,
+               int pitch,
+               int scale,
+               float cutoff,
+               float slope,
+               float tilt,
+               float waves,
+               float noise,
+               float rate)
 {
     amount_ = amount;
     const bool on = amount > 0.001f || last_ > 0.001f;
@@ -114,25 +141,34 @@ void Ring::set(float amount, float decay, int pitch, int scale, float cutoff, in
         on_ = false;
         return;
     }
+    if (!on_)
+    {
+        for (int k = 0; k < kBands; k++)
+            level_[k] = want_[k] = wander_[k] = aim_[k] = 1.0f;
+    }
     on_ = true;
     scale = scale < 0 ? 0 : (scale >= kScales ? kScales - 1 : scale);
-    if (pitch != pitch_ || scale != scale_ || decay != decay_)
+    if (pitch != pitch_ || scale != scale_ || decay != decay_ || tilt != tilt_)
     {
-        // Only when a knob moves: the tuning and the ring time of each resonator.
+        // Only when a knob moves: the tuning, ring time and share of each resonator.
         pitch_ = pitch;
         scale_ = scale;
         decay_ = decay;
-        // 30 ms .. 3.8 s to fall 60 dB; 1 - r = 1 - exp(-x) from its series, x is small.
-        const float seconds = 0.03f * pitchRatio(decay * 84.0f);
-        const float x = 6.908f / (seconds * kSampleRate);
-        const float gap = x - 0.5f * x * x;
-        const float r = 1.0f - gap;
-        // A narrow resonator passes little of a broad sound, so make up some of it: between
-        // constant peak gain (gap) and constant noise power (sqrt of gap).
-        const float root = sqrtf(gap);
-        const float makeup = root * sqrtf(root) * 3.0f;
+        tilt_ = tilt;
         for (int k = 0; k < kBands; k++)
         {
+            // Tilt leans the bank: towards one end the resonators ring up to four times as
+            // long and twice as loud, towards the other as much shorter and quieter.
+            const float lean = tilt * ((float)k * (2.0f / (kBands - 1)) - 1.0f);
+            // 30 ms .. 3.8 s to fall 60 dB; 1 - r = 1 - exp(-x) from its series, x is small.
+            const float seconds = 0.03f * pitchRatio(decay * 84.0f + lean * 24.0f);
+            const float x = 6.908f / (seconds * kSampleRate);
+            const float gap = x - 0.5f * x * x;
+            const float r = 1.0f - gap;
+            // A narrow resonator passes little of a broad sound, so make up some of it:
+            // between constant peak gain (gap) and constant noise power (sqrt of gap).
+            const float root = sqrtf(gap);
+            const float makeup = root * sqrtf(root) * 3.0f * pitchRatio(lean * 12.0f);
             hz_[k] = kRingRootHz * pitchRatio((float)pitch + kRingScales[scale][k]);
             const float w = 2.0f * kPi * hz_[k] / kSampleRate; // under 0.5 rad at the top
             const float w2 = w * w;
@@ -144,18 +180,48 @@ void Ring::set(float amount, float decay, int pitch, int scale, float cutoff, in
         }
     }
     // How much of the loop reaches each resonator: the filter's shape, read at its pitch.
+    float low, band, high;
+    slopeMix(slope, low, band, high);
     const float fc = 30.0f * pitchRatio(cutoff * 110.7f);
     for (int k = 0; k < kBands; k++)
     {
         const float ratio = hz_[k] / fc, square = ratio * ratio, fourth = square * square;
-        float weight;
-        if (mode == 0)
-            weight = 1.0f / (1.0f + fourth);
-        else if (mode == 2)
-            weight = fourth / (1.0f + fourth);
-        else
-            weight = square / (square + (square - 1.0f) * (square - 1.0f));
+        const float weight = low / (1.0f + fourth) + high * fourth / (1.0f + fourth) +
+                             band * square / (square + (square - 1.0f) * (square - 1.0f));
         drive_[k] = norm_[k] * weight;
+    }
+
+    // Waves and Noise move each resonator's loudness on its way out, where a long ring
+    // can't smooth the movement away. 0.25 .. 16 Hz.
+    moving_ = waves > 0.001f || noise > 0.001f;
+    if (!moving_)
+    {
+        for (int k = 0; k < kBands; k++)
+            want_[k] = 1.0f;
+        return;
+    }
+    const float perBlock = 0.25f * pitchRatio(rate * 72.0f) * ((float)kBlock / kSampleRate);
+    phase_ += perBlock;
+    if (phase_ >= 1.0f)
+        phase_ -= 1.0f;
+    due_ += perBlock * 2.0f;
+    if (due_ >= 1.0f)
+    {
+        // A new place for every resonator to wander to.
+        due_ -= 1.0f;
+        for (int k = 0; k < kBands; k++)
+            aim_[k] = rng_.unit();
+    }
+    const float glide = clampf(perBlock * 6.0f, 0.02f, 1.0f);
+    for (int k = 0; k < kBands; k++)
+    {
+        wander_[k] += glide * (aim_[k] - wander_[k]);
+        // One wave across the eight, as a triangle: no sine needed for something this slow.
+        float at = phase_ - (float)k * (1.0f / kBands);
+        if (at < 0.0f)
+            at += 1.0f;
+        const float dip = at < 0.5f ? 2.0f * at : 2.0f - 2.0f * at;
+        want_[k] = (1.0f - waves * dip) * (1.0f - noise * wander_[k]);
     }
 }
 
@@ -171,12 +237,30 @@ void Ring::process(float* left, float* right)
         const float c1 = c1_[k], c2 = c2_[k], drive = drive_[k];
         float y1 = y1_[k], y2 = y2_[k];
         float* sum = (k & 1) != 0 ? odd : even;
-        for (int i = 0; i < kBlock; i++)
+        if (!moving_ && level_[k] == 1.0f)
         {
-            const float y = in_[i] * drive + c1 * y1 - c2 * y2;
-            y2 = y1;
-            y1 = y;
-            sum[i] += y;
+            for (int i = 0; i < kBlock; i++)
+            {
+                const float y = in_[i] * drive + c1 * y1 - c2 * y2;
+                y2 = y1;
+                y1 = y;
+                sum[i] += y;
+            }
+        }
+        else
+        {
+            // The loudness glides to where it's wanted across the block.
+            float level = level_[k];
+            const float step = (want_[k] - level) * (1.0f / kBlock);
+            for (int i = 0; i < kBlock; i++)
+            {
+                const float y = in_[i] * drive + c1 * y1 - c2 * y2;
+                y2 = y1;
+                y1 = y;
+                level += step;
+                sum[i] += y * level;
+            }
+            level_[k] = want_[k];
         }
         // Hot input on a long ring can build without limit in theory: keep the state sane.
         y1_[k] = clampf(y1, -16.0f, 16.0f);

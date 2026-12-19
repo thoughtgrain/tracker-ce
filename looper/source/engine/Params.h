@@ -20,6 +20,7 @@ enum Device : uint8_t
     kDevEcho,
     kDevMotion,
     kDevMix,
+    kDevFilter2, // the filter's second page; added last so the numbers above stay put
     kDeviceCount
 };
 
@@ -58,6 +59,11 @@ enum Param : uint8_t
     kFilterDecay,   // how long the resonators ring: 30 ms .. 4 s
     kFilterPitch,   // 0..48: the bank's root, -24..+24 semitones from C2
     kFilterScale,   // RingScale below: how the eight resonators are tuned above the root
+    kFilterSlope, // 50 = the Mode as it is; below morphs towards low-pass, above towards high-pass
+    kFilterTilt,  // 50 = even; below the low resonators ring louder and longer, above the high ones
+    kFilterWaves, // a wave of loudness travelling up through the resonators
+    kFilterNoise, // each resonator's loudness wandering at random
+    kFilterRate,  // how fast Waves and Noise move: 0.25 .. 16 Hz
     kParamCount
 };
 
@@ -111,11 +117,24 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Source", kDevTape, 0, 1 },       { "Mod", kDevMix, 0, 100 },
     { "Rec from", kDevTape, 0, 2 },     { "Ring", kDevFilter, 0, 100 },
     { "Decay", kDevFilter, 30, 100 },   { "Pitch", kDevFilter, 24, 48 },
-    { "Scale", kDevFilter, 0, 5 },
+    { "Scale", kDevFilter, 0, 5 },      { "Slope", kDevFilter2, 50, 100 },
+    { "Tilt", kDevFilter2, 50, 100 },   { "Waves", kDevFilter2, 0, 100 },
+    { "Noise", kDevFilter2, 0, 100 },   { "Rate", kDevFilter2, 30, 100 },
 };
 
-constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",  "Filter", "Color",
-                                                     "Echo",  "Motion", "Mix" };
+constexpr const char* kDeviceNames[kDeviceCount] = { "Tape", "Grain",  "Filter", "Color",
+                                                     "Echo", "Motion", "Mix",    "Filter 2" };
+
+// The order the chain pages come in, which is the order the sound runs through them.
+constexpr Device kChainOrder[kDeviceCount] = { kDevTape,  kDevGrain, kDevFilter, kDevFilter2,
+                                               kDevColor, kDevEcho,  kDevMotion, kDevMix };
+inline Device chainStep(Device from, int step)
+{
+    int at = 0;
+    while (at < kDeviceCount - 1 && kChainOrder[at] != from)
+        at++;
+    return kChainOrder[(at + step + kDeviceCount) % kDeviceCount];
+}
 
 // Settings shared by all tracks (Engine::kSetGlobal).
 enum Global : uint8_t

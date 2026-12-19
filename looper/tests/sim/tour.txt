@@ -36,6 +36,11 @@ turn -45
 wait 200
 screenshot 08-filter.png
 press params
+press s3
+turn 40
+wait 200
+screenshot 08b-filter-2.png
+press params
 press params
 turn 50
 wait 200

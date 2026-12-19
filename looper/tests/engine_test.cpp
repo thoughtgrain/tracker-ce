@@ -1243,28 +1243,96 @@ void testRing()
 
     // The bank on its own: the filter's cutoff decides which resonators the sound reaches,
     // and a long decay rings on after the sound stops.
-    auto energy = [](float cutoff, int mode, float decay, bool tail)
+    struct Bank
+    {
+        float cutoff = 1.0f, slope = 0.0f, decay = 0.5f, tilt = 0.0f, waves = 0.0f, noise = 0.0f;
+        bool tail = false;
+    };
+    int wild = 0;
+    // Returns the energy, and how far the loudness swings between tenths of a second.
+    auto run = [&wild](const Bank& s, double* movement = nullptr)
     {
         Ring ring;
         Rng noise;
-        double sum = 0.0;
-        for (int b = 0; b < 600; b++)
+        double sum = 0.0, window = 0.0, low = 1e30, high = 0.0;
+        for (int b = 0; b < 1200; b++)
         {
             float l[kBlock], r[kBlock];
             for (int i = 0; i < kBlock; i++)
-                l[i] = r[i] = tail && b >= 300 ? 0.0f : 0.25f * noise.bipolar();
-            ring.set(1.0f, decay, 0, 1, cutoff, mode);
+                l[i] = r[i] = s.tail && b >= 300 ? 0.0f : 0.25f * noise.bipolar();
+            ring.set(1.0f, s.decay, 0, 1, s.cutoff, s.slope, s.tilt, s.waves, s.noise, 0.5f);
             ring.feed(l, r);
             ring.process(l, r);
-            for (int i = 0; i < kBlock && (!tail || b >= 320); i++)
-                sum += (double)l[i] * l[i] + (double)r[i] * r[i];
+            for (int i = 0; i < kBlock; i++)
+            {
+                wild += !(l[i] > -1.6f && l[i] < 1.6f && r[i] > -1.6f && r[i] < 1.6f) ? 1 : 0;
+                if (!s.tail || b >= 320)
+                    sum += (double)l[i] * l[i] + (double)r[i] * r[i];
+                window += (double)l[i] * l[i];
+            }
+            if (b % 32 == 31)
+            {
+                if (b > 300)
+                {
+                    low = std::min(low, window);
+                    high = std::max(high, window);
+                }
+                window = 0.0;
+            }
         }
+        if (movement != nullptr)
+            *movement = high / (low + 1e-12);
         return sum;
     };
-    const double open = energy(1.0f, 0, 0.5f, false);
-    CHECK(energy(0.1f, 0, 0.5f, false) < open * 0.2);  // low-pass closed: the high ones starve
-    CHECK(energy(0.9f, 2, 0.5f, false) < open * 0.05); // high-pass far above them all
-    CHECK(energy(1.0f, 0, 1.0f, true) > 100.0 * (energy(1.0f, 0, 0.0f, true) + 1e-9));
+    Bank open;
+    const double full = run(open);
+    Bank closed = open;
+    closed.cutoff = 0.1f;
+    CHECK(run(closed) < full * 0.2); // low-pass closed: the high ones starve
+    Bank above = open;
+    above.cutoff = 0.9f;
+    above.slope = 1.0f;
+    CHECK(run(above) < full * 0.05); // high-pass far above them all
+    // Slope is continuous: half way from low-pass to band-pass sits between the two.
+    Bank bp = closed, between = closed;
+    bp.slope = 0.5f;
+    between.slope = 0.25f;
+    const double eLp = run(closed), eBp = run(bp), eBetween = run(between);
+    CHECK(eBetween > std::min(eLp, eBp) && eBetween < std::max(eLp, eBp));
+    Bank shortTail = open, longTail = open;
+    shortTail.tail = longTail.tail = true;
+    shortTail.decay = 0.0f;
+    longTail.decay = 1.0f;
+    CHECK(run(longTail) > 100.0 * (run(shortTail) + 1e-9));
+    // Tilt leans the bank: with only the low resonators fed, leaning down is far louder
+    // than leaning up.
+    Bank up = closed, down = closed;
+    up.tilt = 1.0f;
+    down.tilt = -1.0f;
+    CHECK(run(down) > 2.0 * run(up));
+    // Waves and Noise make a steady sound move.
+    double still = 0.0, waving = 0.0, wandering = 0.0;
+    run(open, &still);
+    Bank waves = open, wander = open;
+    waves.waves = 1.0f;
+    wander.noise = 1.0f;
+    run(waves, &waving);
+    run(wander, &wandering);
+    printf("  loudness swing: still %.2f, waves %.2f, noise %.2f\n", still, waving, wandering);
+    CHECK(waving > still * 1.3 && wandering > still * 1.3);
+    CHECK(wild == 0); // nothing above passed one and a half times full scale
+
+    // In the engine: Slope bends the filter away from its Mode, and comes back exactly.
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 40);
+    rig.press(Engine::kSetParam, 0, kFilterSlope, 80);
+    int at = (int)(rig.out.size() / 2 / L);
+    rig.run((int)(2 * L / 128));
+    CHECK(pass(at + 1).first > 1000);
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 100);
+    rig.press(Engine::kSetParam, 0, kFilterSlope, 50);
+    at = (int)(rig.out.size() / 2 / L);
+    rig.run((int)(2 * L / 128));
+    CHECK(pass(at + 1).first == 0);
 }
 
 void testMod()
