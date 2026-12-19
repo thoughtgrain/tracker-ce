@@ -116,6 +116,11 @@ class Page
     // The right-hand eight pads of each row: that track's strip. (The left four are record,
     // play, mute and undo on every page; the app handles those.)
     virtual bool strip(Ui&, int, int, bool) { return false; } // track, step 0..7, down
+    // A page that wants the whole grid, the left four pads of each row included, takes the
+    // pad here and lights it in padLeds (twelve levels a row). Perform does: its rows aren't
+    // tracks.
+    virtual bool pad(Ui&, int, int, bool) { return false; } // row, column 0..11, down
+    virtual bool padLeds(Ui&, uint8_t[kTracks][12]) { return false; }
     virtual void draw(Ui&) = 0;                              // between y = 28 and y = 440
     // Text over each screen key ("" for none). `lit` marks keys that show a state as on.
     virtual void labels(Ui&, char text[8][14], bool lit[8]) = 0;

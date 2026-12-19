@@ -173,28 +173,28 @@ press s2
 wait 2500
 screenshot 35-live.png
 input 0
-# Perform, the tape's eight: a stutter held on track 1, track 2 left in reverse, and the live
-# track's last bar stuttering too.
+# Perform: rows are effects, cells are values, the left four pads pick the loops.
+# Row 1 (Repeat) on loop 1 only, row 3 (Filter) on loops 2 and 3, row 4 turned to Space.
 input pluck 0.6
 press perform
+press pad1
+press pad2
+press pad3
+press pad24
+press pad27
+press pad39
+turn 1
+turn 1
+wait 60
 hold shift
-press pad16
+press pad30
 release shift
-hold pad7
-hold pad32
+hold pad5
+hold pad46
 wait 600
-screenshot 36-perform-tape.png
-release pad7
-release pad32
-# The chain's eight: the filter left closed on track 2, an echo throw on the live track.
-press right
-hold shift
-press pad18
-release shift
-hold pad33
-wait 600
-screenshot 37-perform-chain.png
-release pad33
+screenshot 36-perform.png
+release pad5
+release pad46
 press delete
 wait 100
 # The one-loop page as rounded bars instead of the waveform.

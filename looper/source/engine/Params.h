@@ -197,50 +197,112 @@ constexpr uint16_t fxWord(StepFx type, int value)
 }
 
 // -- punches ----------------------------------------------------------------------------------
-// What a hand can do to one loop while a pad is held: bits of a track's punch mask
-// (Engine::kSetPunch). They sit on top of the knobs and the step locks and are never stored,
-// so this order is free to change. Two banks of eight, a strip each: the tape, then the chain.
-enum Punch : uint8_t
+// What a hand does to a loop from the Perform page: an effect, at one of eight values, for as
+// long as it's on (Engine::kSetPunch). A loop can have one value of each effect at a time.
+// Punches sit on top of the knobs and the step locks and are never stored, so this order is
+// free to change.
+enum PunchKind : uint8_t
 {
-    kPunchReverse, // every step plays backwards, the steps still in order
-    kPunchHalf,    // every step at half speed, an octave down
-    kPunchDouble,  // every step at double speed, an octave up, running on into the next
-    kPunchRepeat2, // the step under the head when it's pressed is held, and its first half,
-    kPunchRepeat4, // quarter
-    kPunchRepeat8, // or eighth repeats
-    kPunchWow,     // the tape wobbles
-    kPunchCut,     // silence, with the echo and reverb left ringing
-    kPunchGrain,   // grains instead of the tape
-    kPunchShimmer, // grains an octave up
-    kPunchFilter,  // the filter closed
+    kPunchRepeat, // the step under the head is kept and part of it repeats; or steps reversed
+    kPunchPitch,  // every step retouched at a pitch, restarting on each step
+    kPunchFilter,
+    kPunchEcho,
+    kPunchSpace,
+    kPunchGrain, // grains instead of the tape, at a pitch
     kPunchCrush,
     kPunchDrive,
-    kPunchEcho,  // into the echo
-    kPunchRegen, // the echo feeding itself: it holds what's in it
-    kPunchSpace, // into the reverb
-    kPunchCount
+    kPunchWow,
+    kPunchLevel,
+    kPunchPan,
+    kPunchKindCount
 };
-constexpr int kPunchBank = 8;
-constexpr const char* kPunchNames[kPunchCount] = { "Reverse", "Half",    "Double", "Rpt 1/2",
-                                                   "Rpt 1/4", "Rpt 1/8", "Wow",    "Cut",
-                                                   "Grain",   "Shimmer", "Filter", "Crush",
-                                                   "Drive",   "Echo",    "Regen",  "Space" };
-constexpr const char* kPunchBankNames[2] = { "Tape", "Chain" };
+constexpr int kPunchValues = 8;
 
-// The knobs a punch takes hold of, and where it puts them (0..1 of the knob's range).
-struct PunchKnob
+struct PunchInfo
 {
-    Punch punch;
+    const char* name;
+    const char* labels[kPunchValues];
+    // The knob the effect takes hold of and where each value puts it (0..1 of its range), and
+    // a second knob for the effects that need two (below 0: leave it alone). Repeat and Pitch
+    // move the tape instead: their numbers are read by Engine::readStep.
     Param param;
-    float value;
+    float values[kPunchValues];
+    Param param2;
+    float values2[kPunchValues];
 };
-constexpr PunchKnob kPunchKnobs[] = {
-    { kPunchWow, kTapeWow, 0.8f },         { kPunchCut, kLevel, 0.0f },
-    { kPunchGrain, kGrainMix, 1.0f },      { kPunchShimmer, kGrainMix, 1.0f },
-    { kPunchShimmer, kGrainPitch, 0.75f }, { kPunchFilter, kFilterCutoff, 0.22f },
-    { kPunchCrush, kColorCrush, 0.8f },    { kPunchDrive, kColorDrive, 0.85f },
-    { kPunchEcho, kEchoMix, 0.85f },       { kPunchRegen, kEchoFeedback, 0.97f },
-    { kPunchRegen, kEchoMix, 0.7f },       { kPunchSpace, kSpaceSend, 0.85f },
+
+constexpr PunchInfo kPunches[kPunchKindCount] = {
+    // Values 1..4: the first 1/2 .. 1/16 of the step repeats. 5: steps play backwards.
+    // 6..8: both.
+    { "Repeat",
+      { "1/2", "1/4", "1/8", "1/16", "Rev", "Rev 1/2", "Rev 1/4", "Rev 1/8" },
+      kParamCount,
+      {},
+      kParamCount,
+      {} },
+    // Semitones.
+    { "Pitch",
+      { "-12", "-7", "-5", "-3", "+3", "+5", "+7", "+12" },
+      kParamCount,
+      { -12, -7, -5, -3, 3, 5, 7, 12 },
+      kParamCount,
+      {} },
+    { "Filter",
+      { "80", "65", "50", "40", "30", "22", "15", "8" },
+      kFilterCutoff,
+      { 0.80f, 0.65f, 0.50f, 0.40f, 0.30f, 0.22f, 0.15f, 0.08f },
+      kParamCount,
+      {} },
+    // Throws at six depths, then the echo feeding itself: holding what's in it.
+    { "Echo",
+      { "30", "45", "60", "75", "90", "100", "Regen", "Hold" },
+      kEchoMix,
+      { 0.30f, 0.45f, 0.60f, 0.75f, 0.90f, 1.0f, 0.70f, 0.70f },
+      kEchoFeedback,
+      { -1, -1, -1, -1, -1, -1, 0.93f, 0.985f } },
+    { "Space",
+      { "30", "40", "50", "60", "70", "80", "90", "100" },
+      kSpaceSend,
+      { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
+      kParamCount,
+      {} },
+    { "Grain",
+      { "-12", "-7", "-5", "0", "+5", "+7", "+12", "+24" },
+      kGrainMix,
+      { 1, 1, 1, 1, 1, 1, 1, 1 },
+      kGrainPitch,
+      { 0.25f, 17.0f / 48.0f, 19.0f / 48.0f, 0.5f, 29.0f / 48.0f, 31.0f / 48.0f, 0.75f, 1.0f } },
+    { "Crush",
+      { "30", "40", "50", "60", "70", "80", "90", "100" },
+      kColorCrush,
+      { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
+      kParamCount,
+      {} },
+    { "Drive",
+      { "30", "40", "50", "60", "70", "80", "90", "100" },
+      kColorDrive,
+      { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
+      kParamCount,
+      {} },
+    { "Wow",
+      { "20", "30", "40", "50", "60", "70", "85", "100" },
+      kTapeWow,
+      { 0.20f, 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.85f, 1.0f },
+      kParamCount,
+      {} },
+    // 80 is the level as recorded; Cut leaves the echo and reverb ringing.
+    { "Level",
+      { "Cut", "20", "35", "50", "65", "80", "90", "100" },
+      kLevel,
+      { 0.0f, 0.20f, 0.35f, 0.50f, 0.65f, 0.80f, 0.90f, 1.0f },
+      kParamCount,
+      {} },
+    { "Pan",
+      { "L", "L70", "L40", "L15", "R15", "R40", "R70", "R" },
+      kPan,
+      { 0.0f, 0.15f, 0.30f, 0.42f, 0.58f, 0.70f, 0.85f, 1.0f },
+      kParamCount,
+      {} },
 };
 
 // -- scenes ------------------------------------------------------------------------------------

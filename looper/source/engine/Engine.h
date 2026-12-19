@@ -105,7 +105,7 @@ class Engine
         kSceneStore,  // a = scene: keep the tracks' knobs, locks, mutes and play states
         kSceneLaunch, // a = scene: bring them back at the next bar line
         kSceneClear,  // a = scene
-        kSetPunch,    // track, a = mask of Punch bits held on that track right now
+        kSetPunch,    // track, a = PunchKind, b = its value 1..kPunchValues, or 0 for off
     };
 
     // Bytes of `memory` the engine keeps for itself before the loop pool starts.
@@ -221,7 +221,8 @@ class Engine
         bool stepRetouch = false; // a note or Reverse: the tape runs free for this step
         bool stepReverse = false;
         uint8_t stepRepeat = 0;
-        uint16_t punch = 0;       // Punch bits held
+        uint8_t punch[kPunchKindCount] = {}; // each effect's value 1..8 from Perform, 0 = off
+        uint16_t punched = 0;                // a bit per effect that's on
         uint8_t punchStep = 0xFF; // the step a held Repeat keeps, 0xFF while none is held
         float stepRatio = 1.0f;
         uint32_t stepStart = 0, stepLength = 0;

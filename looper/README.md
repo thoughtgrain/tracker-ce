@@ -67,7 +67,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Note | A pitch on a step of the loop (see Step locks) |
 | FX1 / FX2 | An effect on a step of the loop, two per step |
 | Song | Scenes |
-| Perform | Hands on the loops: each row's strip is eight things to do to that loop while the pad is held (see Perform) |
+| Perform | Play the loops: a row is an effect, its pads are values, and each row picks the loops it acts on (see Perform) |
 | Instr | Grain |
 | Master | Mix, then Space (the shared reverb) and master level |
 | Params | Walk the whole chain, device by device (Left / Right do the same once you're there) |
@@ -100,36 +100,34 @@ Overdubbing needs the tape at its recorded speed with Slice off, because writing
 
 ### Perform
 
-Everything above is about setting a loop up. **Perform** is for playing them. On that page each row's eight strip pads are eight things to do to *that* loop for as long as the pad is down, so four fingers can be on four loops at once. There are two sets of eight, and Left / Right swap between them: the tape's, and the chain's. Between them every device in the chain has a pad.
+Everything above is about setting a loop up. **Perform** is for playing them, and it's laid out like the Tracker's own Perform mode turned on its side: **a row is an effect, its eight right-hand pads are eight values of it, and its four left-hand pads are the loops it acts on.** This is the one page where a row isn't a track.
 
-| Tape | While it's held |
-| :--- | :--- |
-| Reverse | Every step plays backwards, the steps still in order, so it stays on the beat |
-| Half | Every step at half speed, an octave down, restarting on each step |
-| Double | Every step at double speed, an octave up, running on into the next |
-| Rpt 1/2, 1/4, 1/8 | The step the loop is on when you press is held, and its first half, quarter or eighth repeats. The shortest one held wins |
-| Wow | The tape wobbles |
-| Cut | Silence, with the echo and the reverb left ringing: a drop |
+- **Value pads (columns 5–12):** hold one and the row's loops get that value for as long as it's down. Shift + pad leaves it on; the Hold / Latch key makes every pad stay on until it's pressed again, the way the Tracker does it.
+- **Loop pads (columns 1–4):** pad 1 is loop 1 and so on; lit means this row acts on it. Every row starts on all four. Two rows can each work two loops and leave the rest alone, or all four rows can pile onto one loop.
+- **The row's effect:** press any pad of a row (or Up / Down) to select it, then turn the encoder, or use Left / Right or the first two screen keys. Changing a row's effect lets go of whatever it had on.
+- **Let go** (the last screen key, or Delete) releases everything left on.
 
-| Chain | While it's held |
+| Effect | Its eight values |
 | :--- | :--- |
-| Grain | Grains instead of the tape, at the Grain device's size, density and spread |
-| Shimmer | The same grains an octave up |
-| Filter | The filter closed |
-| Crush | Bit and rate crushed |
-| Drive | Driven hard |
-| Echo | Into the echo: a throw, with the tail carrying on after you let go |
-| Regen | The echo feeding itself, so it holds what's in it for as long as you hold the pad |
-| Space | Into the reverb |
+| Repeat | The step the loop is on when you press is kept, and its first 1/2, 1/4, 1/8 or 1/16 repeats. Then Rev (every step backwards, the steps in order) and Rev with a 1/2, 1/4 or 1/8 repeat |
+| Pitch | −12, −7, −5, −3, +3, +5, +7, +12 semitones, as a tape retouch: every step restarts at that speed |
+| Filter | Cutoff from 80 down to 8 |
+| Echo | Throws at six depths, then Regen and Hold: the echo feeding itself, keeping what's in it |
+| Space | Reverb send, 30 to 100 |
+| Grain | Grains instead of the tape, at −12 to +24 semitones (0 is the tape scattered at pitch) |
+| Crush, Drive | 30 to 100 |
+| Wow | Tape wobble, 20 to 100 |
+| Level | Cut (silence, with the echo and reverb left ringing), then up to 100. 80 is as recorded |
+| Pan | Hard left to hard right |
+
+The rows start as Repeat, Pitch, Filter and Echo. Which effect a row has and which loops it's on aren't saved yet; they reset with the power.
 
 - **Let go and the loop is where it would have been.** The bar clock never stops, so a stutter held for three beats drops you back in on the fourth. That's the same rule the step locks follow.
-- **Shift + pad leaves it on**, and so do the screen keys for the selected track, for when you need the hand back. Delete lets go of everything left on. A bank's name turns amber when something in it is left on while you're looking at the other.
-- Pads combine: Reverse with a Repeat is a backwards stutter, Half with Filter is the classic slowdown, Cut on one loop with Regen on another is a breakdown.
-- Changing bank lets go of whatever is under your fingers (the same pads mean something else now); what's left on stays on.
+- A loop can have one value of each effect at a time. If two rows carry the same effect and both reach a loop, the one you touched last wins.
+- Different effects stack: Rev on one row and −12 on another is a slowed-down backwards loop, Cut on two loops with Regen on a third is a breakdown.
 - Punches sit on top of the knobs and the step locks, and they're never saved: not in a project, not in a scene. They're the performance, not the arrangement.
-- **They all work on a live track too.** A live track keeps the last bar of its input in a rolling store, written over as the sound goes on, so Repeat stutters what you just played, Half drags it, Grain and Shimmer scatter it. Reverse and Double read ahead of the input, which on a ring means the bar before: you get the last bar backwards, or at double speed.
-- The left four pads of each row are still Record, Play, Mute and Undo, here as everywhere.
-- The amounts are fixed for now (how far the filter closes, how hard a throw is); they live in one table, `kPunchKnobs` in `Params.h`. Motion has no pad: it's a modulator, and a held knob overrides it anyway.
+- **They all work on a live track too.** A live track keeps the last bar of its input in a rolling store, written over as the sound goes on, so Repeat stutters what you just played, a low Pitch drags it, Grain scatters it. Rev and a raised Pitch read ahead of the input, which on a ring means the bar before: you get the last bar backwards, or sped up.
+- Record, Play, Mute and Undo aren't on the pads on this page (the left four pads choose loops here). The Rec and Play buttons still work, and Pattern is one press away.
 
 How it works: a punch is one more layer in the same place the step locks are read, once per audio block. A pad press is a command through the same queue as every other control, so it lands on the next 128-frame block, about 3 ms, plus however long the main loop takes to see the pad. I haven't measured that on a device.
 

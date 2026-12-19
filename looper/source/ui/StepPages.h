@@ -69,9 +69,9 @@ class ScenePage final : public Page
     int cursor_ = 0; // the scene last touched: what Delete clears
 };
 
-// Perform: the strips are hands on the loops. Each row's eight pads are eight things to do
-// to that loop for as long as the pad is held (Params.h, Punch); Shift + pad leaves it on.
-// Left and Right swap the eight: the tape's, or the chain's.
+// Perform, laid out like the Tracker's own but turned on its side: a row is an effect, its
+// eight right-hand pads are eight values of it, and its four left-hand pads are the loops it
+// acts on. Two rows can work two loops each and leave the others alone.
 class PerformPage final : public Page
 {
   public:
@@ -79,17 +79,29 @@ class PerformPage final : public Page
     void leave(Ui&) override;
     bool key(Ui&, int index, bool down) override;
     bool button(Ui&, Button, bool down) override;
-    bool strip(Ui&, int track, int step, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    bool pad(Ui&, int row, int column, bool down) override;
+    bool padLeds(Ui&, uint8_t level[kTracks][12]) override;
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
-    void leds(Ui&, uint8_t level[kTracks][8]) override;
+    void leds(Ui&, uint8_t[kTracks][8]) override {}
 
   private:
-    void send(Ui&, int track);
-    void letGo(Ui&);
-    int bank_ = 0;                   // which eight the strips are: 0 the tape, 1 the chain
-    uint16_t held_[kTracks] = {};    // pads down now
-    uint16_t latched_[kTracks] = {}; // left on with Shift or a screen key
+    static constexpr int kRows = 4;
+    uint8_t active(int row) const { return held_[row] != 0 ? held_[row] : latched_[row]; }
+    void sync(Ui&);
+    void setKind(Ui&, int row, int kind);
+    void letGo(Ui&, bool latchedToo);
+
+    int row_ = 0;
+    uint8_t kind_[kRows] = { kPunchRepeat, kPunchPitch, kPunchFilter, kPunchEcho };
+    uint8_t loops_[kRows] = { 0xF, 0xF, 0xF, 0xF }; // a bit per loop the row acts on
+    uint8_t held_[kRows] = {};                      // the cell under a finger, 1..8, or 0
+    uint8_t latched_[kRows] = {};                   // the cell left on
+    uint32_t order_[kRows] = {}; // when the row's value was last set: the latest wins
+    uint32_t clock_ = 0;
+    bool latch_ = false; // pads stay on until pressed again, as on the Tracker
+    uint8_t sent_[kTracks][kPunchKindCount] = {};
 };
 
 } // namespace looper

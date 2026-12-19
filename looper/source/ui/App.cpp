@@ -240,6 +240,8 @@ void App::handleButton(Button button, bool down)
 void App::handlePad(int pad, bool down)
 {
     const int track = pad / kPadColumns, column = pad % kPadColumns;
+    if (page_->pad(ui_, track, column, down))
+        return;
     if (down)
         ui_.track = track;
     if (column >= 4)
@@ -280,6 +282,9 @@ void App::updateLeds()
     uint8_t strips[kTracks][8];
     memset(strips, led::kOff, sizeof(strips));
     page_->leds(ui_, strips);
+    uint8_t grid[kTracks][12];
+    memset(grid, led::kOff, sizeof(grid));
+    const bool whole = page_->padLeds(ui_, grid);
 
     for (int t = 0; t < kTracks; t++)
     {
@@ -302,6 +307,8 @@ void App::updateLeds()
         const uint8_t undo = view.undo.load();
         row[3] = undo == 2 ? led::kLit : (undo == 1 ? led::kDim : led::kOff);
         memcpy(row + 4, strips[t], 8);
+        if (whole)
+            memcpy(row, grid[t], 12);
     }
 
     Leds* leds = ui_.platform->getLeds();

@@ -870,6 +870,27 @@ void testLive()
     }
 }
 
+// A punch for the tests: the effect and its value in one number.
+constexpr int punchCode(PunchKind kind, int value)
+{
+    return kind * 16 + value;
+}
+constexpr int pReverse = punchCode(kPunchRepeat, 5), pRepeat2 = punchCode(kPunchRepeat, 1);
+constexpr int pHalf = punchCode(kPunchPitch, 1), pDouble = punchCode(kPunchPitch, 8);
+constexpr int pFilter = punchCode(kPunchFilter, 6), pWow = punchCode(kPunchWow, 7);
+constexpr int pGrain = punchCode(kPunchGrain, 4), pShimmer = punchCode(kPunchGrain, 7);
+constexpr int pCrush = punchCode(kPunchCrush, 6), pDrive = punchCode(kPunchDrive, 6);
+constexpr int pCut = punchCode(kPunchLevel, 1);
+void setPunch(Rig& rig, int track, int code)
+{
+    rig.press(Engine::kSetPunch, track, code / 16, code % 16);
+}
+void clearPunches(Rig& rig, int track)
+{
+    for (int k = 0; k < kPunchKindCount; k++)
+        rig.press(Engine::kSetPunch, track, k, 0);
+}
+
 void testPunches()
 {
     printf("punches: what a held pad does to one loop, and that letting go puts it back\n");
@@ -886,14 +907,15 @@ void testPunches()
     auto start = [&](Rig& rig, int mask)
     {
         loadLockLoop(rig, source);
-        rig.press(Engine::kSetPunch, 0, mask);
+        if (mask != 0)
+            setPunch(rig, 0, mask);
         rig.press(Engine::kTransport);
         rig.keep = true;
     };
     {
         // Reverse held: every step backwards, the steps in order. Let go: the loop as it was.
         Rig rig;
-        start(rig, 1 << kPunchReverse);
+        start(rig, pReverse);
         rig.run((int)(2 * L / 128));
         // (Each step starts with the short crossfade where the head moves.)
         int wrongInside = 0;
@@ -904,14 +926,14 @@ void testPunches()
                 wrongInside += differs(rig.out[2 * i], tape(step * S + S - 1 - into)) ? 1 : 0;
         }
         CHECK(wrongInside == 0);
-        rig.press(Engine::kSetPunch, 0, 0);
+        clearPunches(rig, 0);
         rig.run((int)(L / 128));
         CHECK(count(rig, 2 * L + 512, 3 * L, [&](uint32_t i) { return tape(i); }) == 0);
     }
     {
         // Half: every step from its start at half speed.
         Rig rig;
-        start(rig, 1 << kPunchHalf);
+        start(rig, pHalf);
         rig.run((int)(2 * L / 128));
         int bad = 0;
         for (uint32_t i = L; i < 2 * L; i += 2)
@@ -930,9 +952,9 @@ void testPunches()
         start(rig, 0);
         const uint32_t press = L + 2 * S + 1280, release = L + 5 * S;
         rig.run((int)(press / 128));
-        rig.press(Engine::kSetPunch, 0, 1 << kPunchRepeat2);
+        setPunch(rig, 0, pRepeat2);
         rig.run((int)((release - press) / 128));
-        rig.press(Engine::kSetPunch, 0, 0);
+        clearPunches(rig, 0);
         rig.run((int)(L / 128));
         CHECK(count(rig, L, press, [&](uint32_t i) { return tape(i); }) == 0);
         CHECK(count(rig,
@@ -948,34 +970,29 @@ void testPunches()
         Rig rig;
         start(rig, 0);
         rig.run((int)(2 * L / 128));
-        rig.press(Engine::kSetPunch, 0, 1 << kPunchFilter);
+        setPunch(rig, 0, pFilter);
         rig.run((int)(L / 128));
         CHECK(count(rig, 2 * L + 512, 3 * L, [&](uint32_t i) { return tape(i); }) > 1000);
-        rig.press(Engine::kSetPunch, 0, 0);
+        clearPunches(rig, 0);
         rig.run((int)(2 * L / 128));
         CHECK(count(rig, 4 * L, 5 * L, [&](uint32_t i) { return tape(i); }) == 0);
 
         // Every chain punch changes what's heard, Cut is silence, and each lets go cleanly.
-        for (int punch : { (int)kPunchWow,
-                           (int)kPunchGrain,
-                           (int)kPunchShimmer,
-                           (int)kPunchCrush,
-                           (int)kPunchDrive,
-                           (int)kPunchDouble })
+        for (int punch : { pWow, pGrain, pShimmer, pCrush, pDrive, pDouble })
         {
             const uint32_t at = (uint32_t)(rig.out.size() / 2);
-            rig.press(Engine::kSetPunch, 0, 1 << punch);
+            setPunch(rig, 0, punch);
             rig.run((int)(L / 128));
             CHECK(count(rig, at + 512, at + L, [&](uint32_t i) { return tape(i); }) > 1000);
-            rig.press(Engine::kSetPunch, 0, 0);
+            clearPunches(rig, 0);
             rig.run((int)(L / 128));
         }
         {
             const uint32_t at = (uint32_t)(rig.out.size() / 2);
-            rig.press(Engine::kSetPunch, 0, 1 << kPunchCut);
+            setPunch(rig, 0, pCut);
             rig.run((int)(L / 128));
             CHECK(count(rig, at + 512, at + L, [&](uint32_t) { return 0; }) == 0);
-            rig.press(Engine::kSetPunch, 0, 0);
+            clearPunches(rig, 0);
             rig.run((int)(2 * L / 128));
             CHECK(count(rig, at + 2 * L, at + 3 * L, [&](uint32_t i) { return tape(i); }) == 0);
         }
@@ -986,7 +1003,7 @@ void testPunches()
         rig.run(200);
         const size_t before = rig.out.size() / 2;
         rig.run(100);
-        rig.press(Engine::kSetPunch, 1, 1 << kPunchFilter);
+        setPunch(rig, 1, pFilter);
         rig.run(200);
         int open = 0, closed = 0;
         for (size_t i = before; i < before + 100 * 128; i++)
@@ -1020,9 +1037,9 @@ void testLiveRing()
 
     // A stutter: periodic at half a step for as long as it's held, then the input again.
     uint32_t at = (uint32_t)(rig.out.size() / 2);
-    rig.press(Engine::kSetPunch, 0, 1 << kPunchRepeat2);
+    setPunch(rig, 0, pRepeat2);
     rig.run(300);
-    rig.press(Engine::kSetPunch, 0, 0);
+    clearPunches(rig, 0);
     rig.run(100);
     const uint32_t window = 11025 / 2;
     int odd = 0, tested = 0;
@@ -1042,17 +1059,12 @@ void testLiveRing()
     CHECK(rig.maxStep() < 1500);
 
     // The rest make a sound that isn't the input, and let go cleanly.
-    for (int punch : { (int)kPunchReverse,
-                       (int)kPunchHalf,
-                       (int)kPunchDouble,
-                       (int)kPunchWow,
-                       (int)kPunchGrain,
-                       (int)kPunchShimmer })
+    for (int punch : { pReverse, pHalf, pDouble, pWow, pGrain, pShimmer })
     {
         at = (uint32_t)(rig.out.size() / 2);
-        rig.press(Engine::kSetPunch, 0, 1 << punch);
+        setPunch(rig, 0, punch);
         rig.run(300);
-        rig.press(Engine::kSetPunch, 0, 0);
+        clearPunches(rig, 0);
         rig.run(900); // long enough for the last grains to finish
         int loud = 0;
         for (uint32_t i = at + 512; i < at + 300 * 128; i++)

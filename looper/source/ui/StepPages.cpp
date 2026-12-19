@@ -685,111 +685,156 @@ void ScenePage::leds(Ui& ui, uint8_t level[kTracks][8])
 
 // -- Perform -----------------------------------------------------------------------------------
 
-void PerformPage::send(Ui& ui, int track)
-{
-    ui.engine->post(Engine::kSetPunch, (uint8_t)track, held_[track] | latched_[track]);
-}
-
-void PerformPage::letGo(Ui& ui)
+// Works out, for every loop and effect, the value it should have now, and tells the engine
+// what changed. Two rows with the same effect on the same loop: the one touched last wins.
+void PerformPage::sync(Ui& ui)
 {
     for (int t = 0; t < kTracks; t++)
     {
-        if (held_[t] != 0)
+        for (int k = 0; k < kPunchKindCount; k++)
         {
-            held_[t] = 0;
-            send(ui, t);
+            uint8_t want = 0;
+            uint32_t newest = 0;
+            for (int r = 0; r < kRows; r++)
+            {
+                if (kind_[r] == k && (loops_[r] & (1 << t)) != 0 && active(r) != 0 &&
+                    order_[r] >= newest)
+                {
+                    want = active(r);
+                    newest = order_[r];
+                }
+            }
+            if (want != sent_[t][k] && ui.engine->post(Engine::kSetPunch, (uint8_t)t, k, want))
+                sent_[t][k] = want;
         }
     }
+}
+
+void PerformPage::letGo(Ui& ui, bool latchedToo)
+{
+    for (int r = 0; r < kRows; r++)
+    {
+        held_[r] = 0;
+        if (latchedToo)
+            latched_[r] = 0;
+    }
+    sync(ui);
 }
 
 void PerformPage::leave(Ui& ui)
 {
     // A pad still down when the page changes would never be seen coming up.
-    letGo(ui);
+    letGo(ui, false);
 }
 
-bool PerformPage::strip(Ui& ui, int track, int step, bool down)
+void PerformPage::setKind(Ui& ui, int row, int kind)
 {
-    const uint16_t bit = (uint16_t)(1 << (bank_ * kPunchBank + step));
-    if (down && ui.shift)
-        latched_[track] ^= bit;
+    // The cells mean something else now, so nothing of the old effect stays on.
+    held_[row] = latched_[row] = 0;
+    kind_[row] = (uint8_t)((kind + kPunchKindCount) % kPunchKindCount);
+    sync(ui);
+}
+
+bool PerformPage::pad(Ui& ui, int row, int column, bool down)
+{
+    if (down)
+        row_ = row;
+    if (column < 4)
+    {
+        if (down)
+        {
+            loops_[row] ^= (uint8_t)(1 << column);
+            sync(ui);
+        }
+        return true;
+    }
+    const uint8_t cell = (uint8_t)(column - 4 + 1);
+    if (down && (ui.shift || latch_))
+    {
+        latched_[row] = latched_[row] == cell ? 0 : cell;
+        held_[row] = 0;
+        order_[row] = ++clock_;
+    }
     else if (down)
-        held_[track] |= bit;
-    else
-        held_[track] &= (uint16_t)~bit;
-    send(ui, track);
+    {
+        held_[row] = cell;
+        order_[row] = ++clock_;
+    }
+    else if (held_[row] == cell)
+    {
+        held_[row] = 0;
+    }
+    sync(ui);
     return true;
 }
 
 bool PerformPage::key(Ui& ui, int index, bool down)
 {
-    // The screen keys leave a punch on for the selected track: a free hand.
-    if (down)
+    if (!down)
+        return true;
+    switch (index)
     {
-        latched_[ui.track] ^= (uint16_t)(1 << (bank_ * kPunchBank + index));
-        send(ui, ui.track);
+        case 0: setKind(ui, row_, kind_[row_] - 1); return true;
+        case 1: setKind(ui, row_, kind_[row_] + 1); return true;
+        case 2:
+            loops_[row_] = loops_[row_] == 0xF ? 0 : 0xF;
+            sync(ui);
+            return true;
+        case 5:
+            latch_ = !latch_;
+            ui.say(latch_ ? "Latch: a pad stays on until it's pressed again"
+                          : "Hold: a pad is on while it's down");
+            return true;
+        case 7:
+            letGo(ui, true);
+            ui.say("Everything let go");
+            return true;
+        default: return false;
     }
+}
+
+bool PerformPage::encoder(Ui& ui, int delta)
+{
+    setKind(ui, row_, kind_[row_] + (delta > 0 ? 1 : -1));
     return true;
 }
 
 bool PerformPage::button(Ui& ui, Button button, bool down)
 {
-    if (button == kBtnLeft || button == kBtnRight)
+    if (!down)
+        return button == kBtnUp || button == kBtnDown || button == kBtnLeft ||
+               button == kBtnRight || button == kBtnDelete;
+    switch (button)
     {
-        if (down)
-        {
-            // The same pads mean something else now: nothing stays under a finger.
-            letGo(ui);
-            bank_ = button == kBtnRight ? 1 : 0;
-        }
-        return true;
+        case kBtnUp: row_ = (row_ + kRows - 1) % kRows; return true;
+        case kBtnDown: row_ = (row_ + 1) % kRows; return true;
+        case kBtnLeft: setKind(ui, row_, kind_[row_] - 1); return true;
+        case kBtnRight: setKind(ui, row_, kind_[row_] + 1); return true;
+        case kBtnDelete:
+            letGo(ui, true);
+            ui.say("Everything let go");
+            return true;
+        default: return false;
     }
-    if (button != kBtnDelete)
-        return false;
-    if (down)
-    {
-        for (int t = 0; t < kTracks; t++)
-        {
-            latched_[t] = 0;
-            send(ui, t);
-        }
-        ui.say("Everything let go");
-    }
-    return true;
 }
 
 void PerformPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
-    // The two banks as tabs, like the lanes on the lock pages; a dot says the other one has
-    // something left on.
-    int tabX = 16;
-    for (int b = 0; b < 2; b++)
-    {
-        bool on = false;
-        for (int t = 0; t < kTracks; t++)
-            on = on || ((latched_[t] >> (b * kPunchBank)) & 0xFF) != 0;
-        g.colour(b == bank_ ? colour::kWhite : (on ? colour::kAmber : colour::kDim));
-        g.text(kFontBold17, tabX, kBodyTop + 6, kPunchBankNames[b]);
-        const int w = g.textWidth(kFontBold17, kPunchBankNames[b]);
-        if (b == bank_)
-            g.rect(tabX, kBodyTop + 30, w, 2);
-        tabX += w + 40;
-    }
     g.colour(colour::kMid);
+    g.text(kFontRegular14, 16, kBodyTop + 8, "Effect");
     g.text(kFontRegular14,
            Gfx::kWidth - 16,
            kBodyTop + 8,
-           "Hold a pad.  Shift + pad leaves it on.  Left / Right: bank",
+           "Left four pads: which loops.   Encoder: the row's effect.",
            kRight);
 
     const int x0 = HomePage::kWaveX;
-    for (int t = 0; t < kTracks; t++)
+    for (int r = 0; r < kRows; r++)
     {
-        const TrackView& view = ui.engine->track(t);
-        const int y = kRowTop + t * kRowStep;
-        const bool selected = t == ui.track;
-        const bool sounding = view.length.load() > 0 || view.live.load();
+        const int y = kRowTop + r * kRowStep;
+        const bool selected = r == row_;
+        const PunchInfo& info = kPunches[kind_[r]];
         if (selected)
         {
             g.colour(colour::kPanel);
@@ -797,71 +842,64 @@ void PerformPage::draw(Ui& ui)
             g.colour(colour::kWhite);
             g.rect(0, y, 4, kRowStep - 6);
         }
-        char number[4];
-        snprintf(number, sizeof(number), "%d", t + 1);
-        g.colour(selected ? colour::kWhite : colour::kMid);
-        g.text(kFontBold17, 16, y + 28, number);
-        g.colour(colour::kMid);
-        g.text(kFontRegular12,
-               40,
-               y + 33,
-               view.live.load() ? "live" : (view.length.load() > 0 ? "" : "empty"));
+        g.colour(selected ? colour::kWhite : colour::kText);
+        g.text(kFontBold17, 16, y + 10, info.name);
+        // The loops this row acts on, in the order of the pads that choose them.
+        for (int t = 0; t < kTracks; t++)
+        {
+            const char digit[2] = { (char)('1' + t), 0 };
+            const bool on = (loops_[r] & (1 << t)) != 0;
+            const bool there =
+              ui.engine->track(t).length.load() > 0 || ui.engine->track(t).live.load();
+            g.colour(on ? (there ? colour::kAmber : colour::kMid) : colour::kDim);
+            g.text(kFontBold17, 16 + t * 22, y + 44, digit);
+        }
 
         // Three passes, a colour each: resting, left on, and under a finger.
-        const int first = bank_ * kPunchBank;
-        const uint8_t held = (uint8_t)(held_[t] >> first);
-        const uint8_t on = (uint8_t)((held_[t] | latched_[t]) >> first);
         g.beginRound(7);
         for (int pass = 0; pass < 3; pass++)
         {
             g.colour(pass == 0 ? colour::kFaint : (pass == 1 ? colour::kText : colour::kAmber));
-            for (int s = 0; s < kPunchBank; s++)
+            for (int s = 0; s < kPunchValues; s++)
             {
-                const uint8_t bit = (uint8_t)(1 << s);
-                const int which = (held & bit) != 0 ? 2 : ((on & bit) != 0 ? 1 : 0);
+                const int which = held_[r] == s + 1 ? 2 : (latched_[r] == s + 1 ? 1 : 0);
                 if (which == pass)
                     g.roundRect(x0 + s * kCell + 2, y + 5, kCell - 4, 68);
             }
         }
         g.endRound();
-        for (int s = 0; s < kPunchBank; s++)
+        for (int s = 0; s < kPunchValues; s++)
         {
-            const bool lit = (on & (1 << s)) != 0;
-            g.colour(lit ? colour::kBlack : (sounding ? colour::kText : colour::kDim));
-            g.text(
-              kFontRegular14, x0 + s * kCell + kCell / 2, y + 30, kPunchNames[first + s], kCentre);
-        }
-        // The step the loop is on, as on the lock pages.
-        const uint8_t playing = view.step.load();
-        if (playing < kSteps)
-        {
-            g.colour(colour::kWhite);
-            g.rect(x0 + playing * kCell + 1, y + 77, kCell - 2, 3);
+            const bool lit = held_[r] == s + 1 || latched_[r] == s + 1;
+            g.colour(lit ? colour::kBlack : (loops_[r] != 0 ? colour::kText : colour::kDim));
+            g.text(kFontRegular14, x0 + s * kCell + kCell / 2, y + 30, info.labels[s], kCentre);
         }
     }
 }
 
-void PerformPage::labels(Ui& ui, char text[8][14], bool lit[8])
+void PerformPage::labels(Ui&, char text[8][14], bool lit[8])
 {
-    for (int k = 0; k < kPunchBank; k++)
-    {
-        copyLabel(text[k], kPunchNames[bank_ * kPunchBank + k]);
-        lit[k] = (latched_[ui.track] & (1 << (bank_ * kPunchBank + k))) != 0;
-    }
+    copyLabel(text[0], "< Effect");
+    copyLabel(text[1], "Effect >");
+    copyLabel(text[2], loops_[row_] == 0xF ? "No loops" : "All loops");
+    copyLabel(text[5], latch_ ? "Latch" : "Hold");
+    lit[5] = latch_;
+    copyLabel(text[7], "Let go");
 }
 
-void PerformPage::leds(Ui&, uint8_t level[kTracks][8])
+bool PerformPage::padLeds(Ui&, uint8_t level[kTracks][12])
 {
-    for (int t = 0; t < kTracks; t++)
+    for (int r = 0; r < kRows; r++)
     {
-        for (int s = 0; s < kPunchBank; s++)
+        for (int t = 0; t < kTracks; t++)
+            level[r][t] = (loops_[r] & (1 << t)) != 0 ? led::kLit : led::kDim;
+        for (int s = 0; s < kPunchValues; s++)
         {
-            const uint16_t bit = (uint16_t)(1 << (bank_ * kPunchBank + s));
-            level[t][s] = (held_[t] & bit) != 0
-                            ? led::kBright
-                            : ((latched_[t] & bit) != 0 ? led::kLit : led::kDim);
+            level[r][4 + s] =
+              held_[r] == s + 1 ? led::kBright : (latched_[r] == s + 1 ? led::kLit : led::kDim);
         }
     }
+    return true;
 }
 
 } // namespace looper

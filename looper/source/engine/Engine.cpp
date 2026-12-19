@@ -401,7 +401,13 @@ void Engine::handle(const Message& m)
             }
             break;
         case kMute: t.muted = !t.muted; break;
-        case kSetPunch: t.punch = (uint16_t)m.a; break;
+        case kSetPunch:
+            if (m.a >= 0 && m.a < kPunchKindCount && m.b >= 0 && m.b <= kPunchValues)
+            {
+                t.punch[m.a] = (uint8_t)m.b;
+                t.punched = (uint16_t)(m.b != 0 ? t.punched | 1 << m.a : t.punched & ~(1 << m.a));
+            }
+            break;
         case kClear: clear(m.track); break;
         case kUndo:
             if (t.undoValid && !t.dubbing && t.dubGain <= 0.0f)
@@ -824,13 +830,19 @@ float Engine::value(int track, Param id, float motion, Param target) const
         v = t.lockValue[1];
     else if (id == t.lockParam[0])
         v = t.lockValue[0];
-    // A held punch replaces both: it's the hand on the knob.
-    if (t.punch != 0)
+    // A punch replaces both: it's the hand on the knob.
+    if (t.punched != 0)
     {
-        for (const PunchKnob& knob : kPunchKnobs)
+        for (int k = 0; k < kPunchKindCount; k++)
         {
-            if (knob.param == id && (t.punch & (1 << knob.punch)) != 0)
-                v = knob.value;
+            const uint8_t at = t.punch[k];
+            if (at == 0)
+                continue;
+            const PunchInfo& info = kPunches[k];
+            if (info.param == id)
+                v = info.values[at - 1];
+            else if (info.param2 == id && info.values2[at - 1] >= 0.0f)
+                v = info.values2[at - 1];
         }
     }
     if (id == target)
@@ -960,11 +972,9 @@ void Engine::readStep(int index)
     // still acts on the audio it was written on.
     uint32_t step = (uint32_t)((uint64_t)t.playPos * kSteps / t.length);
     // A held Repeat keeps the step it was pressed on, locks and all, until it's let go.
-    const uint16_t punch = t.punch;
-    const uint8_t punchRepeat = (punch & (1 << kPunchRepeat8)) != 0   ? 3
-                                : (punch & (1 << kPunchRepeat4)) != 0 ? 2
-                                : (punch & (1 << kPunchRepeat2)) != 0 ? 1
-                                                                      : 0;
+    // Repeat's values: 1..4 a part of the step, 5 the steps reversed, 6..8 both.
+    const uint8_t repeatAt = t.punch[kPunchRepeat];
+    const uint8_t punchRepeat = repeatAt == 0 ? 0 : (repeatAt <= 4 ? repeatAt : repeatAt - 5);
     if (punchRepeat == 0)
         t.punchStep = 0xFF;
     else if (t.punchStep == 0xFF)
@@ -976,15 +986,15 @@ void Engine::readStep(int index)
     t.stepStart = (uint32_t)((uint64_t)step * t.length / kSteps);
     t.stepLength = (uint32_t)((uint64_t)(step + 1) * t.length / kSteps) - t.stepStart;
 
+    // Twelve ratios and a shift: no powf in the interrupt. `n` is semitones + 24, 0..48.
+    static constexpr float kSemitone[12] = { 1.0f,       1.0594631f, 1.1224620f, 1.1892071f,
+                                             1.2599210f, 1.3348399f, 1.4142136f, 1.4983071f,
+                                             1.5874011f, 1.6817928f, 1.7817974f, 1.8877486f };
+    auto ratioOf = [](int n) { return kSemitone[n % 12] * 0.25f * (float)(1 << (n / 12)); };
     const uint16_t note = steps_[index][step][kLaneNote].load(std::memory_order_relaxed);
     if (note != 0 && note <= 2 * kNoteRange + 1 && noteOf(note) != 0)
     {
-        // Twelve ratios and a shift: no powf in the interrupt.
-        static constexpr float kSemitone[12] = { 1.0f,       1.0594631f, 1.1224620f, 1.1892071f,
-                                                 1.2599210f, 1.3348399f, 1.4142136f, 1.4983071f,
-                                                 1.5874011f, 1.6817928f, 1.7817974f, 1.8877486f };
-        const int n = noteOf(note) + kNoteRange; // 0..48
-        t.stepRatio = kSemitone[n % 12] * 0.25f * (float)(1 << (n / 12));
+        t.stepRatio = ratioOf(noteOf(note) + kNoteRange);
         t.stepRetouch = true;
     }
     for (int lane = 0; lane < 2; lane++)
@@ -1005,16 +1015,12 @@ void Engine::readStep(int index)
             t.lockValue[lane] = (float)(amount > 100 ? 100 : amount) * 0.01f;
         }
     }
-    if ((punch & (1 << kPunchReverse)) != 0)
+    if (repeatAt >= 5)
         t.stepReverse = t.stepRetouch = true;
-    if ((punch & (1 << kPunchHalf)) != 0)
+    if (t.punch[kPunchPitch] != 0)
     {
-        t.stepRatio *= 0.5f;
-        t.stepRetouch = true;
-    }
-    if ((punch & (1 << kPunchDouble)) != 0)
-    {
-        t.stepRatio *= 2.0f;
+        t.stepRatio *=
+          ratioOf((int)kPunches[kPunchPitch].values[t.punch[kPunchPitch] - 1] + kNoteRange);
         t.stepRetouch = true;
     }
     if (punchRepeat != 0)
@@ -1720,15 +1726,13 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             // The input is kept for a bar while the track is live and empty, so the pads
             // that play with tape have the last bar to play with.
             constexpr uint16_t kTapePunches =
-              1 << kPunchReverse | 1 << kPunchHalf | 1 << kPunchDouble | 1 << kPunchRepeat2 |
-              1 << kPunchRepeat4 | 1 << kPunchRepeat8 | 1 << kPunchWow | 1 << kPunchGrain |
-              1 << kPunchShimmer;
+              1 << kPunchRepeat | 1 << kPunchPitch | 1 << kPunchWow | 1 << kPunchGrain;
             bool fromRing = false;
             uint32_t readRingAt = 0;
             if (wantLive && t.state == TrackState::kEmpty)
             {
                 writeRing(t, inL, inR);
-                const bool held = (t.punch & kTapePunches) != 0;
+                const bool held = (t.punched & kTapePunches) != 0;
                 bool grains = false;
                 for (int g = 0; g < kGrains; g++)
                     grains = grains || t.grains[g].active;
@@ -1930,7 +1934,7 @@ void Engine::publish()
         v.step.store(t.stepNow, std::memory_order_relaxed);
         v.backward.store(t.movingBack, std::memory_order_relaxed);
         v.live.store(t.live, std::memory_order_relaxed);
-        v.punch.store(t.punch, std::memory_order_relaxed);
+        v.punch.store(t.punched, std::memory_order_relaxed);
         v.closing.store(t.target != 0, std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
         if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)
