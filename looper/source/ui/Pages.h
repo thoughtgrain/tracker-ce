@@ -52,6 +52,12 @@ class HomePage final : public Page
 
   private:
     uint32_t span(Ui&, int track) const;
+    void refreshBars(Ui&);
+
+    uint8_t bars_[kTracks][kBars] = {}; // half heights in pixels
+    uint32_t serial_[kTracks] = { ~0u, ~0u, ~0u, ~0u };
+    uint32_t span_[kTracks] = {};
+    uint32_t builtMs_[kTracks] = {};
 
     uint8_t* bits_ = nullptr;
     bool tempoFocus_ = false;

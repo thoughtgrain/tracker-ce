@@ -97,7 +97,7 @@ A chain page shows one device for all four tracks at once: rows are tracks, colu
 
 Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
 
-**A row is a rectangle that fills up.** On the Loops page each loop is eight rounded blocks, one per step and one per pad under it, and the row fills as the loop plays: red while it records (or overdubs, or counts in), white while it plays, grey when it's stopped or muted. The fill follows the tape, not the clock, so a loop going backwards empties from the right, a ping-pong loop fills and drains, and a random one lights a block at a time. I dropped the waveform here on purpose: four of them side by side told you less than four bars you can read from across the room, and it costs no bitmap upload. The waveform lives on the one-loop page, where there's room for it.
+**The rows are the audio, simplified.** On the Loops page a loop is drawn as 64 rounded bars, eight to a step, each as tall as that slice is loud: the pattern editor's sample strip turned on its side. It reads at a glance, lines up with the pads, and costs no bitmap upload. Red is a row that's recording (or overdubbing, or counting in), grey one that's stopped or muted. The head follows the tape, not the clock, so a loop going backwards runs right to left, a ping-pong one goes there and back, and a random one hops a step at a time. (I tried rows of eight blocks that fill up instead; the bars say more about what's in the loop, so they stayed.) The waveform proper lives on the one-loop page, where there's room for it.
 
 ## One loop: Pattern again, or S.Edit
 

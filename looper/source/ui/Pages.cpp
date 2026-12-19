@@ -336,10 +336,38 @@ bool HomePage::strip(Ui& ui, int track, int step, bool down)
     return true;
 }
 
+void HomePage::refreshBars(Ui& ui)
+{
+    // At most one row is measured again per frame, and a take in progress a few times a
+    // second: measuring reads the samples.
+    for (int n = 0; n < kTracks; n++)
+    {
+        const int i = (int)((ui.nowMs / 16 + (uint32_t)n) % kTracks);
+        const TrackView& view = ui.engine->track(i);
+        const uint32_t serial = view.peakSerial.load();
+        const uint32_t frames = span(ui, i);
+        const bool recording = view.state.load() == TrackState::kRecording ||
+                               view.state.load() == TrackState::kOverdubbing;
+        if ((serial != serial_[i] || frames != span_[i]) &&
+            (!recording || ui.nowMs - builtMs_[i] > 120))
+        {
+            serial_[i] = serial;
+            span_[i] = frames;
+            builtMs_[i] = ui.nowMs;
+            const uint32_t length = view.length.load();
+            memset(bars_[i], 0, sizeof(bars_[i]));
+            if (length > 0 && frames > 0)
+                measureBars(*ui.engine, i, 0, frames, length, bars_[i]);
+            break;
+        }
+    }
+}
+
 void HomePage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
     const uint32_t bar = ui.engine->view().barFrames.load();
+    refreshBars(ui);
 
     for (int i = 0; i < kTracks; i++)
     {
@@ -404,48 +432,41 @@ void HomePage::draw(Ui& ui)
             g.text(kFontRegular12, 16 + d * 14, y + 64, letter);
         }
 
-        // The loop as a row of eight blocks, one a step, that fills as it plays: from the
-        // left going forwards, from the right in reverse, up and back down for ping-pong, and
-        // one block at a time for random. Red is recording, white is playing, grey is a loop
-        // that's stopped or muted. What the audio looks like is the one-loop page's job.
+        // The loop as 64 rounded bars, eight to a step, each as tall as that slice is loud:
+        // the pattern editor's sample strip on its side. Red is recording, grey is a loop
+        // that's stopped or muted. The head follows the tape, so it shows the direction.
         const int waveY = y + 17;
-        constexpr int kSlot = kLaneWidth / kSteps, kBlockTop = 8, kBlockHeight = 48, kRadius = 7;
-        g.colour(length > 0 ? colour::kDim : colour::kFaint);
-        g.beginRound(kRadius);
-        for (int s = 0; s < kSteps; s++)
-            g.roundRect(kWaveX + s * kSlot + 2, waveY + kBlockTop, kSlot - 4, kBlockHeight);
-        const uint32_t whole = state == TrackState::kRecording ? span(ui, i) : length;
-        if (length > 0 && whole > 0)
+        if (length == 0)
         {
-            // The filled stretch, in lane pixels.
-            const uint32_t head = state == TrackState::kRecording ? length : view.position.load();
-            const int at = (int)((uint64_t)(head > whole ? whole : head) * kLaneWidth / whole);
-            int from = 0, to = at;
-            if (state == TrackState::kRecording)
-                ;
-            else if (direction == kDirRandom)
-                from = at / kSlot * kSlot;
-            else if (direction != kDirPingPong && backward)
+            g.colour(colour::kDim);
+            g.rect(kWaveX, waveY + kLaneHeight / 2, kLaneWidth, 1);
+        }
+        else if (span_[i] > 0)
+        {
+            g.colour(red ? colour::kRed
+                         : (muted || state == TrackState::kStopped ? colour::kMid : colour::kText));
+            // Each bar is a line with round ends, a little over half its slot wide. The ends
+            // add the line's own half width, so the line itself stops that much short.
+            constexpr int kSlot = kLaneWidth / kBars;
+            constexpr int kRadius16 = kSlot * 16 * 3 / 10, kRadius = (kRadius16 + 8) / 16;
+            const int middle = waveY + kLaneHeight / 2;
+            g.beginLines(kRadius16);
+            for (int b = 0; b < kBars; b++)
             {
-                from = at;
-                to = kLaneWidth;
+                const int half = bars_[i][b] > kRadius ? bars_[i][b] - kRadius : 0;
+                const int cx = kWaveX + (b * kLaneWidth + kLaneWidth / 2) / kBars;
+                g.segment(cx, middle - half, cx, middle + half);
             }
-            g.colour(red
-                       ? colour::kRed
-                       : (muted || state == TrackState::kStopped ? colour::kMid : colour::kWhite));
-            for (int s = 0; s < kSteps; s++)
+            g.endLines();
+            if (state != TrackState::kRecording)
             {
-                // The part of this block inside the filled stretch, kept inside the block.
-                const int left = s * kSlot + 2, right = (s + 1) * kSlot - 2;
-                const int a = from > left ? from : left, b = to < right ? to : right;
-                if (b - a < 2)
-                    continue;
-                const int w = b - a < 2 * kRadius ? 2 * kRadius : b - a;
-                const int x = a + w > right ? right - w : a;
-                g.roundRect(kWaveX + x, waveY + kBlockTop, w, kBlockHeight);
+                const uint32_t head = view.position.load();
+                const int x = kWaveX + (int)((uint64_t)(head < length ? head : length - 1) *
+                                             kLaneWidth / length);
+                g.colour(colour::kWhite);
+                g.rect(x, waveY - 4, 2, kLaneHeight + 8);
             }
         }
-        g.endRound();
         // Steps that hold a lock, marked under the lane where they act.
         if (length > 0 && state != TrackState::kRecording)
         {
