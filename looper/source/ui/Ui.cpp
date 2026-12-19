@@ -88,6 +88,12 @@ void formatParam(Param id, int value, char* out, int size)
             snprintf(out, size, "%s", kWays[value & 3]);
             break;
         }
+        case kRecordFrom:
+        {
+            static const char* const kFrom[] = { "Input", "Loops", "Both" };
+            snprintf(out, size, "%s", kFrom[value % 3]);
+            break;
+        }
         case kTapeLive: snprintf(out, size, "%s", value ? "Live" : "Loop"); break;
         case kTapeSlice: snprintf(out, size, "%s", kSlices[value % 6]); break;
         case kGrainPitch: snprintf(out, size, "%+d st", value - 24); break;

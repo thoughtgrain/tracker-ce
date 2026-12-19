@@ -289,7 +289,9 @@ class Engine
     void readStep(int index);
     void applyScene(int scene);
 
-    void writeInput(int index, const float* inL, const float* inR);
+    // `back` is how many frames behind the track's position the audio belongs: 0 for the
+    // input (the latency setting is used), a block for a resample written after the block.
+    void writeInput(int index, const float* inL, const float* inR, uint32_t back = 0);
     void readTape(int index, float* left, float* right, float motion, Param target);
     void addGrains(int index, float mix, float* left, float* right, float motion, Param target);
     void click(float* left, float* right);
@@ -309,6 +311,9 @@ class Engine
     perform::ModModule mod_;
     int modTail_ = 0; // blocks the modulation effect still runs for after the last send
     bool modFreeze_ = false;
+    // What each track put into the mix this block, kept while a track is recording the
+    // others so it can leave itself out.
+    float ownL_[kTracks][kBlock], ownR_[kTracks][kBlock];
     float monitorGain_ = -1.0f; // below 0: not set yet, so the first block doesn't fade
     uint8_t* peaks_[kTracks] = {};
     std::atomic<uint8_t> rescan_[kTracks]; // main loop: rebuild this track's peaks

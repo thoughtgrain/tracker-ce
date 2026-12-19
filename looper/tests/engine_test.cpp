@@ -1080,6 +1080,109 @@ void testLiveRing()
     CHECK(rig.engine->view().freeFrames.load() == before);
 }
 
+// RMS of the left channel of everything kept.
+double rmsOf(const std::vector<int16_t>& out)
+{
+    double sum = 0.0;
+    for (size_t i = 0; i < out.size(); i += 2)
+        sum += (double)out[i] * out[i];
+    return sqrt(sum / (double)(out.size() / 2 + 1));
+}
+
+// Resampling: a track records the other loops instead of the input. The copy has to land on
+// the same frames as its source, which shows when both play: in step they add up to twice the
+// level, and a block out (128 frames, most of a cycle at 220 Hz) they nearly cancel.
+void testResample()
+{
+    printf("resample: a track records the other loops\n");
+    for (int overdub = 0; overdub < 2; overdub++)
+    {
+        Rig rig;
+        rig.amplitude = 3000.0; // two of these stay under the output's soft clip
+        rig.hz = 220.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(345);
+        rig.press(Engine::kRecord, 0);
+        rig.run(40);
+        CHECK(rig.state(0) == TrackState::kPlaying);
+        rig.hz = 0.0; // nothing at the input from here on: whatever track 2 holds came from track 1
+
+        if (overdub)
+        {
+            // A silent loop first, then the resample as an overdub on it.
+            rig.press(Engine::kRecord, 1);
+            rig.run(200);
+            rig.press(Engine::kRecord, 1);
+            rig.run(400);
+            CHECK(rig.state(1) == TrackState::kPlaying);
+            rig.press(Engine::kSetParam, 1, kRecordFrom, kFromLoops);
+            rig.run(2);
+            rig.press(Engine::kRecord, 1);
+            rig.run(2);
+            CHECK(rig.state(1) == TrackState::kOverdubbing);
+            rig.run((int)(rig.length(1) / kBlock) + 2);
+            rig.press(Engine::kRecord, 1);
+            rig.run(40);
+        }
+        else
+        {
+            rig.press(Engine::kSetParam, 1, kRecordFrom, kFromLoops);
+            rig.run(2);
+            rig.press(Engine::kRecord, 1);
+            rig.run(200);
+            rig.press(Engine::kRecord, 1);
+            rig.run(400);
+        }
+        CHECK(rig.state(1) == TrackState::kPlaying);
+        CHECK(rig.length(1) == rig.length(0));
+
+        const int pass = (int)(rig.length(0) / kBlock);
+        rig.keep = true;
+        rig.run(pass);
+        const double together = rmsOf(rig.out);
+        rig.out.clear();
+        rig.keep = false;
+        rig.press(Engine::kMute, 0);
+        rig.run(40);
+        rig.keep = true;
+        rig.run(pass);
+        const double copy = rmsOf(rig.out);
+        rig.out.clear();
+        rig.keep = false;
+        rig.press(Engine::kMute, 0);
+        rig.press(Engine::kMute, 1);
+        rig.run(40);
+        rig.keep = true;
+        rig.run(pass);
+        const double source = rmsOf(rig.out);
+        printf("  %s: source %.0f, copy %.0f, together %.0f\n",
+               overdub ? "overdub" : "first take",
+               source,
+               copy,
+               together);
+        CHECK(source > 1500.0);
+        CHECK(copy > source * 0.93 && copy < source * 1.07);       // the same sound
+        CHECK(together > source * 1.9 && together < source * 2.1); // on the same frames
+    }
+
+    // With the input as the source, a silent input records silence however loud the loops are.
+    Rig rig;
+    rig.hz = 220.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(345);
+    rig.press(Engine::kRecord, 0);
+    rig.run(40);
+    rig.hz = 0.0;
+    rig.press(Engine::kRecord, 1);
+    rig.run(200);
+    rig.press(Engine::kRecord, 1);
+    rig.run(400);
+    int loudest = 0;
+    for (int16_t sample : rig.tape(1))
+        loudest = std::max(loudest, std::abs((int)sample));
+    CHECK(loudest == 0);
+}
+
 void testMod()
 {
     printf("mod: the tracker firmware's modulation module on a send\n");
@@ -1144,6 +1247,7 @@ int main()
     testPunches();
     testLiveRing();
     testMod();
+    testResample();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

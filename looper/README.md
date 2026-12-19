@@ -10,12 +10,12 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 
 | Check | Result |
 | :--- | :--- |
-| Engine tests on the host (ASan, UBSan, `-Werror`) | 187 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches, all seven Mod types |
+| Engine tests on the host (ASan, UBSan, `-Werror`) | 202 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches, all seven Mod types, resampling in step with its source |
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
 | Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page, and the load log it switches on comes off the card well formed |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
 | Simulator: long loop (`tests/sim/long.txt`) | 40 s recorded into 15 s of memory, saved, cleared, loaded, played, on a simulated card of 4 MB/s read and 2 MB/s write with pauses: no holes in the audio or the saved WAV. It also holds at 1 MB/s and 0.5 MB/s, and breaks up at 0.3 MB/s |
-| ARM build, original Tracker | Flash 231 KB of 1 MB, RAM 133 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
+| ARM build, original Tracker | Flash 233 KB of 1 MB, RAM 137 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
 | Estimated audio load on the original (`make cost`) | 4 loops: about 18% of a block. Filter, Color, Echo, Motion and Space on all 4: about 67%. Every device on every loop with Grain: about 138%, so that would break up. An estimate from emulated ARM code, not a measurement |
 | On a Tracker | **Not done.** Boot, display, pads, codec levels, CPU load and SD speed are all unmeasured |
 
@@ -180,6 +180,20 @@ How it works: a punch is one more layer in the same place the step locks are rea
 The rolling store costs a bar of memory per live track (about 350 KB at 120 bpm, out of the same pool the loops record into; a bar longer than 5.9 s is halved until it fits). It's taken when the track goes live and handed back when Live goes off or a take starts. It only feeds the Perform pads: the Tape and Grain knobs, the direction and the step locks still wait for a real loop.
 
 **The rows are the audio, simplified.** On the Loops page a loop is drawn as 64 rounded bars, eight to a step, each as tall as that slice is loud: the pattern editor's sample strip turned on its side. It reads at a glance, lines up with the pads, and costs no bitmap upload. Red is a row that's recording (or overdubbing, or counting in), grey one that's stopped or muted. The head follows the tape, not the clock, so a loop going backwards runs right to left, a ping-pong one goes there and back, and a random one hops a step at a time. (I tried rows of eight blocks that fill up instead; the bars say more about what's in the loop, so they stayed.) The waveform proper lives on the one-loop page, where there's room for it.
+
+### Resampling: a track can record the other loops
+
+Each track has a **Rec from** knob, the last one on the Tape device: **Input**, **Loops** or **Both**.
+
+- **Input** is the line input, as before.
+- **Loops** records the other loops as you hear them: through their filters, color and echo, at their levels and pans, with the Space and Mod returns. The recording track leaves itself out, so overdubbing onto it doesn't feed back.
+- **Both** is the input and the loops together, for playing along while you bounce.
+
+Everything else about recording stays the same: Rec starts the take, Rec again closes it on the bar line, Rec on a loop that exists overdubs, Undo takes the overdub back. What's not recorded is the dry input monitor (unless it's Both), the click, and the master level.
+
+Why I wanted it on this hardware: **a resampled loop is a loop whose effects cost nothing.** Bounce three loops with grains and echo onto the fourth, clear the three, and the same sound now plays as one plain loop, which by the load estimate is a few percent of a block instead of most of one. It's also how you get past four tracks.
+
+The copy lands on exactly the frames it's a copy of. The engine writes a resampling track at the end of each block, from that block's own mix, and a test plays the source and its copy together and checks they add up to twice the level. A block out, at the test's 220 Hz, they'd nearly cancel. With Both, the loops are the part that's placed exactly; the input is placed as if it had no codec delay, so the Latency setting doesn't apply to it.
 
 ## One loop: Pattern again, or S.Edit
 

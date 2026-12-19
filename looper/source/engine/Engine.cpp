@@ -1080,7 +1080,7 @@ void Engine::applyScene(int index)
 
 // Recording, the live half of the loop-point blend, and overdubbing: everything that writes
 // to the tape. Runs before the tape is read for this block.
-void Engine::writeInput(int index, const float* inL, const float* inR)
+void Engine::writeInput(int index, const float* inL, const float* inR, uint32_t back)
 {
     Track& t = tracks_[index];
 
@@ -1134,7 +1134,7 @@ void Engine::writeInput(int index, const float* inL, const float* inR)
 
     if (t.blend > 0)
     {
-        uint32_t lp = t.position;
+        uint32_t lp = (t.position + t.length - back % t.length) % t.length;
         for (int i = 0; i < kBlock && t.blend > 0; i++)
         {
             if (lp < kBlendFrames)
@@ -1158,7 +1158,8 @@ void Engine::writeInput(int index, const float* inL, const float* inR)
         return;
 
     // An overdub lands where it was played against: back by the codec's round trip.
-    const uint32_t latency = (uint32_t)globals_[kLatency].load() % t.length;
+    // A resample didn't go through the codec: it belongs exactly where the loops were.
+    const uint32_t latency = (back != 0 ? back : (uint32_t)globals_[kLatency].load()) % t.length;
     uint32_t w = (t.position + t.length - latency) % t.length;
     bool wrote = false;
     for (int i = 0; i < kBlock; i++)
@@ -1700,6 +1701,23 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     bool modding = false;
     bool anyLive = false;
 
+    // Tracks recording the other loops instead of the input (Rec from). They're written at
+    // the end of the block, once the mix they record exists, so the copy lands on the same
+    // frames as what it's a copy of.
+    uint8_t resample[kTracks] = {};
+    bool resampling = false;
+    for (int index = 0; index < kTracks; index++)
+    {
+        const TrackState state = tracks_[index].state;
+        if (state == TrackState::kEmpty || state == TrackState::kCountIn ||
+            state == TrackState::kLoading)
+            continue;
+        resample[index] =
+          params_[index][kRecordFrom].load(std::memory_order_relaxed) % kRecordFromCount;
+        resampling = resampling || resample[index] != kFromInput;
+    }
+    bool mixed[kTracks] = {};
+
     for (int index = 0; index < kTracks; index++)
     {
         Track& t = tracks_[index];
@@ -1727,7 +1745,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         {
             if (t.fixCount > 0)
                 fixUndoEdges(t);
-            writeInput(index, inL, inR);
+            if (resample[index] == kFromInput)
+                writeInput(index, inL, inR);
         }
         const bool unrecorded = t.state == TrackState::kEmpty || t.state == TrackState::kCountIn ||
                                 t.state == TrackState::kRecording;
@@ -1875,6 +1894,11 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 const float b = r[i] * t.gainR;
                 outL[i] += a;
                 outR[i] += b;
+                if (resampling)
+                {
+                    ownL_[index][i] = a;
+                    ownR_[index][i] = b;
+                }
                 t.modSend += stepMod;
                 sendL[i] += a * t.send;
                 sendR[i] += b * t.send;
@@ -1884,6 +1908,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 if (m > peak)
                     peak = m;
             }
+            mixed[index] = resampling;
             if (t.send > 0.0f)
                 sending = true;
             if (t.modSend > 0.0f)
@@ -1943,6 +1968,37 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         {
             outL[i] += (float)wetL[i] * gain;
             outR[i] += (float)wetR[i] * gain;
+        }
+    }
+
+    // Resampling: everything heard so far is the loops, their sends and nothing else (the
+    // dry input and the click come after), so a track recording "Loops" gets that with its
+    // own part taken out. Its position has moved on a block since this audio started.
+    if (resampling)
+    {
+        for (int index = 0; index < kTracks; index++)
+        {
+            if (resample[index] == kFromInput)
+                continue;
+            float fromL[kBlock], fromR[kBlock];
+            const bool both = resample[index] == kFromBoth;
+            for (int i = 0; i < kBlock; i++)
+            {
+                fromL[i] =
+                  outL[i] - (mixed[index] ? ownL_[index][i] : 0.0f) + (both ? inL[i] : 0.0f);
+                fromR[i] =
+                  outR[i] - (mixed[index] ? ownR_[index][i] : 0.0f) + (both ? inR[i] : 0.0f);
+            }
+            Track& t = tracks_[index];
+            const bool taking = t.state == TrackState::kRecording;
+            writeInput(index, fromL, fromR, taking ? 0 : (uint32_t)kBlock);
+            if (taking && t.state == TrackState::kPlaying)
+            {
+                // The take closed in this call. closeTake left the head where the rest of
+                // this block would play from, and this block is already over.
+                t.position = (t.position + kBlock) % t.length;
+                t.head = (int64_t)t.position << 32;
+            }
         }
     }
 

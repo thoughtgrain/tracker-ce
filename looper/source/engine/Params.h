@@ -53,6 +53,7 @@ enum Param : uint8_t
     kTapeDirection, // Direction below: which way the loop runs against the bar clock
     kTapeLive,      // 1 = with no loop on it, the track plays the input through its chain
     kModSend,       // into the shared modulation effect (chorus, flanger, phaser...)
+    kRecordFrom,    // RecordFrom below: what a take or an overdub on this track records
     kParamCount
 };
 
@@ -62,6 +63,15 @@ struct ParamInfo
     Device device;
     uint8_t def;
     uint8_t max;
+};
+
+// What a track records. Stored in project files: add at the end.
+enum RecordFrom : uint8_t
+{
+    kFromInput, // the line input
+    kFromLoops, // the other loops as they sound: through their chains, with Space and Mod
+    kFromBoth,  // the input and the other loops together
+    kRecordFromCount
 };
 
 // Which way a loop runs. Stored in project files: add at the end.
@@ -95,6 +105,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
     { "Space", kDevMix, 0, 100 },       { "Direction", kDevTape, 0, 3 },
     { "Source", kDevTape, 0, 1 },       { "Mod", kDevMix, 0, 100 },
+    { "Rec from", kDevTape, 0, 2 },
 };
 
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",  "Filter", "Color",
