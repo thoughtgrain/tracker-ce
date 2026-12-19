@@ -67,7 +67,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Note | A pitch on a step of the loop (see Step locks) |
 | FX1 / FX2 | An effect on a step of the loop, two per step |
 | Song | Scenes |
-| Perform | Play the loops: a row is an effect, its pads are values, and each row picks the loops it acts on (see Perform) |
+| Perform | Play the loops: a column of pads is an effect, its pads are values, and each column is pointed at the loops it acts on (see Perform) |
 | Instr | Grain |
 | Master | Mix, then Space (the shared reverb) and master level |
 | Params | Walk the whole chain, device by device (Left / Right do the same once you're there) |
@@ -100,11 +100,11 @@ Overdubbing needs the tape at its recorded speed with Slice off, because writing
 
 ### Perform
 
-Everything above is about setting a loop up. **Perform** is for playing them, and it's laid out like the Tracker's own Perform mode turned on its side: **a row is an effect, its eight right-hand pads are eight values of it, and its four left-hand pads are the loops it acts on.** This is the one page where a row isn't a track.
+Everything above is about setting a loop up. **Perform** is for playing them, and it's laid out like the Tracker's own Perform mode: **a column of pads is an effect, its four pads are four values of it, and each column is pointed at the loops it acts on.** Twelve columns, so twelve effects are under your hands at once. This is the one page where a row of pads isn't a track.
 
-- **Value pads (columns 5–12):** hold one and the row's loops get that value for as long as it's down. Shift + pad leaves it on; the Hold / Latch key makes every pad stay on until it's pressed again, the way the Tracker does it.
-- **Loop pads (columns 1–4):** pad 1 is loop 1 and so on; lit means this row acts on it. Every row starts on all four. Two rows can each work two loops and leave the rest alone, or all four rows can pile onto one loop.
-- **The row's effect:** press any pad of a row (or Up / Down) to select it, then turn the encoder, or use Left / Right or the first two screen keys. Changing a row's effect lets go of whatever it had on.
+- **Pads:** hold one and the column's loops get that value for as long as it's down. Shift + pad leaves it on; the Hold / Latch key makes every pad stay on until it's pressed again, the way the Tracker does it.
+- **Pointing a column at loops:** touch any pad in the column (or step to it with Left / Right) and the first four screen keys are Loop 1 to Loop 4 for that column. Every column starts on all four. The loops a column is on are written under its name. So Repeat can be on loop 1 alone while Filter works loops 2 and 3 and the echo throws catch everything.
+- **Changing a column's effect:** select it, then turn the encoder or use the Effect keys. Each of the eleven effects below comes as two columns' worth, its first four values and its last four, so there are 22 to choose from. Changing a column lets go of whatever it had on.
 - **Let go** (the last screen key, or Delete) releases everything left on.
 
 | Effect | Its eight values |
@@ -120,14 +120,16 @@ Everything above is about setting a loop up. **Perform** is for playing them, an
 | Level | Cut (silence, with the echo and reverb left ringing), then up to 100. 80 is as recorded |
 | Pan | Hard left to hard right |
 
-The rows start as Repeat, Pitch, Filter and Echo. Which effect a row has and which loops it's on aren't saved yet; they reset with the power.
+The columns start as Repeat, Reverse, Pitch −, Pitch +, Filter, Filter lo, Echo, Echo hold, Space +, Grain +, Crush + and Level −. Which effect a column has and which loops it's on aren't saved yet; they reset with the power.
+
+I tried this page as rows first (an effect per row, eight values each, the left four pads choosing loops). Columns won: twelve effects at once beats four, and four values of each is enough when the other four are a column away.
 
 - **Let go and the loop is where it would have been.** The bar clock never stops, so a stutter held for three beats drops you back in on the fourth. That's the same rule the step locks follow.
-- A loop can have one value of each effect at a time. If two rows carry the same effect and both reach a loop, the one you touched last wins.
-- Different effects stack: Rev on one row and −12 on another is a slowed-down backwards loop, Cut on two loops with Regen on a third is a breakdown.
+- A loop can have one value of each effect at a time. If two columns carry the same effect (Pitch − and Pitch +, say) and both reach a loop, the one you touched last wins.
+- Different effects stack: Rev in one column and −12 in another is a slowed-down backwards loop, Cut on two loops with Regen on a third is a breakdown.
 - Punches sit on top of the knobs and the step locks, and they're never saved: not in a project, not in a scene. They're the performance, not the arrangement.
 - **They all work on a live track too.** A live track keeps the last bar of its input in a rolling store, written over as the sound goes on, so Repeat stutters what you just played, a low Pitch drags it, Grain scatters it. Rev and a raised Pitch read ahead of the input, which on a ring means the bar before: you get the last bar backwards, or sped up.
-- Record, Play, Mute and Undo aren't on the pads on this page (the left four pads choose loops here). The Rec and Play buttons still work, and Pattern is one press away.
+- Record, Play, Mute and Undo aren't on the pads on this page (all twelve columns are effects here). The Rec and Play buttons still work, and Pattern is one press away.
 
 How it works: a punch is one more layer in the same place the step locks are read, once per audio block. A pad press is a command through the same queue as every other control, so it lands on the next 128-frame block, about 3 ms, plus however long the main loop takes to see the pad. I haven't measured that on a device.
 

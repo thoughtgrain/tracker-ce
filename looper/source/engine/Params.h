@@ -221,6 +221,9 @@ constexpr int kPunchValues = 8;
 struct PunchInfo
 {
     const char* name;
+    // On the Perform page a column holds four values: the first four or the last four, each
+    // half under its own name.
+    const char* half[2];
     const char* labels[kPunchValues];
     // The knob the effect takes hold of and where each value puts it (0..1 of its range), and
     // a second knob for the effects that need two (below 0: leave it alone). Repeat and Pitch
@@ -235,6 +238,7 @@ constexpr PunchInfo kPunches[kPunchKindCount] = {
     // Values 1..4: the first 1/2 .. 1/16 of the step repeats. 5: steps play backwards.
     // 6..8: both.
     { "Repeat",
+      { "Repeat", "Reverse" },
       { "1/2", "1/4", "1/8", "1/16", "Rev", "Rev 1/2", "Rev 1/4", "Rev 1/8" },
       kParamCount,
       {},
@@ -242,12 +246,14 @@ constexpr PunchInfo kPunches[kPunchKindCount] = {
       {} },
     // Semitones.
     { "Pitch",
+      { "Pitch -", "Pitch +" },
       { "-12", "-7", "-5", "-3", "+3", "+5", "+7", "+12" },
       kParamCount,
       { -12, -7, -5, -3, 3, 5, 7, 12 },
       kParamCount,
       {} },
     { "Filter",
+      { "Filter", "Filter lo" },
       { "80", "65", "50", "40", "30", "22", "15", "8" },
       kFilterCutoff,
       { 0.80f, 0.65f, 0.50f, 0.40f, 0.30f, 0.22f, 0.15f, 0.08f },
@@ -255,36 +261,42 @@ constexpr PunchInfo kPunches[kPunchKindCount] = {
       {} },
     // Throws at six depths, then the echo feeding itself: holding what's in it.
     { "Echo",
+      { "Echo", "Echo hold" },
       { "30", "45", "60", "75", "90", "100", "Regen", "Hold" },
       kEchoMix,
       { 0.30f, 0.45f, 0.60f, 0.75f, 0.90f, 1.0f, 0.70f, 0.70f },
       kEchoFeedback,
       { -1, -1, -1, -1, -1, -1, 0.93f, 0.985f } },
     { "Space",
+      { "Space", "Space +" },
       { "30", "40", "50", "60", "70", "80", "90", "100" },
       kSpaceSend,
       { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
       kParamCount,
       {} },
     { "Grain",
+      { "Grain -", "Grain +" },
       { "-12", "-7", "-5", "0", "+5", "+7", "+12", "+24" },
       kGrainMix,
       { 1, 1, 1, 1, 1, 1, 1, 1 },
       kGrainPitch,
       { 0.25f, 17.0f / 48.0f, 19.0f / 48.0f, 0.5f, 29.0f / 48.0f, 31.0f / 48.0f, 0.75f, 1.0f } },
     { "Crush",
+      { "Crush", "Crush +" },
       { "30", "40", "50", "60", "70", "80", "90", "100" },
       kColorCrush,
       { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
       kParamCount,
       {} },
     { "Drive",
+      { "Drive", "Drive +" },
       { "30", "40", "50", "60", "70", "80", "90", "100" },
       kColorDrive,
       { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
       kParamCount,
       {} },
     { "Wow",
+      { "Wow", "Wow +" },
       { "20", "30", "40", "50", "60", "70", "85", "100" },
       kTapeWow,
       { 0.20f, 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.85f, 1.0f },
@@ -292,12 +304,14 @@ constexpr PunchInfo kPunches[kPunchKindCount] = {
       {} },
     // 80 is the level as recorded; Cut leaves the echo and reverb ringing.
     { "Level",
+      { "Level -", "Level +" },
       { "Cut", "20", "35", "50", "65", "80", "90", "100" },
       kLevel,
       { 0.0f, 0.20f, 0.35f, 0.50f, 0.65f, 0.80f, 0.90f, 1.0f },
       kParamCount,
       {} },
     { "Pan",
+      { "Pan L", "Pan R" },
       { "L", "L70", "L40", "L15", "R15", "R40", "R70", "R" },
       kPan,
       { 0.0f, 0.15f, 0.30f, 0.42f, 0.58f, 0.70f, 0.85f, 1.0f },

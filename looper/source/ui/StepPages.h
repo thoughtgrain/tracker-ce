@@ -69,9 +69,9 @@ class ScenePage final : public Page
     int cursor_ = 0; // the scene last touched: what Delete clears
 };
 
-// Perform, laid out like the Tracker's own but turned on its side: a row is an effect, its
-// eight right-hand pads are eight values of it, and its four left-hand pads are the loops it
-// acts on. Two rows can work two loops each and leave the others alone.
+// Perform, laid out like the Tracker's own: a column of pads is an effect, its four pads are
+// four values of it, and each column is pointed at the loops it acts on. Twelve columns, so
+// twelve effects under the hands at once.
 class PerformPage final : public Page
 {
   public:
@@ -87,18 +87,29 @@ class PerformPage final : public Page
     void leds(Ui&, uint8_t[kTracks][8]) override {}
 
   private:
-    static constexpr int kRows = 4;
-    uint8_t active(int row) const { return held_[row] != 0 ? held_[row] : latched_[row]; }
+    static constexpr int kColumns = 12, kCells = 4;
+    // What a column is: an effect and which half of its eight values, as one number.
+    static constexpr int kChoices = kPunchKindCount * 2;
+    int kind(int column) const { return choice_[column] / 2; }
+    int half(int column) const { return choice_[column] % 2; }
+    uint8_t active(int column) const
+    {
+        return held_[column] != 0 ? held_[column] : latched_[column];
+    }
     void sync(Ui&);
-    void setKind(Ui&, int row, int kind);
+    void setChoice(Ui&, int column, int choice);
     void letGo(Ui&, bool latchedToo);
 
-    int row_ = 0;
-    uint8_t kind_[kRows] = { kPunchRepeat, kPunchPitch, kPunchFilter, kPunchEcho };
-    uint8_t loops_[kRows] = { 0xF, 0xF, 0xF, 0xF }; // a bit per loop the row acts on
-    uint8_t held_[kRows] = {};                      // the cell under a finger, 1..8, or 0
-    uint8_t latched_[kRows] = {};                   // the cell left on
-    uint32_t order_[kRows] = {}; // when the row's value was last set: the latest wins
+    int column_ = 0;
+    uint8_t choice_[kColumns] = {
+        kPunchRepeat * 2,    kPunchRepeat * 2 + 1, kPunchPitch * 2,     kPunchPitch * 2 + 1,
+        kPunchFilter * 2,    kPunchFilter * 2 + 1, kPunchEcho * 2,      kPunchEcho * 2 + 1,
+        kPunchSpace * 2 + 1, kPunchGrain * 2 + 1,  kPunchCrush * 2 + 1, kPunchLevel * 2,
+    };
+    uint8_t loops_[kColumns] = { 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF };
+    uint8_t held_[kColumns] = {};    // the value under a finger, 1..8, or 0
+    uint8_t latched_[kColumns] = {}; // the value left on
+    uint32_t order_[kColumns] = {};  // when the column's value was last set: the latest wins
     uint32_t clock_ = 0;
     bool latch_ = false; // pads stay on until pressed again, as on the Tracker
     uint8_t sent_[kTracks][kPunchKindCount] = {};

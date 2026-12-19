@@ -686,7 +686,7 @@ void ScenePage::leds(Ui& ui, uint8_t level[kTracks][8])
 // -- Perform -----------------------------------------------------------------------------------
 
 // Works out, for every loop and effect, the value it should have now, and tells the engine
-// what changed. Two rows with the same effect on the same loop: the one touched last wins.
+// what changed. Two columns with the same effect on the same loop: the one touched last wins.
 void PerformPage::sync(Ui& ui)
 {
     for (int t = 0; t < kTracks; t++)
@@ -695,13 +695,13 @@ void PerformPage::sync(Ui& ui)
         {
             uint8_t want = 0;
             uint32_t newest = 0;
-            for (int r = 0; r < kRows; r++)
+            for (int c = 0; c < kColumns; c++)
             {
-                if (kind_[r] == k && (loops_[r] & (1 << t)) != 0 && active(r) != 0 &&
-                    order_[r] >= newest)
+                if (kind(c) == k && (loops_[c] & (1 << t)) != 0 && active(c) != 0 &&
+                    order_[c] >= newest)
                 {
-                    want = active(r);
-                    newest = order_[r];
+                    want = active(c);
+                    newest = order_[c];
                 }
             }
             if (want != sent_[t][k] && ui.engine->post(Engine::kSetPunch, (uint8_t)t, k, want))
@@ -712,11 +712,11 @@ void PerformPage::sync(Ui& ui)
 
 void PerformPage::letGo(Ui& ui, bool latchedToo)
 {
-    for (int r = 0; r < kRows; r++)
+    for (int c = 0; c < kColumns; c++)
     {
-        held_[r] = 0;
+        held_[c] = 0;
         if (latchedToo)
-            latched_[r] = 0;
+            latched_[c] = 0;
     }
     sync(ui);
 }
@@ -727,42 +727,33 @@ void PerformPage::leave(Ui& ui)
     letGo(ui, false);
 }
 
-void PerformPage::setKind(Ui& ui, int row, int kind)
+void PerformPage::setChoice(Ui& ui, int column, int choice)
 {
-    // The cells mean something else now, so nothing of the old effect stays on.
-    held_[row] = latched_[row] = 0;
-    kind_[row] = (uint8_t)((kind + kPunchKindCount) % kPunchKindCount);
+    // The pads mean something else now, so nothing of the old effect stays on.
+    held_[column] = latched_[column] = 0;
+    choice_[column] = (uint8_t)((choice + kChoices) % kChoices);
     sync(ui);
 }
 
 bool PerformPage::pad(Ui& ui, int row, int column, bool down)
 {
     if (down)
-        row_ = row;
-    if (column < 4)
-    {
-        if (down)
-        {
-            loops_[row] ^= (uint8_t)(1 << column);
-            sync(ui);
-        }
-        return true;
-    }
-    const uint8_t cell = (uint8_t)(column - 4 + 1);
+        column_ = column;
+    const uint8_t value = (uint8_t)(half(column) * kCells + row + 1);
     if (down && (ui.shift || latch_))
     {
-        latched_[row] = latched_[row] == cell ? 0 : cell;
-        held_[row] = 0;
-        order_[row] = ++clock_;
+        latched_[column] = latched_[column] == value ? 0 : value;
+        held_[column] = 0;
+        order_[column] = ++clock_;
     }
     else if (down)
     {
-        held_[row] = cell;
-        order_[row] = ++clock_;
+        held_[column] = value;
+        order_[column] = ++clock_;
     }
-    else if (held_[row] == cell)
+    else if (held_[column] == value)
     {
-        held_[row] = 0;
+        held_[column] = 0;
     }
     sync(ui);
     return true;
@@ -774,129 +765,143 @@ bool PerformPage::key(Ui& ui, int index, bool down)
         return true;
     switch (index)
     {
-        case 0: setKind(ui, row_, kind_[row_] - 1); return true;
-        case 1: setKind(ui, row_, kind_[row_] + 1); return true;
+        case 0:
+        case 1:
         case 2:
-            loops_[row_] = loops_[row_] == 0xF ? 0 : 0xF;
+        case 3:
+            // Which loops the selected column is pointed at.
+            loops_[column_] ^= (uint8_t)(1 << index);
             sync(ui);
             return true;
-        case 5:
+        case 4: setChoice(ui, column_, choice_[column_] - 1); return true;
+        case 5: setChoice(ui, column_, choice_[column_] + 1); return true;
+        case 6:
             latch_ = !latch_;
             ui.say(latch_ ? "Latch: a pad stays on until it's pressed again"
                           : "Hold: a pad is on while it's down");
             return true;
-        case 7:
+        default:
             letGo(ui, true);
             ui.say("Everything let go");
             return true;
-        default: return false;
     }
 }
 
 bool PerformPage::encoder(Ui& ui, int delta)
 {
-    setKind(ui, row_, kind_[row_] + (delta > 0 ? 1 : -1));
+    setChoice(ui, column_, choice_[column_] + (delta > 0 ? 1 : -1));
     return true;
 }
 
 bool PerformPage::button(Ui& ui, Button button, bool down)
 {
+    if (button != kBtnLeft && button != kBtnRight && button != kBtnDelete)
+        return false;
     if (!down)
-        return button == kBtnUp || button == kBtnDown || button == kBtnLeft ||
-               button == kBtnRight || button == kBtnDelete;
-    switch (button)
+        return true;
+    if (button == kBtnLeft)
+        column_ = (column_ + kColumns - 1) % kColumns;
+    else if (button == kBtnRight)
+        column_ = (column_ + 1) % kColumns;
+    else
     {
-        case kBtnUp: row_ = (row_ + kRows - 1) % kRows; return true;
-        case kBtnDown: row_ = (row_ + 1) % kRows; return true;
-        case kBtnLeft: setKind(ui, row_, kind_[row_] - 1); return true;
-        case kBtnRight: setKind(ui, row_, kind_[row_] + 1); return true;
-        case kBtnDelete:
-            letGo(ui, true);
-            ui.say("Everything let go");
-            return true;
-        default: return false;
+        letGo(ui, true);
+        ui.say("Everything let go");
     }
+    return true;
 }
 
 void PerformPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
-    g.colour(colour::kMid);
-    g.text(kFontRegular14, 16, kBodyTop + 8, "Effect");
-    g.text(kFontRegular14,
-           Gfx::kWidth - 16,
-           kBodyTop + 8,
-           "Left four pads: which loops.   Encoder: the row's effect.",
-           kRight);
+    constexpr int kLeft = 4, kSlot = (Gfx::kWidth - 2 * kLeft) / kColumns; // 66
+    constexpr int kHead = kBodyTop + 6, kTop = kBodyTop + 62, kStep = 86;
 
-    const int x0 = HomePage::kWaveX;
-    for (int r = 0; r < kRows; r++)
+    // The selected column: the one the screen keys and the encoder are talking about.
+    g.colour(colour::kPanel);
+    g.rect(kLeft + column_ * kSlot, kBodyTop + 2, kSlot, 440 - kBodyTop - 6);
+    g.colour(colour::kWhite);
+    g.rect(kLeft + column_ * kSlot, kBodyTop + 2, kSlot, 3);
+
+    bool there[kTracks];
+    for (int t = 0; t < kTracks; t++)
+        there[t] = ui.engine->track(t).length.load() > 0 || ui.engine->track(t).live.load();
+
+    for (int c = 0; c < kColumns; c++)
     {
-        const int y = kRowTop + r * kRowStep;
-        const bool selected = r == row_;
-        const PunchInfo& info = kPunches[kind_[r]];
-        if (selected)
-        {
-            g.colour(colour::kPanel);
-            g.rect(0, y, Gfx::kWidth, kRowStep - 6);
-            g.colour(colour::kWhite);
-            g.rect(0, y, 4, kRowStep - 6);
-        }
-        g.colour(selected ? colour::kWhite : colour::kText);
-        g.text(kFontBold17, 16, y + 10, info.name);
-        // The loops this row acts on, in the order of the pads that choose them.
+        const int x = kLeft + c * kSlot, middle = x + kSlot / 2;
+        const PunchInfo& info = kPunches[kind(c)];
+        g.colour(c == column_ ? colour::kWhite : colour::kText);
+        g.text(kFontRegular12, middle, kHead + 4, info.half[half(c)], kCentre);
+        // The loops it's pointed at.
         for (int t = 0; t < kTracks; t++)
         {
             const char digit[2] = { (char)('1' + t), 0 };
-            const bool on = (loops_[r] & (1 << t)) != 0;
-            const bool there =
-              ui.engine->track(t).length.load() > 0 || ui.engine->track(t).live.load();
-            g.colour(on ? (there ? colour::kAmber : colour::kMid) : colour::kDim);
-            g.text(kFontBold17, 16 + t * 22, y + 44, digit);
+            const bool on = (loops_[c] & (1 << t)) != 0;
+            g.colour(on ? (there[t] ? colour::kAmber : colour::kMid) : colour::kDim);
+            g.text(kFontRegular12, x + 11 + t * 13, kHead + 26, digit);
         }
+    }
 
-        // Three passes, a colour each: resting, left on, and under a finger.
-        g.beginRound(7);
-        for (int pass = 0; pass < 3; pass++)
+    // The pads. Three passes, a colour each: resting, left on, and under a finger.
+    g.beginRound(6);
+    for (int pass = 0; pass < 3; pass++)
+    {
+        g.colour(pass == 0 ? colour::kFaint : (pass == 1 ? colour::kText : colour::kAmber));
+        for (int c = 0; c < kColumns; c++)
         {
-            g.colour(pass == 0 ? colour::kFaint : (pass == 1 ? colour::kText : colour::kAmber));
-            for (int s = 0; s < kPunchValues; s++)
+            for (int r = 0; r < kCells; r++)
             {
-                const int which = held_[r] == s + 1 ? 2 : (latched_[r] == s + 1 ? 1 : 0);
+                const uint8_t value = (uint8_t)(half(c) * kCells + r + 1);
+                const int which = held_[c] == value ? 2 : (latched_[c] == value ? 1 : 0);
                 if (which == pass)
-                    g.roundRect(x0 + s * kCell + 2, y + 5, kCell - 4, 68);
+                    g.roundRect(kLeft + c * kSlot + 2, kTop + r * kStep, kSlot - 4, kStep - 6);
             }
         }
-        g.endRound();
-        for (int s = 0; s < kPunchValues; s++)
+    }
+    g.endRound();
+    for (int c = 0; c < kColumns; c++)
+    {
+        const PunchInfo& info = kPunches[kind(c)];
+        for (int r = 0; r < kCells; r++)
         {
-            const bool lit = held_[r] == s + 1 || latched_[r] == s + 1;
-            g.colour(lit ? colour::kBlack : (loops_[r] != 0 ? colour::kText : colour::kDim));
-            g.text(kFontRegular14, x0 + s * kCell + kCell / 2, y + 30, info.labels[s], kCentre);
+            const uint8_t value = (uint8_t)(half(c) * kCells + r + 1);
+            const bool lit = held_[c] == value || latched_[c] == value;
+            g.colour(lit ? colour::kBlack : (loops_[c] != 0 ? colour::kText : colour::kDim));
+            g.text(kFontRegular12,
+                   kLeft + c * kSlot + kSlot / 2,
+                   kTop + r * kStep + 32,
+                   info.labels[value - 1],
+                   kCentre);
         }
     }
 }
 
 void PerformPage::labels(Ui&, char text[8][14], bool lit[8])
 {
-    copyLabel(text[0], "< Effect");
-    copyLabel(text[1], "Effect >");
-    copyLabel(text[2], loops_[row_] == 0xF ? "No loops" : "All loops");
-    copyLabel(text[5], latch_ ? "Latch" : "Hold");
-    lit[5] = latch_;
+    for (int t = 0; t < kTracks; t++)
+    {
+        snprintf(text[t], 14, "Loop %d", (t & 3) + 1);
+        lit[t] = (loops_[column_] & (1 << t)) != 0;
+    }
+    copyLabel(text[4], "< Effect");
+    copyLabel(text[5], "Effect >");
+    copyLabel(text[6], latch_ ? "Latch" : "Hold");
+    lit[6] = latch_;
     copyLabel(text[7], "Let go");
 }
 
 bool PerformPage::padLeds(Ui&, uint8_t level[kTracks][12])
 {
-    for (int r = 0; r < kRows; r++)
+    for (int c = 0; c < kColumns; c++)
     {
-        for (int t = 0; t < kTracks; t++)
-            level[r][t] = (loops_[r] & (1 << t)) != 0 ? led::kLit : led::kDim;
-        for (int s = 0; s < kPunchValues; s++)
+        for (int r = 0; r < kCells; r++)
         {
-            level[r][4 + s] =
-              held_[r] == s + 1 ? led::kBright : (latched_[r] == s + 1 ? led::kLit : led::kDim);
+            const uint8_t value = (uint8_t)(half(c) * kCells + r + 1);
+            level[r][c] =
+              held_[c] == value
+                ? led::kBright
+                : (latched_[c] == value ? led::kLit : (c == column_ ? led::kLit / 2 : led::kDim));
         }
     }
     return true;

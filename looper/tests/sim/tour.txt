@@ -173,28 +173,33 @@ press s2
 wait 2500
 screenshot 35-live.png
 input 0
-# Perform: rows are effects, cells are values, the left four pads pick the loops.
-# Row 1 (Repeat) on loop 1 only, row 3 (Filter) on loops 2 and 3, row 4 turned to Space.
+# Perform: columns are effects, each pointed at its loops.
+# Repeat (column 1) on loop 1 only; Filter (column 5) on loops 2 and 3, left on; an echo throw
+# held on everything; the last column turned to another effect.
 input pluck 0.6
 press perform
-press pad1
-press pad2
-press pad3
-press pad24
-press pad27
-press pad39
-turn 1
-turn 1
-wait 60
+press right
+press right
+press right
+press right
+press s1
+press s4
 hold shift
-press pad30
+press pad28
 release shift
-hold pad5
-hold pad46
+press left
+press left
+press left
+press left
+press s2
+press s3
+press s4
+hold pad12
+hold pad18
 wait 600
 screenshot 36-perform.png
-release pad5
-release pad46
+release pad12
+release pad18
 press delete
 wait 100
 # The one-loop page as rounded bars instead of the waveform.
