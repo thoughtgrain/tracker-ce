@@ -164,9 +164,11 @@ void Echo::process(float* left, float* right)
         const float frac = readAt - (float)whole;
         const uint32_t a = (uint32_t)whole & (kFrames - 1);
         const uint32_t b = (a + 1) & (kFrames - 1);
-        float wetL = ((float)line_[2 * a] + ((float)line_[2 * b] - (float)line_[2 * a]) * frac) * kScale;
-        float wetR =
-          ((float)line_[2 * a + 1] + ((float)line_[2 * b + 1] - (float)line_[2 * a + 1]) * frac) * kScale;
+        float aL, aR, bL, bR;
+        loadFrame(line_ + 2 * a, aL, aR);
+        loadFrame(line_ + 2 * b, bL, bR);
+        float wetL = (aL + (bL - aL) * frac) * kScale;
+        float wetR = (aR + (bR - aR) * frac) * kScale;
 
         lpL_ += toneCoef_ * (wetL - lpL_);
         lpR_ += toneCoef_ * (wetR - lpR_);
@@ -175,8 +177,7 @@ void Echo::process(float* left, float* right)
         // repeats ring out instead of cutting them.
         const float inL = softClip(left[i] * mix_ + lpL_ * feedback_);
         const float inR = softClip(right[i] * mix_ + lpR_ * feedback_);
-        line_[2 * write_] = (int16_t)(inL * 32767.0f);
-        line_[2 * write_ + 1] = (int16_t)(inR * 32767.0f);
+        storeFrame(line_ + 2 * write_, (int16_t)(inL * 32767.0f), (int16_t)(inR * 32767.0f));
         write_ = (write_ + 1) & (kFrames - 1);
 
         left[i] += wetL;
@@ -254,12 +255,22 @@ void Space::process(const float* inLeft, const float* inRight, float* left, floa
     if (silent_)
         return;
 
+    // Everything the loop touches is copied out of the object first. The lines are plain
+    // float memory, so the compiler has to assume a write to one could change a position or
+    // a filter state, and would otherwise reload them all after every store.
+    Line lines[4] = { lines_[0], lines_[1], lines_[2], lines_[3] };
+    Line diffusers[2] = { diffusers_[0], diffusers_[1] };
+    float lp[4] = { lp_[0], lp_[1], lp_[2], lp_[3] };
+    const float keep = 1.0f - damp_;
+    // Each line is fed by a mix of all four (a Hadamard matrix): dense without building up.
+    const float s = 0.5f * feedback_;
+    float loudest = 0.0f;
     for (int i = 0; i < kBlock; i++)
     {
         float in = (inLeft[i] + inRight[i]) * 0.5f;
         for (int d = 0; d < 2; d++)
         {
-            Line& ap = diffusers_[d];
+            Line& ap = diffusers[d];
             const float delayed = ap.data[ap.pos];
             const float fed = in - 0.6f * delayed;
             ap.data[ap.pos] = fed;
@@ -271,24 +282,40 @@ void Space::process(const float* inLeft, const float* inRight, float* left, floa
         float out[4];
         for (int l = 0; l < 4; l++)
         {
-            Line& line = lines_[l];
-            lp_[l] += (1.0f - damp_) * (line.data[line.pos] - lp_[l]);
-            out[l] = lp_[l];
+            lp[l] += keep * (lines[l].data[lines[l].pos] - lp[l]);
+            out[l] = lp[l];
         }
-        // Each line is fed by a mix of all four (a Hadamard matrix): dense without building up.
-        const float s = 0.5f * feedback_;
         const float mix[4] = { (out[0] + out[1] + out[2] + out[3]) * s, (out[0] - out[1] + out[2] - out[3]) * s,
                                (out[0] + out[1] - out[2] - out[3]) * s, (out[0] - out[1] - out[2] + out[3]) * s };
         for (int l = 0; l < 4; l++)
         {
-            Line& line = lines_[l];
+            Line& line = lines[l];
             line.data[line.pos] = in + mix[l];
             if (++line.pos >= line.length)
                 line.pos = 0;
         }
-        left[i] += (out[0] + out[2]) * gain;
-        right[i] += (out[1] + out[3]) * gain;
+        const float wetL = out[0] + out[2], wetR = out[1] + out[3];
+        const float size = (wetL < 0.0f ? -wetL : wetL) + (wetR < 0.0f ? -wetR : wetR);
+        loudest = size > loudest ? size : loudest;
+        left[i] += wetL * gain;
+        right[i] += wetR * gain;
     }
+    for (int l = 0; l < 4; l++)
+    {
+        lines_[l].pos = lines[l].pos;
+        lp_[l] = lp[l];
+    }
+    diffusers_[0].pos = diffusers[0].pos;
+    diffusers_[1].pos = diffusers[1].pos;
+
+    // The reverb used to run for 23 seconds after the last send whatever was left in it. On
+    // the original Tracker that's a sixth of the processor for silence, so it now rests once
+    // its tail has been under a third of one 16-bit step for longer than its longest line
+    // (so nothing louder is still on its way round).
+    if (energy > 1e-9f || loudest > 1e-5f)
+        faint_ = 0;
+    else if (++faint_ > 64)
+        silent_ = true;
 }
 
 } // namespace looper

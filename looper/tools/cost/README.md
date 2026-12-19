@@ -37,25 +37,36 @@ make -C looper cost COST_ARGS="--only grain --blocks 96"
 
 The load log (the System page's Log key) writes `load_us` and `peak_us` once a second, with what each loop was using. Set up the same scenarios on a Tracker, and the log gives the real figure for each one. Three or four of those are enough to replace the guesses in the table above with numbers fitted to the hardware, and from then on this tool predicts the cost of a change before it's flashed.
 
-## The first run
+## What it found, and what I fixed
 
-These are the likely figures from the first run, with the range in brackets. Over 100% is a dropout.
+The first run said the full chain on four loops would break up on an original Tracker, and the profile said why. Four causes, each fixed in the engine and checked with this tool before and after:
 
-| Scenario | Share of a block |
-| :--- | :--- |
-| Nothing playing | 24% (18 to 34) |
-| 4 loops | 39% (31 to 55) |
-| 4 loops, Echo on each | 65% (50 to 92) |
-| 4 loops, Grain on each | 91% (71 to 126) |
-| 4 loops with Filter, Color, Echo, Motion and Space | 78% (62 to 108) |
-| The same plus Wow and Mod | 142% (115 to 192) |
-| Everything on, Grain too | 193% (155 to 263) |
+- **Float to 64-bit conversions in the tape head.** `(int64_t)(speed * 4294967296.0f)` is a library call on this processor that does its work in software double precision, a few hundred cycles, and with Wow on or the tape off its recorded speed it ran for every frame. `fixed32()` does the same conversion with two 32-bit ones.
+- **`memset` was 10 to 20% of a quiet block.** The small C library's version writes one byte at a time, and `float buffer[kBlock] = {}` is a call to it. Blocks are now cleared a word at a time by `clearBlock()`.
+- **Two SDRAM accesses per stereo frame.** A frame is two 16-bit samples next to each other, so the tape, the grains and the echo lines now read and write it as one word.
+- **Space ran for 23 seconds after the last send**, whatever was left in it, and its loop reloaded its state from memory after every store. It now rests once its tail has been inaudible for longer than its longest line, and works on local copies.
 
-So as the engine stands, I expect the full chain on four loops to break up on an original Tracker. The profile says where it goes, and none of it looks hard to get back:
+Likely share of a block, before and after (the range is for after). Over 100% is a dropout.
 
-- **Space runs when nothing is sent to it**, and its delay lines are in the SDRAM: a quarter of a block with no loops at all.
-- **Echo's delay lines are in the SDRAM too**: 3,072 accesses a block for four echoes.
-- **`memset` is 10 to 20% of a quiet block.** The small C library's version clears a byte at a time.
-- **Software `double` maths in the audio path** (`__muldf3`, `__aeabi_dadd`) whenever the tape isn't at its recorded speed or Wow is on. The processor's FPU is single precision, so each of those is a library call.
+| Scenario | Before | After |
+| :--- | :--- | :--- |
+| Nothing playing | 24% | 15% (12 to 21) |
+| 1 loop | 28% | 7% (6 to 9) |
+| 4 loops | 39% | 18% (15 to 23) |
+| 4 loops at double speed | 82% | 38% (32 to 49) |
+| 4 loops, Filter on each | 47% | 25% (22 to 32) |
+| 4 loops, Color on each | 47% | 25% (22 to 32) |
+| 4 loops, Echo on each | 65% | 38% (32 to 51) |
+| 4 loops, all sending to Space | 37% | 31% (25 to 42) |
+| 4 loops, all sending to Mod | 49% | 27% (23 to 36) |
+| 1 loop, Grain | 41% | 17% (14 to 22) |
+| 4 loops, Grain on each | 91% | 57% (48 to 74) |
+| 4 loops with Filter, Color, Echo, Motion and Space | 78% | 67% (56 to 90) |
+| The same plus Wow and Mod | 142% | 99% (82 to 130) |
+| The same, overdubbing one | 150% | 107% (88 to 143) |
+| 3 loops and a live track, chain on | 78% | 68% (56 to 91) |
+| Everything on, Grain too | 193% | 138% (115 to 182) |
 
-Those are fixes for their own change, each checked with this tool before and after.
+**Is the sound the same?** I rendered one long session (four loops, every device, Wow, three tape speeds, ping-pong, slices, grains, an overdub, punches) through the engine before and after and compared all 3.35 million samples. The first 12,800 blocks are identical. After the reverb has rested and started again, 533 samples differ by one step of 16 bits: the old reverb kept working on a tail far below hearing, the new one stops, so what's left in its lines differs by less than a step. That's the one behaviour change.
+
+**Where that leaves it.** Four loops with the chain on fit. Everything on every loop at once still doesn't, by this estimate, and there's no single cause left: the cost is spread across Echo, Space, the tape read, Grain and Mod. The next gains are design choices (fewer grains, a cheaper reverb, Echo without interpolation when its time isn't moving), and they should wait for a real reading from the load log, because the model's SDRAM figure decides how much each is worth.

@@ -84,6 +84,32 @@ class Color
 };
 
 // Stereo delay whose time glides like tape when it changes.
+// A stereo frame of 16-bit audio read or written as one word. Loop memory and the echo lines
+// live in the SDRAM, where every access costs several times what the arithmetic around it
+// does (tools/cost), so a frame is one access instead of two. Frames sit on 4-byte boundaries.
+struct __attribute__((may_alias)) FrameWord
+{
+    uint32_t word;
+};
+inline void loadFrame(const int16_t* frame, float& left, float& right)
+{
+    const uint32_t word = ((const FrameWord*)frame)->word;
+    left = (float)(int16_t)(word & 0xFFFF);
+    right = (float)(int16_t)(word >> 16);
+}
+inline void storeFrame(int16_t* frame, int16_t left, int16_t right)
+{
+    ((FrameWord*)frame)->word = (uint32_t)(uint16_t)left | ((uint32_t)(uint16_t)right << 16);
+}
+
+// Clears a block of floats a word at a time. The small C library's memset on the device
+// writes single bytes, which made clearing buffers a tenth of a quiet block.
+inline void clearBlock(float* block, int count = kBlock)
+{
+    for (int i = 0; i < count; i++)
+        block[i] = 0.0f;
+}
+
 class Echo
 {
   public:
@@ -143,6 +169,7 @@ class Space
     float lp_[4] = {};
     bool silent_ = true;
     uint32_t quiet_ = 0;
+    uint32_t faint_ = 0; // blocks in a row with no input and an inaudible tail
 };
 
 } // namespace looper

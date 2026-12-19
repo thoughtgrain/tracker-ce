@@ -12,6 +12,20 @@ constexpr uint32_t kEchoBytes = Echo::kFrames * 2 * sizeof(int16_t);
 constexpr uint32_t kSpaceBytes = Space::kMemoryFloats * sizeof(float);
 constexpr int64_t kOne = (int64_t)1 << 32;
 
+// A float as 32.32 fixed point, rounded towards zero like the cast it replaces. The cast
+// itself, float to a 64-bit integer, is a library call on the Tracker's processor that does
+// its work in software double precision: a few hundred cycles, which per frame was most of
+// the cost of a loop off its recorded speed. Two 32-bit conversions are a few cycles.
+inline int64_t fixed32(float value)
+{
+    const bool negative = value < 0.0f;
+    const float size = negative ? -value : value;
+    const uint32_t whole = (uint32_t)size;
+    const uint32_t part = (uint32_t)((size - (float)whole) * 4294967296.0f);
+    const int64_t fixed = (int64_t)(((uint64_t)whole << 32) | part);
+    return negative ? -fixed : fixed;
+}
+
 inline int16_t saturate(int32_t v)
 {
     return (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
@@ -1230,8 +1244,11 @@ void Engine::sampleAt(const Track& t, int64_t at, float& left, float& right) con
         return;
     }
     constexpr float kScale = 1.0f / 32768.0f;
-    left = ((float)a[0] + ((float)b[0] - (float)a[0]) * frac) * kScale;
-    right = ((float)a[1] + ((float)b[1] - (float)a[1]) * frac) * kScale;
+    float aL, aR, bL, bR;
+    loadFrame(a, aL, aR);
+    loadFrame(b, bL, bR);
+    left = (aL + (bL - aL) * frac) * kScale;
+    right = (aR + (bR - aR) * frac) * kScale;
 }
 
 // Reads the loop at the tape head into left/right and moves the head on by one block.
@@ -1241,8 +1258,8 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
     const bool playing = reading(t);
     if (t.length == 0 || (!playing && t.playGain <= 0.0f))
     {
-        memset(left, 0, kBlock * sizeof(float));
-        memset(right, 0, kBlock * sizeof(float));
+        clearBlock(left);
+        clearBlock(right);
         t.lastL = t.lastR = 0.0f;
         return;
     }
@@ -1357,7 +1374,7 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
         }
     }
     t.locked = locked;
-    int64_t step = locked ? (sign > 0 ? kOne : -kOne) : (int64_t)(speed * 4294967296.0f);
+    int64_t step = locked ? (sign > 0 ? kOne : -kOne) : fixed32(speed);
     const int64_t low = (int64_t)windowStart << 32;
     const int64_t span = (int64_t)windowLength << 32;
     const int64_t high = low + span;
@@ -1391,14 +1408,16 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
             {
                 for (uint32_t i = 0; i < run; i++)
                 {
-                    left[done + i] = (float)src[2 * i] * kScale;
-                    right[done + i] = (float)src[2 * i + 1] * kScale;
+                    float l, r;
+                    loadFrame(src + 2 * i, l, r);
+                    left[done + i] = l * kScale;
+                    right[done + i] = r * kScale;
                 }
             }
             else
             {
-                memset(left + done, 0, run * sizeof(float));
-                memset(right + done, 0, run * sizeof(float));
+                clearBlock(left + done, (int)run);
+                clearBlock(right + done, (int)run);
             }
             done += (int)run;
             at += run;
@@ -1427,7 +1446,7 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
         const uint32_t edge = windowLength < 128 ? windowLength / 4 : 32;
         for (int i = 0; i < kBlock; i++)
         {
-            int64_t at = head + (int64_t)(offsetNow * 4294967296.0f);
+            int64_t at = wow > 0.0f ? head + fixed32(offsetNow) : head;
             offsetNow += offsetStep;
             if (at >= high)
                 at -= span;
@@ -1524,14 +1543,15 @@ void Engine::addGrains(int index, float mix, float* left, float* right, float mo
                 float reach = (float)(t.length / 2);
                 if (reach > kSampleRate)
                     reach = kSampleRate;
-                int64_t start = (t.head >> 32) + (int64_t)(t.rng.bipolar() * spread * spread * reach);
+                int64_t start =
+                  (t.head >> 32) + (int64_t)(int32_t)(t.rng.bipolar() * spread * spread * reach);
                 const int64_t length = t.length;
                 start %= length;
                 if (start < 0)
                     start += length;
                 grain.at = start << 32;
                 const float speed = (value(index, kTapeSpeed, motion, target) - 0.5f) * 4.0f;
-                grain.step = (int64_t)(pitchRatio(pitch) * 4294967296.0f) * (speed < 0.0f ? -1 : 1);
+                grain.step = fixed32(pitchRatio(pitch)) * (speed < 0.0f ? -1 : 1);
                 grain.age = 0;
                 grain.length = (uint32_t)lengthFrames;
                 const float pan = 0.5f + t.rng.bipolar() * 0.5f * spread;
@@ -1543,7 +1563,9 @@ void Engine::addGrains(int index, float mix, float* left, float* right, float mo
         }
     }
 
-    float wetL[kBlock] = {}, wetR[kBlock] = {};
+    float wetL[kBlock], wetR[kBlock];
+    clearBlock(wetL);
+    clearBlock(wetR);
     const int64_t span = (int64_t)t.length << 32;
     for (int g = 0; g < kGrains; g++)
     {
@@ -1661,14 +1683,20 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     }
     else
     {
-        memset(inL, 0, sizeof(inL));
-        memset(inR, 0, sizeof(inR));
+        clearBlock(inL);
+        clearBlock(inR);
     }
 
-    float outL[kBlock] = {}, outR[kBlock] = {};
-    float sendL[kBlock] = {}, sendR[kBlock] = {};
+    // Cleared by hand: "= {}" is a call to the C library's memset (see clearBlock).
+    float outL[kBlock], outR[kBlock], sendL[kBlock], sendR[kBlock];
+    clearBlock(outL);
+    clearBlock(outR);
+    clearBlock(sendL);
+    clearBlock(sendR);
     bool sending = false;
-    float modL[kBlock] = {}, modR[kBlock] = {};
+    float modL[kBlock], modR[kBlock];
+    clearBlock(modL);
+    clearBlock(modR);
     bool modding = false;
     bool anyLive = false;
 
@@ -1879,8 +1907,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     space_.set((float)globals_[kSpaceSize].load() * 0.01f, (float)globals_[kSpaceDamp].load() * 0.01f);
     if (!sending)
     {
-        memset(sendL, 0, sizeof(sendL));
-        memset(sendR, 0, sizeof(sendR));
+        clearBlock(sendL);
+        clearBlock(sendR);
     }
     const float spaceReturn = (float)globals_[kSpaceReturn].load() * 0.01f;
     space_.process(sendL, sendR, outL, outR, spaceReturn * spaceReturn * 0.6f);

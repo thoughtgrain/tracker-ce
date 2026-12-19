@@ -316,7 +316,7 @@ def main():
         worst = max(r['likely'] for r in rows)
         print('%-42s %9d %7d   %3.0f%% / %3.0f%% / %3.0f%%   worst %3.0f%%' % (
             name, mean['instructions'], mean['sdram'], *(100 * mean[k] / BLOCK_US for k in MODELS), 100 * worst / BLOCK_US))
-        lines.append('%s,%d,%d,%d,%.0f,%.0f,%.0f,%.0f,%.0f,%d' % (
+        lines.append('"%s",%d,%d,%d,%.0f,%.0f,%.0f,%.0f,%.0f,%d' % (
             name, mean['instructions'], mean['sdram'], mean['taken'], mean['low'], mean['likely'], mean['high'], worst, BLOCK_US, peak))
         if args.profile:
             rig.profile(args.blocks)
