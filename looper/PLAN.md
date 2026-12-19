@@ -1,8 +1,6 @@
 # A 4-track looper for the original Polyend Tracker: plan
 
-Status: plan only. Nothing here is built yet.
-
-> **Status.** This was the plan before any code. A first working copy now exists: the engine, the per-track effect chain, the pages, projects, loops longer than memory, a simulator build and the image for the original Tracker. [`README.md`](README.md) says what's built, how it was checked and what still hasn't been (nothing has run on hardware). Step locks (a note and two effects on each eighth of a loop, on the Note, FX1 and FX2 keys) and scenes (on Song) came after this plan and aren't in it; the README describes them. Where the two disagree, the README is the current one; the control map in section 5 in particular was a proposal, and what's implemented is in the README.
+> **Status.** This was the plan before any code. A first working copy now exists: the engine, the per-track effect chain, the pages, projects, loops longer than memory, a simulator build and the image for the original Tracker. [`README.md`](README.md) says what's built, how it was checked and what still hasn't been (nothing has run on hardware). A lot came after this plan and isn't in sections 1 to 12: step locks, scenes, play directions, live tracks, the Perform page and the shared Mod effect. Section 13 lists where each phase and each scope item stands now. Where the two disagree, the README is the current one; the control map in section 5 in particular was a proposal, and what's implemented is in the README.
 
 ## 1. What I'm after
 
@@ -285,4 +283,63 @@ My defaults are in bold; say if you want any of them different.
 
 - **Where it lives:** **in this repo under `looper/`**, sharing `platforms/mk66`, the simulator and CI. The alternative is its own repository with this one as a submodule.
 - **The name:** not "Retrack"; that's math0ne's. **Working name: Tracker Looper**, until you pick one.
-- **Tracker+ and Mini:** **original only for now.** The engine and pages are written against `looper::Hardware`, so an IMX build is possible later.
+- **Tracker+ and Mini:** **original only.** This is decided: the looper is for the original Tracker, and every trade-off (one shared Mod instead of one per loop, the load meter, the size of the loop memory) is made for its processor. The simulator runs it on the Tracker+ board model only because that's the board `platforms/host` has.
+
+## 13. Where the plan stands now
+
+I'm keeping sections 1 to 12 as they were written, because the reasoning in them still holds. This section is the ledger: what got built, what changed on the way, and what's left. The [README](README.md) has the detail on each item.
+
+### The phases
+
+| Phase | State |
+| :--- | :--- |
+| 0. Groundwork | Partly. Question 1 (linking against `platforms/mk66` without the tracker app) and question 6 (the simulator) are answered by the builds. Questions 2 to 5 need a device: SD throughput, SDRAM speed from the interrupt, the flash limit and codec latency are still unmeasured. The System page's Card test and Audio load rows exist so those can be read off a Tracker without a debugger |
+| 1. Engine on the host | Done. 187 engine checks and 2,146 pager checks under ASan and UBSan |
+| 2. Looper in the simulator | Done, with one gap: the scripts check audio and saved files, and take a screenshot of every page, but there are no golden-screenshot comparisons and no every-control-on-every-page test |
+| 3. First boot on a Tracker | **Not done.** The `.ptf` builds and the way back (System page → Flash) is written, but nothing has been flashed |
+| 4. Recording on the device | Written, not run on a device |
+| 5. Files | Done on the host: projects round-trip identically in the simulator. "No dropout while saving" needs a device |
+| 6. Release 0.1 | Waits on phases 3 and 4 |
+
+Everything that can be proven without hardware has been. The next real step is phase 3, and it needs someone with an original Tracker and a paperclip for the recovery pinhole.
+
+### The 0.1 list
+
+Built: four stereo tracks on one bar clock, record, overdub, undo and redo, clear, mute, count-in, metronome, click-free loop points, a latency setting (0 until measured), projects, the way back to the tracker firmware.
+
+Changed from the plan:
+
+- **Effects are per track, not two sends.** The plan had a mixer with two send effects. What's built is a chain on every track (Tape → Grain → Filter → Color → Echo → Mix, with Motion), plus two shared sends: the Space reverb and Mod.
+- **Mod is the CE firmware's own code.** The plan said "from the Perform modules", and for Mod that's literal: the looper compiles `core/AudioEngine/performEngine/PerformModules.cpp` unchanged. The other modules weren't taken, because Echo, Space and Grain already cover them and the original's processor has no room to spare.
+- **The pages are different.** Loops (64 bars per track, a waveform in the one-loop view), a page per chain device, Mix, Space, Input, Projects, System, Perform, and the Note, FX1, FX2 and Song pages.
+
+Not built from the 0.1 list: tap tempo, WAV export of the mix, the every-control test.
+
+### The "later" list
+
+| Item | State |
+| :--- | :--- |
+| Playback modes | Built: forward, reverse, ping-pong and random, with speed from −2× to +2× on the Tape device |
+| Long takes from the SD card | Built: the Pager and ReelStore. Tested on the host and in the simulator, not on a real card |
+| Performance pads | Built as the Perform page: twelve columns, each an effect pointed at loops, four values per column |
+| Granular | Built as the Grain device (my own six-grain player, not Clouds) |
+| Pitch modes | Built as a tape retouch: note locks and the Pitch column on Perform |
+| Replace, start on sound, fixed lengths, stop fade | Not built |
+| Loop editor | Not built |
+| MIDI clock, footswitch | Not built |
+| Time-stretch | Not built |
+| WAV import, sound board | Not built |
+
+### Things the plan didn't have
+
+- **Step locks:** a note and two effect lanes on each eighth of a loop.
+- **Scenes:** eight, launched on the bar line.
+- **Live tracks:** an empty track that plays the input through its chain, with a rolling one-bar store so tape and grain effects reach it too.
+- **The audio load meter**, for the one number that decides how much of all this the original can run at once.
+
+### What I'd do next, in order
+
+1. Flash it on an original Tracker and work through "What I'd check first on a device" in the README.
+2. Read the Audio load row. If it's too high, the order to cut is: Grain voices, then Mod, then Motion.
+3. Measure the codec latency and set the default.
+4. Save the Perform column setup with the project, and add tap tempo.
