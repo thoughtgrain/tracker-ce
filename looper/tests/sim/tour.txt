@@ -130,6 +130,21 @@ screenshot 30-focus-reversed.png
 press pattern
 wait 300
 screenshot 31-loops-one-reversed.png
+# Track 1 there and back, then track 2 a step at a time.
+press pattern
+press pad5
+press s5
+press s5
+press pattern
+wait 2600
+screenshot 32-loops-ping-pong.png
+press pattern
+press pad16
+press s5
+press s5
+press pattern
+wait 700
+screenshot 33-loops-random.png
 # Scenes: store two, launch one on the bar line.
 press song
 press s1
@@ -151,12 +166,10 @@ screenshot 25-scene-launched.png
 press pattern
 record 3000 mix.wav
 screenshot 18-home.png
-# The other lane style: the waveform instead of the rounded bars.
+# The one-loop page as rounded bars instead of the waveform.
 press config
 press s2
 press pattern
+press pattern
 wait 600
-screenshot 26-loops-wave.png
-press note
-wait 300
-screenshot 27-note-wave.png
+screenshot 34-focus-bars.png

@@ -678,6 +678,123 @@ void testScenes()
     rig.run(1);
     CHECK(e.scene(0).used.load() == 0 && e.view().scene.load() == kNoScene);
 }
+
+void testDirections()
+{
+    printf("direction: reverse, ping-pong and random all read the same bar clock\n");
+    const std::vector<int16_t> source = lockSource();
+    auto tape = [&](uint32_t i) { return (int)source[2 * (i % kLockLoop)]; };
+    // Everything from bar 1, left channel, with the direction set before the transport starts.
+    auto play = [&](Rig& rig, int direction, int blocks)
+    {
+        loadLockLoop(rig, source);
+        rig.press(Engine::kSetParam, 0, kTapeDirection, direction);
+        rig.press(Engine::kTransport);
+        rig.keep = true;
+        rig.run(blocks);
+    };
+    auto count = [&](Rig& rig, uint32_t from, uint32_t to, auto expect)
+    {
+        int bad = 0;
+        for (uint32_t i = from; i < to; i++)
+            bad += differs(rig.out[2 * i], expect(i)) ? 1 : 0;
+        return bad;
+    };
+    const uint32_t L = kLockLoop;
+    {
+        Rig rig;
+        play(rig, kDirReverse, 1600);
+        CHECK(count(rig, L, 2 * L, [&](uint32_t i) { return tape(L - 1 - (i - L)); }) == 0);
+        CHECK(rig.engine->track(0).backward.load());
+        // Overdubbing writes where the clock is, so it needs the tape going forwards.
+        rig.press(Engine::kRecord, 0);
+        rig.run(2);
+        CHECK(rig.state(0) == TrackState::kPlaying);
+        // Back to forwards, the loop is exactly where it would have been: nothing drifted.
+        rig.press(Engine::kSetParam, 0, kTapeDirection, kDirForward);
+        rig.run(1598);
+        CHECK(count(rig, 3 * L + 512, 4 * L, [&](uint32_t i) { return tape(i); }) == 0);
+    }
+    {
+        Rig rig;
+        play(rig, kDirPingPong, 2400);
+        CHECK(count(rig, L, 2 * L, [&](uint32_t i) { return tape(L - 1 - (i - L)); }) == 0); // back
+        CHECK(count(rig, 2 * L, 3 * L, [&](uint32_t i) { return tape(i); }) == 0); // and forth
+        // The turn at each end is the same audio played back out: no step in the signal.
+        int worst = 0;
+        for (uint32_t i = L - 300; i < L + 300; i++)
+            worst = std::max(worst, std::abs(rig.out[2 * i] - rig.out[2 * i - 2]));
+        for (uint32_t i = 2 * L - 300; i < 2 * L + 300; i++)
+            worst = std::max(worst, std::abs(rig.out[2 * i] - rig.out[2 * i - 2]));
+        printf("  ping-pong: largest step between samples at the turns: %d\n", worst);
+        CHECK(worst < 400);
+    }
+    {
+        // Random: each step of the bar is, whole, some step of the loop.
+        Rig rig;
+        play(rig, kDirRandom, 2400);
+        int matched = 0, moved = 0;
+        for (uint32_t s = 8; s < 24; s++)
+        {
+            for (uint32_t r = 0; r < 8; r++)
+            {
+                const uint32_t at = s * kStepFrames;
+                if (count(rig,
+                          at + 512,
+                          at + kStepFrames,
+                          [&](uint32_t i) { return tape(r * kStepFrames + (i - at)); }) == 0)
+                {
+                    matched++;
+                    moved += r != s % 8 ? 1 : 0;
+                    break;
+                }
+            }
+        }
+        printf("  random: %d of 16 steps are whole steps of the loop, %d of them moved\n",
+               matched,
+               moved);
+        CHECK(matched == 16 && moved >= 8);
+    }
+    {
+        // A lock is on a place in the audio: in reverse, the +12 on step 3 is heard when the
+        // loop gets to step 3 from the other side, and runs backwards from there.
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kSetParam, 0, kTapeDirection, kDirReverse);
+        rig.press(Engine::kSetStep, 0, 2 * kLanes + kLaneNote, noteWord(12));
+        rig.press(Engine::kTransport);
+        rig.keep = true;
+        rig.run(1600);
+        const uint32_t at = L + 5 * kStepFrames, end = 3 * kStepFrames - 1; // tape step 3 ends here
+        CHECK(count(rig,
+                    at + 512,
+                    at + kStepFrames,
+                    [&](uint32_t i) { return tape(end - 2 * (i - at)); }) == 0);
+        CHECK(count(rig,
+                    at + kStepFrames + 512,
+                    2 * L,
+                    [&](uint32_t i) { return tape(L - 1 - (i - L)); }) == 0);
+    }
+    {
+        // Running free (half speed), ping-pong turns the head at the ends instead of wrapping.
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kSetParam, 0, kTapeDirection, kDirPingPong);
+        rig.press(Engine::kSetParam, 0, kTapeSpeed, 100);
+        rig.press(Engine::kTransport);
+        bool sawBack = false, sawForward = false;
+        uint32_t lowest = L, highest = 0;
+        for (int b = 0; b < 4000; b++)
+        {
+            rig.run(1);
+            const uint32_t p = rig.engine->track(0).position.load();
+            lowest = std::min(lowest, p);
+            highest = std::max(highest, p);
+            (rig.engine->track(0).backward.load() ? sawBack : sawForward) = true;
+        }
+        CHECK(sawBack && sawForward && lowest < 200 && highest > L - 200);
+    }
+}
 } // namespace
 
 int main()
@@ -693,6 +810,7 @@ int main()
     testLoadingALoop();
     testStepLocks();
     testScenes();
+    testDirections();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

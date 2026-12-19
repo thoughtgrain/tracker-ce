@@ -97,15 +97,8 @@ static const uint8_t* heightCurve()
     return curve;
 }
 
-// The simplified picture: the loop as kBars rounded bars, each as tall as that slice is loud.
-// It's the pattern editor's sample strip turned on its side, and it costs no bitmap upload.
-void HomePage::buildBars(Ui& ui, int track, uint32_t length, uint32_t frames)
-{
-    measureBars(*ui.engine, track, 0, frames, length, bars_[track]);
-}
-
-// kBars heights (0 .. kLaneHeight / 2 - 1) for `frames` of a loop from `start`: any window of
-// it, so a zoomed view measures what it shows instead of stretching a picture.
+// The simplified picture: a stretch of a loop as kBars rounded bars, each as tall as that slice
+// is loud. Measured from the samples, so a zoomed view shows what it's zoomed on.
 void HomePage::measureBars(const Engine& engine,
                            int track,
                            uint32_t start,
@@ -145,42 +138,53 @@ void HomePage::measureBars(const Engine& engine,
     }
 }
 
-// A lane short enough that a pixel is less than one peak cell is drawn from the audio itself:
-// the lowest and highest sample of each column, the way a sample editor draws a waveform. The
-// peak table (one loudest value per 512 frames, no sign) is for loops too long for that, and
-// for audio that's on the card rather than in memory.
-bool HomePage::buildLaneFromSamples(Ui& ui, int track, uint32_t length, uint32_t frames)
+// The waveform of a stretch of a loop: the lowest and highest sample of each column, the way a
+// sample editor draws it. Where the audio is on the card rather than in memory the peak table
+// stands in (one loudest value per 512 frames, no sign), so those columns are symmetric.
+void HomePage::measureWave(const Engine& engine,
+                           int track,
+                           uint32_t start,
+                           uint32_t frames,
+                           uint32_t length,
+                           uint8_t* bits)
 {
-    if (frames / kLaneWidth >= Engine::kPeakFrames || frames < (uint32_t)kLaneWidth)
-        return false;
+    memset(bits, 0, kLaneBytes);
     const uint8_t* curve = heightCurve();
-    const Engine& engine = *ui.engine;
+    const uint8_t* peaks = engine.peaks(track);
     const int middle = kLaneHeight / 2;
     // At most 48 samples a column: enough to catch the shape, cheap enough for one pass.
-    const uint32_t perColumn = frames / kLaneWidth;
-    const uint32_t stride = perColumn / 48 + 1;
+    const uint32_t stride = frames / kLaneWidth / 48 + 1;
     int prevTop = middle, prevBottom = middle;
     for (int x = 0; x < kLaneWidth; x++)
     {
-        const uint32_t from = (uint32_t)((uint64_t)x * frames / kLaneWidth);
-        uint32_t to = (uint32_t)((uint64_t)(x + 1) * frames / kLaneWidth);
+        const uint32_t from = start + (uint32_t)((uint64_t)x * frames / kLaneWidth);
+        uint32_t to = start + (uint32_t)((uint64_t)(x + 1) * frames / kLaneWidth);
         if (from >= length)
             break;
-        if (to > length)
-            to = length;
+        to = to <= from ? from + 1 : (to > length ? length : to);
         int low = 32767, high = -32768;
+        bool sampled = true;
         for (uint32_t f = from; f < to; f += stride)
         {
             const uint16_t chunk = engine.chunkOf(track, f >> kChunkShift);
             if (chunk == kNoChunk)
-                return false; // part of the loop is on the card: use the peak table
+            {
+                sampled = false;
+                break;
+            }
             const int16_t* frame = engine.chunkMemory(chunk) + 2 * (f & kChunkMask);
             const int v = (frame[0] + frame[1]) / 2;
             low = v < low ? v : low;
             high = v > high ? v : high;
         }
-        if (low > high)
-            continue;
+        if (!sampled)
+        {
+            int loudest = 0;
+            for (uint32_t c = from >> Engine::kPeakShift; c <= (to - 1) >> Engine::kPeakShift; c++)
+                loudest = peaks[c] * 128 > loudest ? peaks[c] * 128 : loudest;
+            high = loudest > 32767 ? 32767 : loudest;
+            low = -high;
+        }
         auto row = [&](int v)
         {
             const int h = curve[(v < 0 ? -v : v) >> 8];
@@ -190,66 +194,15 @@ bool HomePage::buildLaneFromSamples(Ui& ui, int track, uint32_t length, uint32_t
         // Joined to the column before, so a slow wave is a line and not a row of dots.
         if (x > 0)
         {
-            if (top > prevBottom)
-                top = prevBottom;
-            if (bottom < prevTop)
-                bottom = prevTop;
+            top = top > prevBottom ? prevBottom : top;
+            bottom = bottom < prevTop ? prevTop : bottom;
         }
         prevTop = row(high);
         prevBottom = row(low);
         const uint8_t mask = (uint8_t)(0x80 >> (x & 7));
         for (int y = top; y <= bottom; y++)
-            bits_[y * kLaneStride + (x >> 3)] |= mask;
+            bits[y * kLaneStride + (x >> 3)] |= mask;
     }
-    return true;
-}
-
-void HomePage::buildLane(Ui& ui, int track)
-{
-    const uint32_t length = ui.engine->track(track).length.load();
-    const uint32_t frames = span_[track];
-    memset(bars_[track], 0, sizeof(bars_[track]));
-    if (length > 0 && frames >= (uint32_t)kBars)
-        buildBars(ui, track, length, frames);
-    if (barsStyle(ui))
-        return; // no picture to make or send
-    memset(bits_, 0, kLaneBytes);
-    if (length > 0 && frames > 0 && buildLaneFromSamples(ui, track, length, frames))
-    {
-        // drawn
-    }
-    else if (length > 0 && frames > 0)
-    {
-        memset(bits_, 0, kLaneBytes);
-        const uint8_t* peaks = ui.engine->peaks(track);
-        const uint32_t cells = (length + Engine::kPeakFrames - 1) >> Engine::kPeakShift;
-        const uint32_t spanCells = (frames + Engine::kPeakFrames - 1) >> Engine::kPeakShift;
-        for (int x = 0; x < kLaneWidth; x++)
-        {
-            uint32_t from = (uint32_t)((uint64_t)x * spanCells / kLaneWidth);
-            uint32_t to = (uint32_t)((uint64_t)(x + 1) * spanCells / kLaneWidth);
-            if (to <= from)
-                to = from + 1;
-            if (from >= cells)
-                break;
-            if (to > cells)
-                to = cells;
-            uint8_t peak = 0;
-            for (uint32_t c = from; c < to; c++)
-            {
-                if (peaks[c] > peak)
-                    peak = peaks[c];
-            }
-            // Quiet audio still shows: the scale is a square root, not a straight line.
-            int half = 0;
-            while ((half + 1) * (half + 1) * 255 <= (int)peak * (kLaneHeight / 2 - 1) * (kLaneHeight / 2 - 1))
-                half++;
-            const uint8_t mask = (uint8_t)(0x80 >> (x & 7));
-            for (int y = kLaneHeight / 2 - half; y <= kLaneHeight / 2 + half; y++)
-                bits_[y * kLaneStride + (x >> 3)] |= mask;
-        }
-    }
-    ui.gfx->upload(Gfx::kBitmapBase + (uint32_t)track * 0x2000, bits_, kLaneBytes);
 }
 
 bool HomePage::clearPressed(Ui& ui, int track, bool all)
@@ -276,17 +229,14 @@ bool HomePage::clearPressed(Ui& ui, int track, bool all)
     return true;
 }
 
-void HomePage::reversePressed(Ui& ui, int track)
+void HomePage::directionPressed(Ui& ui, int track)
 {
-    const int speed = ui.params[track][kTapeSpeed];
-    if (speed == 80)
-    {
-        ui.say("The tape is stopped: turn Speed first");
-        return;
-    }
-    // Speed runs -2x .. +2x either side of 80, so the other direction is its mirror image.
-    ui.setParam(track, kTapeSpeed, 160 - speed);
-    ui.say(speed > 80 ? "Backwards" : "Forwards");
+    static const char* const kSaid[kDirectionCount] = {
+        "Forwards", "Reverse", "Ping-pong: there and back", "Random: a step of the loop at a time"
+    };
+    const int next = (ui.params[track][kTapeDirection] + 1) % kDirectionCount;
+    ui.setParam(track, kTapeDirection, next);
+    ui.say(kSaid[next]);
 }
 
 // Rec, the first screen key and the first pad of a row all come here.
@@ -294,8 +244,9 @@ void HomePage::recordPressed(Ui& ui, int track)
 {
     const uint8_t* p = ui.params[track];
     if (ui.engine->track(track).state.load() == TrackState::kPlaying &&
-        (p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0))
-        ui.say("Overdub needs Speed x1.00 and Slice off");
+        (p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0 ||
+         p[kTapeDirection] != kDirForward))
+        ui.say("Overdub needs the tape forwards at x1.00, Slice off");
     else if (ui.engine->track(track).state.load() == TrackState::kEmpty && ui.engine->view().freeFrames.load() < 22050)
         ui.say("Loop memory is full");
     else
@@ -385,71 +336,10 @@ bool HomePage::strip(Ui& ui, int track, int step, bool down)
     return true;
 }
 
-void HomePage::refreshLanes(Ui& ui)
-{
-    // The waveform pictures aren't kept up while the bars are showing: make them again.
-    if (style_ != ui.globals[kLaneStyle])
-    {
-        style_ = ui.globals[kLaneStyle];
-        for (uint32_t& serial : serial_)
-            serial = ~serial;
-    }
-    // At most one lane's picture is rebuilt per frame: an upload is a few milliseconds.
-    for (int n = 0; n < kTracks; n++)
-    {
-        const int i = (int)((ui.nowMs / 16 + (uint32_t)n) % kTracks);
-        const TrackView& view = ui.engine->track(i);
-        const uint32_t serial = view.peakSerial.load();
-        const uint32_t frames = span(ui, i);
-        const bool recording = view.state.load() == TrackState::kRecording ||
-                               view.state.load() == TrackState::kOverdubbing;
-        if ((serial != serial_[i] || frames != span_[i]) && (!recording || ui.nowMs - builtMs_[i] > 120))
-        {
-            serial_[i] = serial;
-            span_[i] = frames;
-            builtMs_[i] = ui.nowMs;
-            buildLane(ui, i);
-            break;
-        }
-    }
-}
-
-bool HomePage::drawLane(Ui& ui, int track, int x, int y, int bars)
-{
-    if (ui.engine->track(track).length.load() == 0 || span_[track] == 0)
-        return false;
-    Gfx& g = *ui.gfx;
-    if (!barsStyle(ui))
-    {
-        g.bitmap1(
-          Gfx::kBitmapBase + (uint32_t)track * 0x2000, x, y, kLaneWidth, kLaneHeight, kLaneStride);
-        return true;
-    }
-    // Each bar is a line with round ends, a little over half its slot wide. The ends add the
-    // line's own half width, so the line itself stops that much short.
-    const int group = kBars / bars, slot = kLaneWidth / bars;
-    const int radius16 = slot * 16 * 3 / 10, radius = (radius16 + 8) / 16;
-    const int middle = y + kLaneHeight / 2;
-    g.beginLines(radius16);
-    for (int b = 0; b < bars; b++)
-    {
-        int half = 0;
-        for (int i = 0; i < group; i++)
-            half = bars_[track][b * group + i] > half ? bars_[track][b * group + i] : half;
-        half = half > radius ? half - radius : 0;
-        const int cx = x + (b * kLaneWidth + kLaneWidth / 2) / bars;
-        g.segment(cx, middle - half, cx, middle + half);
-    }
-    g.endLines();
-    return true;
-}
-
 void HomePage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
     const uint32_t bar = ui.engine->view().barFrames.load();
-
-    refreshLanes(ui);
 
     for (int i = 0; i < kTracks; i++)
     {
@@ -491,10 +381,16 @@ void HomePage::draw(Ui& ui)
         g.colour(colour::kMid);
         g.text(kFontRegular12, 16, y + 40, text);
         // A loop running backwards says so: tracks can each go their own way.
-        if (length > 0 && ui.params[i][kTapeSpeed] < 80)
+        static const char* const kWays[kDirectionCount] = { "", "rev", "pong", "rnd" };
+        const uint8_t direction = ui.params[i][kTapeDirection] % kDirectionCount;
+        const bool backward = view.backward.load();
+        if (length > 0 && (direction != kDirForward || backward))
         {
             g.colour(colour::kAmber);
-            g.text(kFontRegular12, 16 + g.textWidth(kFontRegular12, text) + 8, y + 40, "rev");
+            g.text(kFontRegular12,
+                   16 + g.textWidth(kFontRegular12, text) + 8,
+                   y + 40,
+                   direction != kDirForward ? kWays[direction] : "rev");
         }
 
         // Which devices of the chain are doing something: T G F C E M.
@@ -508,34 +404,48 @@ void HomePage::draw(Ui& ui)
             g.text(kFontRegular12, 16 + d * 14, y + 64, letter);
         }
 
+        // The loop as a row of eight blocks, one a step, that fills as it plays: from the
+        // left going forwards, from the right in reverse, up and back down for ping-pong, and
+        // one block at a time for random. Red is recording, white is playing, grey is a loop
+        // that's stopped or muted. What the audio looks like is the one-loop page's job.
         const int waveY = y + 17;
-        if (!barsStyle(ui) || length == 0)
+        constexpr int kSlot = kLaneWidth / kSteps, kBlockTop = 8, kBlockHeight = 48, kRadius = 7;
+        g.colour(length > 0 ? colour::kDim : colour::kFaint);
+        g.beginRound(kRadius);
+        for (int s = 0; s < kSteps; s++)
+            g.roundRect(kWaveX + s * kSlot + 2, waveY + kBlockTop, kSlot - 4, kBlockHeight);
+        const uint32_t whole = state == TrackState::kRecording ? span(ui, i) : length;
+        if (length > 0 && whole > 0)
         {
-            g.colour(colour::kDim);
-            g.rect(kWaveX, waveY + HomePage::kLaneHeight / 2, kLaneWidth, 1);
-        }
-        if (length > 0 && span_[i] > 0)
-        {
-            g.colour(red ? colour::kRed : (muted || state == TrackState::kStopped ? colour::kMid : colour::kText));
-            drawLane(ui, i, kWaveX, waveY);
-            // Bar lines are cut out of the waveform, so they show however loud it is. (The
-            // rounded bars already fall on the steps; lines through them would only be noise.)
-            if (!barsStyle(ui) && bar > 0 && span_[i] / bar <= 32)
+            // The filled stretch, in lane pixels.
+            const uint32_t head = state == TrackState::kRecording ? length : view.position.load();
+            const int at = (int)((uint64_t)(head > whole ? whole : head) * kLaneWidth / whole);
+            int from = 0, to = at;
+            if (state == TrackState::kRecording)
+                ;
+            else if (direction == kDirRandom)
+                from = at / kSlot * kSlot;
+            else if (direction != kDirPingPong && backward)
             {
-                g.colour(selected ? colour::kPanel : colour::kBlack);
-                for (uint32_t b = 1; b * bar < span_[i]; b++)
-                {
-                    const int x = kWaveX + (int)((uint64_t)b * bar * kLaneWidth / span_[i]);
-                    g.rect(x, waveY, 2, kLaneHeight);
-                }
+                from = at;
+                to = kLaneWidth;
             }
-            if (state != TrackState::kRecording)
+            g.colour(red
+                       ? colour::kRed
+                       : (muted || state == TrackState::kStopped ? colour::kMid : colour::kWhite));
+            for (int s = 0; s < kSteps; s++)
             {
-                const int x = kWaveX + (int)((uint64_t)view.position.load() * kLaneWidth / length);
-                g.colour(colour::kWhite);
-                g.rect(x, waveY - 4, 2, kLaneHeight + 8);
+                // The part of this block inside the filled stretch, kept inside the block.
+                const int left = s * kSlot + 2, right = (s + 1) * kSlot - 2;
+                const int a = from > left ? from : left, b = to < right ? to : right;
+                if (b - a < 2)
+                    continue;
+                const int w = b - a < 2 * kRadius ? 2 * kRadius : b - a;
+                const int x = a + w > right ? right - w : a;
+                g.roundRect(kWaveX + x, waveY + kBlockTop, w, kBlockHeight);
             }
         }
+        g.endRound();
         // Steps that hold a lock, marked under the lane where they act.
         if (length > 0 && state != TrackState::kRecording)
         {

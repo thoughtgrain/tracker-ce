@@ -211,6 +211,54 @@ void Gfx::line(int x0, int y0, int x1, int y1, int width16)
         put(lineWidth(16));
 }
 
+void Gfx::beginRound(int radius)
+{
+    round_ = radius < 1 ? 1 : radius;
+    put(lineWidth((uint32_t)round_ * 16));
+    put(beginPrim(kRects));
+}
+
+void Gfx::roundRect(int x, int y, int w, int h)
+{
+    // The chip grows a rectangle by the line width on every side, which is what rounds it.
+    if (w < 2 * round_)
+        w = 2 * round_;
+    put(vertex2f(x + round_, y + round_));
+    put(vertex2f(x + w - round_, y + h - round_));
+}
+
+void Gfx::endRound()
+{
+    put(endPrim());
+    put(lineWidth(16));
+}
+
+void Gfx::bitmap1Scaled(uint32_t address,
+                        int x,
+                        int y,
+                        int w,
+                        int h,
+                        int stride,
+                        int outW,
+                        int outH)
+{
+    put(bitmapHandle(kScratchHandle));
+    put(cell(0));
+    put(bitmapSource(address));
+    put(bitmapLayoutH((uint32_t)stride, (uint32_t)h));
+    put(bitmapLayout(kFormatL1, (uint32_t)stride, (uint32_t)h));
+    put(bitmapSizeH((uint32_t)outW, (uint32_t)outH));
+    put(bitmapSize((uint32_t)outW, (uint32_t)outH));
+    // Source pixels per screen pixel, 8.8. Put back to 1:1 after: the fonts are bitmaps too.
+    put((0x15u << 24) | (uint32_t)((w * 256 + outW / 2) / outW));
+    put((0x19u << 24) | (uint32_t)((h * 256 + outH / 2) / outH));
+    put(beginPrim(kBitmaps));
+    put(vertex2f(x, y));
+    put(endPrim());
+    put((0x15u << 24) | 256);
+    put((0x19u << 24) | 256);
+}
+
 void Gfx::beginLines(int width16)
 {
     put(lineWidth((uint32_t)width16));

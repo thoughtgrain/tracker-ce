@@ -25,11 +25,11 @@ enum Device : uint8_t
 
 enum Param : uint8_t
 {
-    kTapeSpeed,  // 0..160: -2x .. +2x in steps of 0.025; 80 = stopped, 120 = as recorded
-    kTapeSlice,  // 0 off, 1..5: repeat 1/2, 1/4, 1/8, 1/16, 1/32 of the loop
-    kTapeWow,    // tape wobble depth
-    kGrainMix,   // 0 = the tape alone, 100 = grains alone
-    kGrainSize,  // 20..400 ms
+    kTapeSpeed, // 0..160: -2x .. +2x in steps of 0.025; 80 = stopped, 120 = as recorded
+    kTapeSlice, // 0 off, 1..5: repeat 1/2, 1/4, 1/8, 1/16, 1/32 of the loop
+    kTapeWow,   // tape wobble depth
+    kGrainMix,  // 0 = the tape alone, 100 = grains alone
+    kGrainSize, // 20..400 ms
     kGrainDensity,
     kGrainSpread, // how far from the playhead grains start
     kGrainPitch,  // 0..48: -24..+24 semitones
@@ -50,6 +50,7 @@ enum Param : uint8_t
     kLevel,
     kPan, // 50 = centre
     kSpaceSend,
+    kTapeDirection, // Direction below: which way the loop runs against the bar clock
     kParamCount
 };
 
@@ -59,6 +60,16 @@ struct ParamInfo
     Device device;
     uint8_t def;
     uint8_t max;
+};
+
+// Which way a loop runs. Stored in project files: add at the end.
+enum Direction : uint8_t
+{
+    kDirForward,
+    kDirReverse,
+    kDirPingPong, // forwards, then back the way it came
+    kDirRandom,   // every step of the bar plays a step of the loop picked at random
+    kDirectionCount
 };
 
 // What Motion can move. Index 0 is "off".
@@ -80,7 +91,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Rate", kDevMotion, 30, 100 },    { "Depth", kDevMotion, 0, 100 },
     { "Shape", kDevMotion, 0, 3 },      { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
     { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
-    { "Space", kDevMix, 0, 100 },
+    { "Space", kDevMix, 0, 100 },       { "Direction", kDevTape, 0, 3 },
 };
 
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",  "Filter", "Color",
@@ -99,8 +110,7 @@ enum Global : uint8_t
     kSpaceReturn,
     kMasterLevel,
     kLatency,   // frames an overdub is placed back by (the codec's round trip)
-    kLaneStyle, // how the screen draws a loop: 0 rounded bars, 1 the waveform (the engine ignores
-                // it)
+    kLaneStyle, // how the one-loop page draws it: 0 rounded bars, 1 the waveform (not the engine's)
     kGlobalCount
 };
 
@@ -116,7 +126,7 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Tempo", 120, 40, 240 }, { "Metronome", 0, 0, 1 }, { "Click", 60, 0, 100 },
     { "Input", 50, 0, 100 },   { "Monitor", 1, 0, 1 },   { "Size", 60, 0, 100 },
     { "Damp", 40, 0, 100 },    { "Return", 80, 0, 100 }, { "Master", 80, 0, 100 },
-    { "Latency", 0, 0, 2000 }, { "Lanes", 0, 0, 1 },
+    { "Latency", 0, 0, 2000 }, { "Lanes", 1, 0, 1 },
 };
 
 // -- step locks --------------------------------------------------------------------------------

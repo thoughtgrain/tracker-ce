@@ -267,6 +267,7 @@ void Engine::handle(const Message& m)
             for (int i = 0; i < kTracks; i++)
             {
                 tracks_[i].position = tracks_[i].startPhase;
+                tracks_[i].pongBack = false;
                 tracks_[i].declick = kDeclickFrames;
             }
         }
@@ -662,7 +663,7 @@ void Engine::closeTake(int index, uint32_t length, uint32_t offset)
 void Engine::startOverdub(Track& t)
 {
     // Writing has to land where the head reads, so only at the recorded speed.
-    if (!t.baseLocked || t.sliceLength != 0 || t.length == 0)
+    if (!t.baseLocked || t.direction != kDirForward || t.sliceLength != 0 || t.length == 0)
         return;
     for (uint32_t c = 0; c < kMaxChunks; c++)
     {
@@ -775,6 +776,9 @@ void Engine::clear(int index)
     t.sliceLength = 0;
     t.locked = t.baseLocked = true;
     t.stepNow = 0xFF;
+    t.pongBack = false;
+    t.freeSign = 1.0f;
+    t.randClock = 0xFF;
     // Locks belong to the audio they were set on, so they go with it.
     bool hadLocks = false;
     for (int n = 0; n < kSteps * kLanes; n++)
@@ -817,6 +821,42 @@ float Engine::value(int track, Param id, float motion, Param target) const
     return v;
 }
 
+// Where on the tape the bar clock's position is, for the track's direction. Every direction is
+// a way of reading the same clock, so no direction can drift: reverse mirrors the position,
+// ping-pong mirrors every other pass, and random plays, for each step of the bar, a step of
+// the loop picked at random.
+void Engine::readDirection(int index)
+{
+    Track& t = tracks_[index];
+    t.direction = params_[index][kTapeDirection].load(std::memory_order_relaxed);
+    t.playPos = t.position;
+    t.playSign = 1;
+    t.randEntered = false;
+    if (t.length == 0)
+        return;
+    const uint32_t last = t.length - 1;
+    const uint32_t position = t.position > last ? last : t.position;
+    if (t.direction == kDirReverse || (t.direction == kDirPingPong && t.pongBack))
+    {
+        t.playPos = last - position;
+        t.playSign = -1;
+    }
+    else if (t.direction == kDirRandom)
+    {
+        const uint32_t clockStep = (uint32_t)((uint64_t)position * kSteps / t.length);
+        if (clockStep != t.randClock)
+        {
+            t.randClock = (uint8_t)clockStep;
+            t.randEntered = true;
+            t.randStep = (uint8_t)(t.rng.next() % kSteps);
+        }
+        const uint32_t from = (uint32_t)((uint64_t)clockStep * t.length / kSteps);
+        const uint32_t to =
+          (uint32_t)((uint64_t)t.randStep * t.length / kSteps) + (position - from);
+        t.playPos = to > last ? last : to;
+    }
+}
+
 // Which step of the loop the bar clock is in, and what that step's locks ask for. Once a
 // block, before anything reads a knob: a step starts on a block boundary, 3 ms at the latest.
 void Engine::readStep(int index)
@@ -833,7 +873,9 @@ void Engine::readStep(int index)
         t.stepNow = 0xFF;
         return;
     }
-    const uint32_t step = (uint32_t)((uint64_t)t.position * kSteps / t.length);
+    // The step is a place on the tape, not a time in the bar: backwards, or shuffled, a lock
+    // still acts on the audio it was written on.
+    const uint32_t step = (uint32_t)((uint64_t)t.playPos * kSteps / t.length);
     t.stepEntered = step != t.stepNow;
     t.stepNow = (uint8_t)step;
     t.stepStart = (uint32_t)((uint64_t)step * t.length / kSteps);
@@ -1088,17 +1130,38 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
     float speed = (value(index, kTapeSpeed, motion, target) - 0.5f) * 4.0f;
     const bool baseLocked = speed > 0.985f && speed < 1.015f;
     t.baseLocked = baseLocked;
+    const int sign = t.playSign;
+    const bool bounce = t.direction == kDirPingPong;
+    if (!baseLocked)
+    {
+        // Running free, the direction is the way the head is sent rather than a reading of
+        // the clock: reverse turns it round, ping-pong turns it at each end, and random
+        // throws it to a new step whenever the bar reaches one.
+        if (t.direction == kDirReverse)
+            speed = -speed;
+        else if (bounce)
+            speed *= t.freeSign;
+        else if (t.direction == kDirRandom && t.randEntered)
+        {
+            t.head = (int64_t)(uint32_t)((uint64_t)t.randStep * t.length / kSteps) << 32;
+            if (t.playGain > 0.0f)
+                t.declick = kDeclickFrames;
+        }
+    }
     // A note or Reverse on this step is a retouch of the tape: the head leaves the bar clock
     // for the length of the step and runs at its own speed, so a pitched-up step runs on into
     // what follows and a pitched-down one doesn't get to its end. When the step is over the
     // head is put back on the clock, and the loop is where it would have been.
     const bool retouch = t.stepRetouch;
     const bool locked = baseLocked && !retouch;
+    // Which way a retouched step runs: the loop's way, turned round by a Reverse lock.
+    const int touchSign = t.stepReverse ? -sign : sign;
     if (retouch)
     {
         if (baseLocked)
-            speed = 1.0f;
-        speed *= t.stepReverse ? -t.stepRatio : t.stepRatio;
+            speed = (float)touchSign * t.stepRatio;
+        else
+            speed *= t.stepReverse ? -t.stepRatio : t.stepRatio;
     }
     const uint8_t slice = params_[index][kTapeSlice].load(std::memory_order_relaxed);
 
@@ -1137,17 +1200,30 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
 
     if (retouch && baseLocked && t.stepEntered)
     {
-        const uint32_t from =
-          t.stepReverse ? (repeat ? windowStart + windowLength : t.stepStart + t.stepLength) - 1
-                        : (repeat ? windowStart : t.position);
+        // A Reverse lock starts from the far end of the step (or of the repeated part); a
+        // note alone starts where the loop is.
+        const uint32_t first = repeat ? windowStart : t.stepStart;
+        const uint32_t end = first + (repeat ? windowLength : t.stepLength) - 1;
+        const uint32_t from = t.stepReverse || repeat ? (touchSign > 0 ? first : end) : t.playPos;
         t.head = (int64_t)from << 32;
         if (t.playGain > 0.0f)
             t.declick = kDeclickFrames;
     }
     if (locked)
     {
-        const uint32_t phase = repeat ? t.position - t.stepStart : t.position;
-        const uint32_t want = windowed ? windowStart + phase % windowLength : t.position;
+        uint32_t want = t.playPos;
+        if (repeat)
+        {
+            // How far into the step the loop is, in the order it's being played.
+            const uint32_t into =
+              sign > 0 ? t.playPos - t.stepStart : t.stepStart + t.stepLength - 1 - t.playPos;
+            const uint32_t phase = into % windowLength;
+            want = sign > 0 ? windowStart + phase : windowStart + windowLength - 1 - phase;
+        }
+        else if (windowed)
+        {
+            want = windowStart + t.playPos % windowLength;
+        }
         if (t.head != (int64_t)want << 32)
         {
             t.head = (int64_t)want << 32;
@@ -1156,7 +1232,7 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
         }
     }
     t.locked = locked;
-    const int64_t step = locked ? kOne : (int64_t)(speed * 4294967296.0f);
+    int64_t step = locked ? (sign > 0 ? kOne : -kOne) : (int64_t)(speed * 4294967296.0f);
     const int64_t low = (int64_t)windowStart << 32;
     const int64_t span = (int64_t)windowLength << 32;
     const int64_t high = low + span;
@@ -1169,7 +1245,10 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
     if (head < low || head >= high)
         head = low;
 
-    if (locked && wow <= 0.0f && !windowed && t.declick == 0 && !fading)
+    // (Forwards only: the copy below runs up the tape and wraps at its end. Random is
+    // forwards too, a step at a time.)
+    const bool plain = t.direction == kDirForward || t.direction == kDirRandom;
+    if (locked && plain && wow <= 0.0f && !windowed && t.declick == 0 && !fading)
     {
         // The common case: straight copies, a chunk-sized run at a time.
         uint32_t at = (uint32_t)(head >> 32);
@@ -1264,12 +1343,22 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
             left[i] = l * t.playGain;
             right[i] = r * t.playGain;
             head += step;
-            if (head >= high)
+            if (bounce && (head >= high || head < low))
+            {
+                // Ping-pong: the end frame plays twice and the head comes back, which is
+                // exactly what the clock's mirrored position does on the next pass.
+                head -= step;
+                step = -step;
+                if (!baseLocked)
+                    t.freeSign = -t.freeSign;
+            }
+            else if (head >= high)
                 head -= span;
             else if (head < low)
                 head += span;
         }
     }
+    t.movingBack = step < 0;
     if (t.declick == 0)
     {
         t.lastL = left[kBlock - 1];
@@ -1496,6 +1585,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         }
 
         float l[kBlock], r[kBlock];
+        readDirection(index);
         readStep(index);
         readTape(index, l, r, motion, target);
         addGrains(index, value(index, kGrainMix, motion, target), l, r, motion, target);
@@ -1559,7 +1649,10 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         {
             t.position += kBlock;
             if (t.position >= t.length)
+            {
                 t.position -= t.length;
+                t.pongBack = !t.pongBack;
+            }
         }
     }
 
@@ -1628,6 +1721,7 @@ void Engine::publish()
         v.undo.store(t.undoValid ? (t.undone ? 2 : 1) : 0, std::memory_order_relaxed);
         v.muted.store(t.muted, std::memory_order_relaxed);
         v.step.store(t.stepNow, std::memory_order_relaxed);
+        v.backward.store(t.movingBack, std::memory_order_relaxed);
         v.closing.store(t.target != 0, std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
         if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)

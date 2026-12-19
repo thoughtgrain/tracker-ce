@@ -44,6 +44,7 @@ struct TrackView
     std::atomic<uint32_t> countIn{ 0 };  // frames of count-in left
     std::atomic<uint32_t> generation{ 0 }; // changes when the track is cleared
     std::atomic<uint32_t> underruns{ 0 };  // blocks the head spent on audio still on the card
+    std::atomic<bool> backward{ false };   // the head is moving towards the loop's start
     std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
 };
 
@@ -200,6 +201,17 @@ class Engine
         bool locked = true;
         bool baseLocked = true; // the Speed knob is at "as recorded", whatever a step lock is doing
 
+        // direction (readDirection): where on the tape the bar clock's position is, and which
+        // way the head moves from there
+        uint32_t playPos = 0;
+        int playSign = 1;
+        uint8_t direction = kDirForward;
+        bool pongBack = false; // ping-pong: this pass of the loop runs backwards
+        float freeSign = 1.0f; // ping-pong with the head running free: its current way
+        uint8_t randClock = 0xFF, randStep = 0;
+        bool randEntered = false;
+        bool movingBack = false;
+
         // step locks, worked out once a block from where the bar clock is
         uint8_t stepNow = 0xFF;
         bool stepEntered = false;
@@ -253,6 +265,7 @@ class Engine
     bool anyLoop() const;
     bool anyOtherLoop(int index) const;
     float value(int track, Param id, float motion, Param target) const;
+    void readDirection(int index);
     void readStep(int index);
     void applyScene(int scene);
 

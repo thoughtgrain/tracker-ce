@@ -82,6 +82,12 @@ void formatParam(Param id, int value, char* out, int size)
                 snprintf(out, size, "%sx%d.%02d", thousandths < 0 ? "-" : "", whole, rest);
             break;
         }
+        case kTapeDirection:
+        {
+            static const char* const kWays[] = { "Fwd", "Rev", "Pong", "Rnd" };
+            snprintf(out, size, "%s", kWays[value & 3]);
+            break;
+        }
         case kTapeSlice: snprintf(out, size, "%s", kSlices[value % 6]); break;
         case kGrainPitch: snprintf(out, size, "%+d st", value - 24); break;
         case kFilterMode: snprintf(out, size, "%s", kModes[value % 3]); break;
@@ -108,7 +114,8 @@ void formatParam(Param id, int value, char* out, int size)
 
 void chainActivity(const uint8_t* p, bool active[6])
 {
-    active[0] = p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0 || p[kTapeWow] != 0;
+    active[0] = p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0 ||
+                p[kTapeWow] != 0 || p[kTapeDirection] != kDirForward;
     active[1] = p[kGrainMix] != 0;
     active[2] = p[kFilterCutoff] != 100 || p[kFilterReso] != 0 || p[kFilterMode] != 0;
     active[3] = p[kColorDrive] != 0 || p[kColorCrush] != 0 || p[kColorTilt] != 50;

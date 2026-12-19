@@ -36,6 +36,7 @@ namespace colour
 {
 constexpr uint32_t kBlack = 0x000000;
 constexpr uint32_t kPanel = 0x0E0E0E;
+constexpr uint32_t kFaint = 0x1B1B1B;
 constexpr uint32_t kDim = 0x2A2A2A;
 constexpr uint32_t kMid = 0x6A6A6A;
 constexpr uint32_t kText = 0xC8C8C8;
@@ -68,6 +69,13 @@ class Gfx
     void rect(int x, int y, int w, int h);
     void outline(int x, int y, int w, int h);
     void line(int x0, int y0, int x1, int y1, int width16 = 16);
+    // A run of rectangles with rounded corners of `radius` pixels.
+    void beginRound(int radius);
+    void roundRect(int x, int y, int w, int h);
+    void endRound();
+    // The same one-bit bitmap stretched to outW x outH.
+    void
+    bitmap1Scaled(uint32_t address, int x, int y, int w, int h, int stride, int outW, int outH);
     // A run of lines with round ends, `width16` sixteenths of a pixel from centre to edge. A
     // line of no length is a dot. Colours may change between segments.
     void beginLines(int width16);
@@ -101,6 +109,7 @@ class Gfx
     uint32_t lastWords_ = 0, overflows_ = 0;
     uint32_t swapAskedMs_ = 0;
     bool swapAsked_ = false;
+    int round_ = 1;
 };
 
 } // namespace looper

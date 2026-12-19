@@ -130,7 +130,6 @@ bool StepsPage::strip(Ui& ui, int track, int step, bool down)
 void StepsPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
-    home_->refreshLanes(ui);
 
     for (int l = 0; l < kLanes; l++)
     {
@@ -159,7 +158,6 @@ void StepsPage::draw(Ui& ui)
         const uint32_t length = view.length.load();
         const int y = kRowTop + t * kRowStep;
         const bool selected = t == ui.track;
-        const uint32_t back = selected ? colour::kPanel : colour::kBlack;
         if (selected)
         {
             g.colour(colour::kPanel);
@@ -182,16 +180,12 @@ void StepsPage::draw(Ui& ui)
             continue;
         }
 
-        // The loop itself, faint, cut into its eight steps: the locks are written on the tape.
-        // (As bars it's four to a step, the way the tracker's sample strip is four to a row.)
-        g.colour(colour::kDim);
-        home_->drawLane(ui, t, x0, y + 9, 4 * kSteps);
-        if (!HomePage::barsStyle(ui))
-        {
-            g.colour(back);
-            for (int s = 1; s < kSteps; s++)
-                g.rect(x0 + s * kCell - 1, y + 9, 2, HomePage::kLaneHeight);
-        }
+        // The loop as on the Loops page, a block a step, faint: the locks are written on them.
+        g.colour(colour::kFaint);
+        g.beginRound(7);
+        for (int s = 0; s < kSteps; s++)
+            g.roundRect(x0 + s * kCell + 2, y + 5, kCell - 4, 68);
+        g.endRound();
 
         const uint8_t playing = view.step.load();
         if (playing < kSteps)
@@ -296,7 +290,7 @@ bool FocusPage::key(Ui& ui, int index, bool down)
             else
                 ui.engine->post(Engine::kUndo, track);
             return true;
-        case 4: HomePage::reversePressed(ui, ui.track); return true;
+        case 4: HomePage::directionPressed(ui, ui.track); return true;
         case 5: speedFocus_ = true; return true;
         case 6: zoom_ = (zoom_ + 1) % 4; return true;
         case 7: speedFocus_ = false; return true;
@@ -386,7 +380,9 @@ void FocusPage::draw(Ui& ui)
     const uint32_t window = (uint32_t)(((uint64_t)head << zoom) / length);
     const uint32_t start = (uint32_t)((uint64_t)window * length >> zoom);
     const uint32_t serial = view.peakSerial.load();
-    const bool changed = t != builtTrack_ || start != builtStart_ || frames != builtFrames_;
+    const bool wave = ui.globals[kLaneStyle] != 0;
+    const bool changed =
+      t != builtTrack_ || start != builtStart_ || frames != builtFrames_ || wave != builtWave_;
     // Measured again when what's shown changes, and no more than a few times a second while
     // a take is being written under it.
     if (changed || (serial != builtSerial_ && ui.nowMs - builtMs_ > 120))
@@ -395,23 +391,47 @@ void FocusPage::draw(Ui& ui)
         builtStart_ = start;
         builtFrames_ = frames;
         builtSerial_ = serial;
+        builtWave_ = wave;
         builtMs_ = ui.nowMs;
-        HomePage::measureBars(*ui.engine, t, start, frames, length, bars_);
+        if (wave)
+        {
+            HomePage::measureWave(*ui.engine, t, start, frames, length, home_->scratch());
+            g.upload(Gfx::kBitmapBase, home_->scratch(), HomePage::kLaneBytes);
+        }
+        else
+        {
+            HomePage::measureBars(*ui.engine, t, start, frames, length, bars_);
+        }
     }
 
-    const int slot = width / HomePage::kBars;
-    const int radius16 = slot * 16 * 3 / 10, radius = (radius16 + 8) / 16;
     g.colour(red ? colour::kRed
                  : (muted || state == TrackState::kStopped ? colour::kMid : colour::kText));
-    g.beginLines(radius16);
-    for (int b = 0; b < HomePage::kBars; b++)
+    if (wave)
     {
-        int half = bars_[b] * laneHalf / (HomePage::kLaneHeight / 2 - 1);
-        half = half > radius ? half - radius : 0;
-        const int cx = x0 + b * slot + slot / 2;
-        g.segment(cx, middle - half, cx, middle + half);
+        // The picture is a lane's size; the chip stretches it to the page.
+        g.bitmap1Scaled(Gfx::kBitmapBase,
+                        x0,
+                        laneTop + laneHalf - 64,
+                        HomePage::kLaneWidth,
+                        HomePage::kLaneHeight,
+                        HomePage::kLaneStride,
+                        width,
+                        128);
     }
-    g.endLines();
+    else
+    {
+        const int slot = width / HomePage::kBars;
+        const int radius16 = slot * 16 * 3 / 10, radius = (radius16 + 8) / 16;
+        g.beginLines(radius16);
+        for (int b = 0; b < HomePage::kBars; b++)
+        {
+            int half = bars_[b] * laneHalf / (HomePage::kLaneHeight / 2 - 1);
+            half = half > radius ? half - radius : 0;
+            const int cx = x0 + b * slot + slot / 2;
+            g.segment(cx, middle - half, cx, middle + half);
+        }
+        g.endLines();
+    }
     if (state != TrackState::kRecording)
     {
         g.colour(colour::kWhite);
@@ -475,8 +495,12 @@ void FocusPage::labels(Ui& ui, char text[8][14], bool lit[8])
     copyLabel(text[2], "Mute");
     lit[2] = view.muted.load();
     copyLabel(text[3], view.undo.load() == 2 ? "Redo" : "Undo");
-    copyLabel(text[4], "Reverse");
-    lit[4] = ui.params[ui.track][kTapeSpeed] < 80;
+    static const char* const kWays[kDirectionCount] = {
+        "Forwards", "Reverse", "Ping-pong", "Random"
+    };
+    const int direction = ui.params[ui.track][kTapeDirection] % kDirectionCount;
+    copyLabel(text[4], kWays[direction]);
+    lit[4] = direction != kDirForward;
     char value[12];
     formatParam(kTapeSpeed, ui.params[ui.track][kTapeSpeed], value, sizeof(value));
     snprintf(text[5], 14, "Spd %.9s", value);

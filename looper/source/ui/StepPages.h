@@ -52,6 +52,7 @@ class FocusPage final : public Page
     uint8_t bars_[HomePage::kBars] = {};
     uint32_t builtSerial_ = ~0u, builtStart_ = ~0u, builtFrames_ = 0, builtMs_ = 0;
     int builtTrack_ = -1;
+    bool builtWave_ = false;
 };
 
 class ScenePage final : public Page

@@ -371,7 +371,7 @@ void SystemPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
     const bool live = armed_ && ui.nowMs - armedMs_ < 3000;
     copyLabel(text[0], "Card test");
-    copyLabel(text[1], ui.globals[kLaneStyle] ? "Lanes: wave" : "Lanes: bars");
+    copyLabel(text[1], ui.globals[kLaneStyle] ? "Loop: wave" : "Loop: bars");
     copyLabel(text[7], live ? "Sure?" : "Flash");
     lit[7] = live;
 }

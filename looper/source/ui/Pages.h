@@ -14,7 +14,7 @@ class HomePage final : public Page
   public:
     static constexpr int kLaneWidth = 680, kLaneHeight = 64, kLaneStride = kLaneWidth / 8;
     static constexpr uint32_t kLaneBytes = kLaneStride * kLaneHeight;
-    static constexpr uint32_t kScratchBytes = kLaneBytes; // one lane is built at a time
+    static constexpr uint32_t kScratchBytes = kLaneBytes; // one waveform picture at a time
 
     void init(uint8_t* scratch) { bits_ = scratch; }
     const char* title() const override { return "Loops"; }
@@ -28,35 +28,32 @@ class HomePage final : public Page
     // Clear is a two-press action wherever it's asked for (Delete, the screen key).
     bool clearPressed(Ui&, int track, bool all);
     void recordPressed(Ui&, int track);
-    // The lanes' waveform pictures, for any page that draws them. refreshLanes() rebuilds at
-    // most one a frame; drawLane() draws a track's picture in the current colour.
-    void refreshLanes(Ui&);
-    // In the bars style `bars` is how many to draw (kBars or a whole fraction of it).
-    bool drawLane(Ui&, int track, int x, int y, int bars = kBars);
-    static bool barsStyle(const Ui& ui) { return ui.globals[kLaneStyle] == 0; }
+    // Steps through a track's directions: forwards, reverse, ping-pong, random.
+    static void directionPressed(Ui&, int track);
+    static constexpr int kWaveX = 112;
     static constexpr int kBars = 64; // eight to a step
+
+    // Two pictures of any stretch of a loop, for the one-loop page. measureBars gives kBars
+    // heights (0 .. kLaneHeight / 2 - 1); measureWave fills a kLaneWidth x kLaneHeight one-bit
+    // bitmap with the waveform, lowest to highest sample per column.
     static void measureBars(const Engine&,
                             int track,
                             uint32_t start,
                             uint32_t frames,
                             uint32_t length,
                             uint8_t* out);
-    // Flips a track's tape direction, keeping its speed.
-    static void reversePressed(Ui&, int track);
-    static constexpr int kWaveX = 112;
+    static void measureWave(const Engine&,
+                            int track,
+                            uint32_t start,
+                            uint32_t frames,
+                            uint32_t length,
+                            uint8_t* bits);
+    uint8_t* scratch() const { return bits_; }
 
   private:
-    void buildLane(Ui&, int track);
-    bool buildLaneFromSamples(Ui&, int track, uint32_t length, uint32_t frames);
     uint32_t span(Ui&, int track) const;
 
-    void buildBars(Ui&, int track, uint32_t length, uint32_t frames);
-    uint8_t bars_[kTracks][kBars] = {}; // half heights in pixels
-    int style_ = -1;
     uint8_t* bits_ = nullptr;
-    uint32_t serial_[kTracks] = { ~0u, ~0u, ~0u, ~0u };
-    uint32_t span_[kTracks] = {};
-    uint32_t builtMs_[kTracks] = {};
     bool tempoFocus_ = false;
     int clearArmed_ = -1; // track, or kTracks for all
     uint32_t clearArmedMs_ = 0;

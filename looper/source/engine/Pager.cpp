@@ -30,7 +30,7 @@ void Pager::setStore(ReelStore* store)
 
 bool Pager::reverse(int track) const
 {
-    return engine_->param(track, kTapeSpeed) < kParams[kTapeSpeed].max / 2;
+    return engine_->track(track).backward.load(std::memory_order_relaxed);
 }
 
 bool Pager::headReady(int track) const

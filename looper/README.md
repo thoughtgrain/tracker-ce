@@ -10,7 +10,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 
 | Check | Result |
 | :--- | :--- |
-| Engine tests on the host (ASan, UBSan, `-Werror`) | 97 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line |
+| Engine tests on the host (ASan, UBSan, `-Werror`) | 108 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions |
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
 | Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
@@ -97,15 +97,15 @@ A chain page shows one device for all four tracks at once: rows are tracks, colu
 
 Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
 
-**The lanes are the audio, simplified.** A loop is drawn as 64 rounded bars, eight to a step, each as tall as that slice is loud: the pattern editor's sample strip turned on its side. The Note and FX pages draw four to a step, the way the strip is four to a row. It reads at a glance, lines up with the pads, and costs no bitmap upload. System → **Lanes** switches to a waveform instead: a loop short enough that a pixel covers less than 512 frames (about eight seconds across the screen) is drawn from its samples like a sample editor; longer ones, and loops partly on the card, from a coarser peak table.
+**A row is a rectangle that fills up.** On the Loops page each loop is eight rounded blocks, one per step and one per pad under it, and the row fills as the loop plays: red while it records (or overdubs, or counts in), white while it plays, grey when it's stopped or muted. The fill follows the tape, not the clock, so a loop going backwards empties from the right, a ping-pong loop fills and drains, and a random one lights a block at a time. I dropped the waveform here on purpose: four of them side by side told you less than four bars you can read from across the room, and it costs no bitmap upload. The waveform lives on the one-loop page, where there's room for it.
 
 ## One loop: Pattern again, or S.Edit
 
-The Loops page is the overview. Press Pattern a second time (or S.Edit) and the selected loop gets the screen to itself: its bars large, its chain spelled out with the devices in use lit, and its eight steps written out underneath with whatever notes and effects they hold. Pressing a pad on another row, or Up / Down, moves the focus to that track; the pads keep working for all four.
+The Loops page is the overview. Press Pattern a second time (or S.Edit) and the selected loop gets the screen to itself: its waveform, drawn from the samples in view, its chain spelled out with the devices in use lit, and its eight steps written out underneath with whatever notes and effects they hold. System → **Loop** swaps the waveform for 64 rounded bars, the pattern editor's sample strip turned on its side, if you like that better. Pressing a pad on another row, or Up / Down, moves the focus to that track; the pads keep working for all four.
 
-- The screen keys are the things you do to one loop: Overdub, Play / Stop, Mute, Undo, **Reverse**, Speed, **Zoom**, Level. The encoder turns Level, or Speed after pressing its key.
-- **Reverse** flips the tape's direction and keeps its speed. Every track has its own direction and speed, so one loop can run backwards at half speed under three that don't. A loop running backwards is marked `rev` on the Loops page. (Overdubbing still needs the tape forwards at x1.)
-- **Zoom** steps through x1, x2, x4, x8. Zoomed in, the view follows the head a half, quarter or eighth of the loop at a time, the strip under the lane shows which part it is, and the bars are measured again from the audio in view, so they show more the closer you get.
+- The screen keys are the things you do to one loop: Overdub, Play / Stop, Mute, Undo, **Direction**, Speed, **Zoom**, Level. The encoder turns Level, or Speed after pressing its key.
+- **Direction** steps through Forwards, Reverse, Ping-pong and Random; it's also the last knob on the Tape device. Reverse plays the loop from its end. Ping-pong goes there and back, turning round at each end, so the loop takes two passes to repeat. Random plays one whole step of the loop at a time, picked afresh on every step, which keeps it on the beat while shuffling the order. Every track has its own direction and speed, so one loop can run backwards at half speed under three that don't, and all of them stay tied to the one bar clock. Anything but forwards is marked `rev`, `pong` or `rnd` on the Loops page, step locks follow the spot of tape being heard, and scenes remember the direction. (Overdubbing needs the tape forwards at x1. On a loop long enough to be paged from the card, Random can jump to audio that isn't in memory yet and leave a gap until it arrives; I haven't measured how often.)
+- **Zoom** steps through x1, x2, x4, x8. Zoomed in, the view follows the head a half, quarter or eighth of the loop at a time, the strip under the lane shows which part it is, and the waveform is drawn again from the audio in view, so it shows more the closer you get.
 
 ## Step locks: Note, FX1, FX2
 
