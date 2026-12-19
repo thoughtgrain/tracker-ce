@@ -797,6 +797,79 @@ void testDirections()
 }
 } // namespace
 
+void testLive()
+{
+    printf("live: a track with no loop plays the input through its chain\n");
+    // The rig's input from its first frame, as the engine hears it at unity input gain.
+    auto input = [](uint32_t i)
+    { return (int)(int16_t)(8000.0 * sin(2.0 * M_PI * 220.0 * i / 44100.0)); };
+    auto count = [&](Rig& rig, uint32_t from, uint32_t to, int scale)
+    {
+        int bad = 0;
+        for (uint32_t i = from; i < to; i++)
+            bad += differs(rig.out[2 * i], scale * input(i)) ? 1 : 0;
+        return bad;
+    };
+    {
+        Rig rig;
+        rig.hz = 220.0;
+        rig.keep = true;
+        rig.run(20); // not live, monitor off: nothing
+        CHECK(count(rig, 0, 20 * 128, 0) == 0);
+        CHECK(!rig.engine->track(0).live.load());
+        rig.press(Engine::kSetParam, 0, kTapeLive, 1);
+        rig.run(20);
+        CHECK(rig.engine->track(0).live.load());
+        CHECK(rig.state(0) == TrackState::kEmpty);
+        CHECK(count(rig, 21 * 128, 40 * 128, 1) == 0); // the input, once it has faded in
+        CHECK(rig.maxStep() < 400);                    // and it faded in without a click
+        // The live track is the monitor: with Monitor on the input isn't heard twice.
+        rig.press(Engine::kSetGlobal, 0, kMonitor, 1);
+        rig.run(20);
+        CHECK(count(rig, 42 * 128, 60 * 128, 1) == 0);
+        // Muted, the dry input stays out too: a live track can be silenced.
+        rig.press(Engine::kMute, 0);
+        rig.run(20);
+        CHECK(count(rig, 62 * 128, 80 * 128, 0) == 0);
+        rig.press(Engine::kMute, 0);
+        // Live off again: the dry monitor comes back.
+        rig.press(Engine::kSetParam, 0, kTapeLive, 0);
+        rig.run(40);
+        CHECK(count(rig, 102 * 128, 120 * 128, 1) == 0);
+        CHECK(!rig.engine->track(0).live.load());
+    }
+    {
+        // The chain is on the input, the take is recorded dry, and the loop plays through
+        // the same chain afterwards.
+        Rig rig;
+        rig.hz = 220.0;
+        rig.press(Engine::kSetParam, 0, kTapeLive, 1);
+        rig.press(Engine::kSetParam, 0, kColorCrush, 90);
+        rig.keep = true;
+        rig.run(40);
+        CHECK(count(rig, 2 * 128, 40 * 128, 1) > 1000); // crushed: not the input any more
+        rig.press(Engine::kRecord, 0);
+        rig.run(345);
+        CHECK(rig.state(0) == TrackState::kRecording);
+        CHECK(rig.engine->track(0).live.load());
+        CHECK(count(rig, 100 * 128, 300 * 128, 0) > 10000); // still heard while recording
+        rig.press(Engine::kRecord, 0);
+        rig.run(2);
+        CHECK(rig.state(0) == TrackState::kPlaying);
+        CHECK(!rig.engine->track(0).live.load());
+        const std::vector<int16_t> tape = rig.tape(0);
+        int bad = 0;
+        for (uint32_t i = 0; i < 20000; i++)
+            bad +=
+              std::abs(tape[2 * i] - tape[2 * i + 2]) > 300 ? 1 : 0; // a clean sine, no crush steps
+        CHECK(bad == 0);
+        // Cleared, the track is live again.
+        rig.press(Engine::kClear, 0);
+        rig.run(4);
+        CHECK(rig.engine->track(0).live.load());
+    }
+}
+
 int main()
 {
     testFreeTakeLoopsWithoutAClick();
@@ -811,6 +884,7 @@ int main()
     testStepLocks();
     testScenes();
     testDirections();
+    testLive();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

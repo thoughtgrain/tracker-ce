@@ -240,6 +240,13 @@ void HomePage::directionPressed(Ui& ui, int track)
 }
 
 // Rec, the first screen key and the first pad of a row all come here.
+void HomePage::livePressed(Ui& ui, int track)
+{
+    const bool on = ui.params[track][kTapeLive] == 0;
+    ui.setParam(track, kTapeLive, on ? 1 : 0);
+    ui.say(on ? "Live: the input plays through this track's chain" : "Live off");
+}
+
 void HomePage::recordPressed(Ui& ui, int track)
 {
     const uint8_t* p = ui.params[track];
@@ -271,7 +278,13 @@ bool HomePage::key(Ui& ui, int index, bool down)
     switch (index)
     {
         case 0: recordPressed(ui, ui.track); return true;
-        case 1: ui.engine->post(Engine::kPlayStop, track); return true;
+        case 1:
+            // A track with no loop has nothing to stop: the key makes it live instead.
+            if (view.state.load() == TrackState::kEmpty)
+                livePressed(ui, ui.track);
+            else
+                ui.engine->post(Engine::kPlayStop, track);
+            return true;
         case 2: ui.engine->post(Engine::kMute, track); return true;
         case 3:
             if (view.undo.load() == 0)
@@ -338,6 +351,18 @@ bool HomePage::strip(Ui& ui, int track, int step, bool down)
 
 void HomePage::refreshBars(Ui& ui)
 {
+    // Live tracks scroll: a bar every 60 ms, so the row holds about four seconds.
+    if (ui.nowMs - liveMs_ >= 60)
+    {
+        liveMs_ = ui.nowMs;
+        for (int i = 0; i < kTracks; i++)
+        {
+            const TrackView& view = ui.engine->track(i);
+            memmove(live_[i], live_[i] + 1, kBars - 1);
+            live_[i][kBars - 1] =
+              view.live.load() ? (uint8_t)(view.level.load() * (kLaneHeight / 2 - 1) / 255) : 0;
+        }
+    }
     // At most one row is measured again per frame, and a take in progress a few times a
     // second: measuring reads the samples.
     for (int n = 0; n < kTracks; n++)
@@ -393,13 +418,21 @@ void HomePage::draw(Ui& ui)
         g.colour(selected ? colour::kWhite : colour::kMid);
         g.text(kFontBold17, 16, y + 10, text);
         g.colour(red ? colour::kRed : (state == TrackState::kPlaying && !muted ? colour::kText : colour::kMid));
-        g.text(kFontRegular14, 40, y + 12, stateWord(state, view.closing.load(), muted));
+        const bool live = view.live.load() && state == TrackState::kEmpty;
+        if (live)
+            g.colour(muted ? colour::kMid : colour::kAmber);
+        g.text(kFontRegular14,
+               40,
+               y + 12,
+               live ? (muted ? "Muted" : "Live") : stateWord(state, view.closing.load(), muted));
 
         if (state == TrackState::kCountIn && bar > 0)
         {
             const uint32_t beat = bar / 4;
             snprintf(text, sizeof(text), "in %u", (unsigned)(view.countIn.load() / (beat ? beat : 1) + 1));
         }
+        else if (live)
+            snprintf(text, sizeof(text), "input");
         else if (length == 0)
             text[0] = 0;
         else if (bar > 0 && state != TrackState::kRecording)
@@ -436,7 +469,24 @@ void HomePage::draw(Ui& ui)
         // the pattern editor's sample strip on its side. Red is recording, grey is a loop
         // that's stopped or muted. The head follows the tape, so it shows the direction.
         const int waveY = y + 17;
-        if (length == 0)
+        if (live)
+        {
+            // Nothing is kept, so there's no loop to draw: the last few seconds of what the
+            // track put out instead, newest on the right.
+            constexpr int kSlot = kLaneWidth / kBars;
+            constexpr int kRadius16 = kSlot * 16 * 3 / 10, kRadius = (kRadius16 + 8) / 16;
+            const int middle = waveY + kLaneHeight / 2;
+            g.colour(muted ? colour::kMid : colour::kAmber);
+            g.beginLines(kRadius16);
+            for (int b = 0; b < kBars; b++)
+            {
+                const int half = live_[i][b] > kRadius ? live_[i][b] - kRadius : 0;
+                const int cx = kWaveX + (b * kLaneWidth + kLaneWidth / 2) / kBars;
+                g.segment(cx, middle - half, cx, middle + half);
+            }
+            g.endLines();
+        }
+        else if (length == 0)
         {
             g.colour(colour::kDim);
             g.rect(kWaveX, waveY + kLaneHeight / 2, kLaneWidth, 1);
@@ -508,7 +558,13 @@ void HomePage::labels(Ui& ui, char text[8][14], bool lit[8])
         default: copyLabel(text[0], "Overdub"); break;
     }
     lit[0] = view.state.load() == TrackState::kRecording || view.state.load() == TrackState::kOverdubbing;
-    copyLabel(text[1], view.state.load() == TrackState::kStopped ? "Play" : "Stop");
+    if (view.state.load() == TrackState::kEmpty)
+    {
+        copyLabel(text[1], "Live");
+        lit[1] = ui.params[ui.track][kTapeLive] != 0;
+    }
+    else
+        copyLabel(text[1], view.state.load() == TrackState::kStopped ? "Play" : "Stop");
     copyLabel(text[2], "Mute");
     lit[2] = view.muted.load();
     copyLabel(text[3], view.undo.load() == 2 ? "Redo" : "Undo");

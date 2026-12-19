@@ -166,6 +166,13 @@ screenshot 25-scene-launched.png
 press pattern
 record 3000 mix.wav
 screenshot 18-home.png
+# Track 3 has no loop: make it live, the input through its own chain.
+input pluck 0.6
+press pad28
+press s2
+wait 2500
+screenshot 35-live.png
+input 0
 # The one-loop page as rounded bars instead of the waveform.
 press config
 press s2

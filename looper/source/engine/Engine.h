@@ -44,6 +44,7 @@ struct TrackView
     std::atomic<uint32_t> countIn{ 0 };  // frames of count-in left
     std::atomic<uint32_t> generation{ 0 }; // changes when the track is cleared
     std::atomic<uint32_t> underruns{ 0 };  // blocks the head spent on audio still on the card
+    std::atomic<bool> live{ false };       // no loop: the input is playing through the chain
     std::atomic<bool> backward{ false };   // the head is moving towards the loop's start
     std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
 };
@@ -250,6 +251,8 @@ class Engine
         Motion motion;
         Rng rng;
         float gainL = 0.0f, gainR = 0.0f, send = 0.0f;
+        float liveGain = 0.0f; // fades the input in and out of a live track's chain
+        bool live = false;
         bool muted = false;
     };
 
@@ -286,6 +289,7 @@ class Engine
     std::atomic<uint16_t> steps_[kTracks][kSteps][kLanes];
     Scene scenes_[kScenes];
     uint8_t pendingScene_ = kNoScene;
+    float monitorGain_ = -1.0f; // below 0: not set yet, so the first block doesn't fade
     uint8_t* peaks_[kTracks] = {};
     std::atomic<uint8_t> rescan_[kTracks]; // main loop: rebuild this track's peaks
     uint32_t rescanCell_[kTracks] = {};

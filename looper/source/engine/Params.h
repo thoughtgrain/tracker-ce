@@ -51,6 +51,7 @@ enum Param : uint8_t
     kPan, // 50 = centre
     kSpaceSend,
     kTapeDirection, // Direction below: which way the loop runs against the bar clock
+    kTapeLive,      // 1 = with no loop on it, the track plays the input through its chain
     kParamCount
 };
 
@@ -92,6 +93,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Shape", kDevMotion, 0, 3 },      { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
     { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
     { "Space", kDevMix, 0, 100 },       { "Direction", kDevTape, 0, 3 },
+    { "Source", kDevTape, 0, 1 },
 };
 
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",  "Filter", "Color",

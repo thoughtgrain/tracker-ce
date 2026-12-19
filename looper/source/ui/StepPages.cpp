@@ -278,7 +278,9 @@ bool FocusPage::key(Ui& ui, int index, bool down)
     {
         case 0: home_->recordPressed(ui, ui.track); return true;
         case 1:
-            if (view.length.load() == 0)
+            if (view.state.load() == TrackState::kEmpty)
+                HomePage::livePressed(ui, ui.track);
+            else if (view.length.load() == 0)
                 ui.say("No loop on this track yet");
             else
                 ui.engine->post(Engine::kPlayStop, track);
@@ -325,7 +327,13 @@ void FocusPage::draw(Ui& ui)
     g.colour(colour::kWhite);
     g.text(kFontBold17, x0, kBodyTop + 6, text);
     g.colour(red ? colour::kRed : (muted ? colour::kMid : colour::kText));
-    g.text(kFontBold17, x0 + 28, kBodyTop + 6, muted && !red ? "Muted" : kStates[(int)state]);
+    const bool live = view.live.load() && state == TrackState::kEmpty;
+    if (live && !muted)
+        g.colour(colour::kAmber);
+    g.text(kFontBold17,
+           x0 + 28,
+           kBodyTop + 6,
+           muted && !red ? "Muted" : (live ? "Live" : kStates[(int)state]));
     const uint32_t bar = ui.engine->view().barFrames.load();
     if (length > 0)
     {
@@ -367,8 +375,10 @@ void FocusPage::draw(Ui& ui)
         g.text(kFontLight17,
                Gfx::kWidth / 2,
                middle + 40,
-               state == TrackState::kCountIn ? "counting in"
-                                             : "Nothing here yet. Rec starts a take.",
+               state == TrackState::kCountIn
+                 ? "counting in"
+                 : (live ? "The input, through this chain. Rec keeps a take of it."
+                         : "Nothing here yet. Rec starts a take, Live plays the input."),
                kCentre);
         return;
     }
@@ -491,7 +501,13 @@ void FocusPage::labels(Ui& ui, char text[8][14], bool lit[8])
               : state == TrackState::kOverdubbing ? "End dub"
                                                   : "Overdub");
     lit[0] = state == TrackState::kRecording || state == TrackState::kOverdubbing;
-    copyLabel(text[1], state == TrackState::kStopped ? "Play" : "Stop");
+    if (state == TrackState::kEmpty)
+    {
+        copyLabel(text[1], "Live");
+        lit[1] = ui.params[ui.track][kTapeLive] != 0;
+    }
+    else
+        copyLabel(text[1], state == TrackState::kStopped ? "Play" : "Stop");
     copyLabel(text[2], "Mute");
     lit[2] = view.muted.load();
     copyLabel(text[3], view.undo.load() == 2 ? "Redo" : "Undo");

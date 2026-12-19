@@ -30,6 +30,8 @@ class HomePage final : public Page
     void recordPressed(Ui&, int track);
     // Steps through a track's directions: forwards, reverse, ping-pong, random.
     static void directionPressed(Ui&, int track);
+    // Turns a track with no loop into a live one (the input through its chain) and back.
+    static void livePressed(Ui&, int track);
     static constexpr int kWaveX = 112;
     static constexpr int kBars = 64; // eight to a step
 
@@ -58,6 +60,8 @@ class HomePage final : public Page
     uint32_t serial_[kTracks] = { ~0u, ~0u, ~0u, ~0u };
     uint32_t span_[kTracks] = {};
     uint32_t builtMs_[kTracks] = {};
+    uint8_t live_[kTracks][kBars] = {}; // a live track's last few seconds of level
+    uint32_t liveMs_ = 0;
 
     uint8_t* bits_ = nullptr;
     bool tempoFocus_ = false;

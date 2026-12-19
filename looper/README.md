@@ -10,7 +10,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 
 | Check | Result |
 | :--- | :--- |
-| Engine tests on the host (ASan, UBSan, `-Werror`) | 108 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions |
+| Engine tests on the host (ASan, UBSan, `-Werror`) | 126 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks |
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
 | Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
@@ -96,6 +96,15 @@ Each track has its own chain, in this order, and every knob is per track:
 A chain page shows one device for all four tracks at once: rows are tracks, columns are knobs. Shift + encoder turns the knob on all four; key 8 resets the device (Shift: on all tracks). That matrix, with a pad strip per track, is the part that's meant to feel like this hardware and nothing else.
 
 Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
+
+**A track doesn't need a loop to be useful.** Select an empty track and its Stop key reads **Live** instead (it's also the Source knob on the Tape device). A live track plays the input through its own chain: filter, color, echo, its level and pan, its send to Space. Nothing is kept. That gives you an effected channel to play through next to the loops, or a way to dial in a sound before committing to it:
+
+- Press Rec on a live track and the take is recorded **dry**, while you keep hearing it through the chain. When the take closes, the loop plays through that same chain, so what you heard is what you get, and you can still open the filter back up afterwards.
+- While any track is live, the plain input monitor steps aside so the input isn't heard twice. A live track is the monitor: mute it and the input is silent. Once it holds a loop, the plain monitor comes back.
+- Clear the loop and the track is live again; the setting belongs to the track, is saved with the project and is part of a scene.
+- The row shows the last four seconds of what the track put out, in amber, scrolling.
+
+What a live track can't do is anything that needs tape: speed, direction, grains and step locks all wait until there's a loop. (Step locks on a live track, following the bar, would be a good next thing.)
 
 **The rows are the audio, simplified.** On the Loops page a loop is drawn as 64 rounded bars, eight to a step, each as tall as that slice is loud: the pattern editor's sample strip turned on its side. It reads at a glance, lines up with the pads, and costs no bitmap upload. Red is a row that's recording (or overdubbing, or counting in), grey one that's stopped or muted. The head follows the tape, not the clock, so a loop going backwards runs right to left, a ping-pong one goes there and back, and a random one hops a step at a time. (I tried rows of eight blocks that fill up instead; the bars say more about what's in the loop, so they stayed.) The waveform proper lives on the one-loop page, where there's room for it.
 

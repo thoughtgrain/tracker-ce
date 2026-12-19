@@ -1544,11 +1544,17 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     float outL[kBlock] = {}, outR[kBlock] = {};
     float sendL[kBlock] = {}, sendR[kBlock] = {};
     bool sending = false;
+    bool anyLive = false;
 
     for (int index = 0; index < kTracks; index++)
     {
         Track& t = tracks_[index];
-        if (t.state == TrackState::kEmpty || t.state == TrackState::kLoading)
+        // A track set to Live plays the input through its chain for as long as it has no
+        // loop of its own: empty, counting in, or in the middle of its first take. The take
+        // itself is recorded dry, so the loop then plays through the same chain.
+        const bool wantLive = params_[index][kTapeLive].load(std::memory_order_relaxed) != 0;
+        t.live = false;
+        if (t.state == TrackState::kLoading)
             continue;
         if (t.state == TrackState::kCountIn)
         {
@@ -1562,15 +1568,28 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             {
                 t.countIn -= kBlock;
             }
-            continue;
         }
-        if (t.fixCount > 0)
-            fixUndoEdges(t);
-
-        writeInput(index, inL, inR);
-        if (t.state == TrackState::kRecording || t.state == TrackState::kEmpty)
-            continue;
-
+        else if (t.state != TrackState::kEmpty)
+        {
+            if (t.fixCount > 0)
+                fixUndoEdges(t);
+            writeInput(index, inL, inR);
+        }
+        const bool unrecorded = t.state == TrackState::kEmpty || t.state == TrackState::kCountIn ||
+                                t.state == TrackState::kRecording;
+        if (unrecorded)
+        {
+            // Switched off, the chain still runs until the echo has rung out.
+            if (!wantLive && t.liveGain <= 0.0f && t.echo.idle())
+                continue;
+            t.live = wantLive;
+            if (wantLive)
+                anyLive = true;
+        }
+        else
+        {
+            t.liveGain = 0.0f;
+        }
         // Motion: one value per block, added to whichever parameter it's pointed at.
         const uint8_t targetIndex = params_[index][kMotionTarget].load(std::memory_order_relaxed);
         Param target = kParamCount;
@@ -1585,13 +1604,30 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         }
 
         float l[kBlock], r[kBlock];
-        readDirection(index);
-        readStep(index);
-        readTape(index, l, r, motion, target);
-        addGrains(index, value(index, kGrainMix, motion, target), l, r, motion, target);
+        if (unrecorded)
+        {
+            // No tape, so no step locks and no grains: the input, faded in and out.
+            t.lockParam[0] = t.lockParam[1] = kParamCount;
+            t.stepNow = 0xFF;
+            const float step = ((wantLive ? 1.0f : 0.0f) - t.liveGain) * (1.0f / kBlock);
+            for (int i = 0; i < kBlock; i++)
+            {
+                t.liveGain += step;
+                l[i] = inL[i] * t.liveGain;
+                r[i] = inR[i] * t.liveGain;
+            }
+            t.liveGain = wantLive ? 1.0f : 0.0f;
+        }
+        else
+        {
+            readDirection(index);
+            readStep(index);
+            readTape(index, l, r, motion, target);
+            addGrains(index, value(index, kGrainMix, motion, target), l, r, motion, target);
+        }
 
         const float echoMix = value(index, kEchoMix, motion, target);
-        const bool silent = t.playGain <= 0.0f && t.lastL == 0.0f && t.lastR == 0.0f;
+        const bool silent = !unrecorded && t.playGain <= 0.0f && t.lastL == 0.0f && t.lastR == 0.0f;
         if (!silent || !t.echo.idle() || echoMix > 0.0f)
         {
             t.filter.set(value(index, kFilterCutoff, motion, target),
@@ -1665,13 +1701,21 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     const float spaceReturn = (float)globals_[kSpaceReturn].load() * 0.01f;
     space_.process(sendL, sendR, outL, outR, spaceReturn * spaceReturn * 0.6f);
 
-    if (globals_[kMonitor].load() != 0)
+    // The dry input, unless a live track is already playing it: that track is the monitor
+    // then, and hearing both would double the input.
+    const float wantMonitor = globals_[kMonitor].load() != 0 && !anyLive ? 1.0f : 0.0f;
+    if (monitorGain_ < 0.0f)
+        monitorGain_ = wantMonitor;
+    if (wantMonitor > 0.0f || monitorGain_ > 0.0f)
     {
+        const float step = (wantMonitor - monitorGain_) * (1.0f / kBlock);
         for (int i = 0; i < kBlock; i++)
         {
-            outL[i] += inL[i];
-            outR[i] += inR[i];
+            monitorGain_ += step;
+            outL[i] += inL[i] * monitorGain_;
+            outR[i] += inR[i] * monitorGain_;
         }
+        monitorGain_ = wantMonitor;
     }
     click(outL, outR);
 
@@ -1722,6 +1766,7 @@ void Engine::publish()
         v.muted.store(t.muted, std::memory_order_relaxed);
         v.step.store(t.stepNow, std::memory_order_relaxed);
         v.backward.store(t.movingBack, std::memory_order_relaxed);
+        v.live.store(t.live, std::memory_order_relaxed);
         v.closing.store(t.target != 0, std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
         if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)
