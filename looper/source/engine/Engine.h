@@ -256,6 +256,13 @@ class Engine
         Rng rng;
         float gainL = 0.0f, gainR = 0.0f, send = 0.0f;
         float liveGain = 0.0f; // fades the input in and out of a live track's chain
+        // A live track's rolling store: the last bar of input, kept in the (otherwise unused)
+        // start of its tape and written over as the sound goes on, so the pads that need
+        // tape have some.
+        uint32_t ringLength = 0; // frames; 0 = none
+        uint32_t ringPos = 0;    // where this block is written
+        bool ring = false;       // the tape is being read as the ring, this block
+        bool ringHeld = false;   // a tape punch was down last block: one more to put the head back
         bool live = false;
         bool muted = false;
     };
@@ -273,6 +280,9 @@ class Engine
     bool anyOtherLoop(int index) const;
     float value(int track, Param id, float motion, Param target) const;
     void readDirection(int index);
+    void dropRing(Track& t);
+    void writeRing(Track& t, const float* inL, const float* inR);
+    bool reading(const Track& t) const;
     void readStep(int index);
     void applyScene(int scene);
 

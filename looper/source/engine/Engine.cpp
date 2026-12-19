@@ -446,7 +446,10 @@ void Engine::handle(const Message& m)
             break;
         case kAdopt:
             if (t.state == TrackState::kEmpty)
+            {
+                dropRing(t);
                 t.state = TrackState::kLoading;
+            }
             break;
         case kInstall: {
             const uint32_t c = (uint32_t)m.a;
@@ -498,6 +501,7 @@ void Engine::handle(const Message& m)
                 const uint32_t chunks = (frames + kChunkFrames - 1) >> kChunkShift;
                 if (frames == 0 || chunks > kMaxChunks || chunks > pool_.ready())
                     break; // the view stays kEmpty: the caller sees it didn't fit
+                dropRing(t);
                 for (uint32_t c = 0; c < chunks; c++)
                     t.tape.chunk[c] = pool_.take();
                 t.state = TrackState::kLoading;
@@ -531,6 +535,7 @@ void Engine::record(int index)
                     return;
             }
             const bool first = !anyLoop();
+            dropRing(t); // the take gets a tape of its own
             t.recorded = 0;
             t.target = 0;
             t.peakNow = 0;
@@ -772,6 +777,8 @@ void Engine::clear(int index)
         }
     }
     t.state = TrackState::kEmpty;
+    t.ringLength = 0; // its chunks went back with the rest
+    t.ringHeld = false;
     t.length = t.position = t.startPhase = t.recorded = t.target = t.blend = 0;
     t.head = 0;
     t.sliceLength = 0;
@@ -831,6 +838,70 @@ float Engine::value(int track, Param id, float motion, Param target) const
     return v;
 }
 
+// Whether the tape is being read: a loop that's playing, or a live track's ring.
+bool Engine::reading(const Track& t) const
+{
+    return t.ring ||
+           (running_ && (t.state == TrackState::kPlaying || t.state == TrackState::kOverdubbing));
+}
+
+// -- a live track's ring -----------------------------------------------------------------------
+// The longest ring: sixteen chunks, 5.9 s. A longer bar is halved until it fits, so the ring
+// is always a bar or a whole fraction of one and its eight steps stay on the beat.
+constexpr uint32_t kRingChunks = 16;
+
+void Engine::dropRing(Track& t)
+{
+    if (t.ringLength == 0)
+        return;
+    for (uint32_t c = 0; c <= kRingChunks; c++)
+    {
+        pool_.give(t.tape.chunk[c]);
+        t.tape.chunk[c] = kNoChunk;
+    }
+    t.ringLength = 0;
+    t.ringHeld = false;
+    for (int g = 0; g < kGrains; g++)
+        t.grains[g].active = false;
+}
+
+// Writes this block of input over the oldest audio in the ring. Chunks are taken as the
+// ring first comes round to them; with the pool empty that part of the ring stays silent.
+void Engine::writeRing(Track& t, const float* inL, const float* inR)
+{
+    uint32_t bar = barFrames_ != 0
+                     ? barFrames_
+                     : (uint32_t)(kSampleRate * 240.0f / (float)globals_[kTempo].load());
+    while (bar > kRingChunks * kChunkFrames)
+        bar /= 2;
+    if (bar < 4 * (uint32_t)kBlock)
+        bar = 4 * (uint32_t)kBlock;
+    if (bar != t.ringLength)
+    {
+        dropRing(t);
+        t.ringLength = bar;
+        t.ringPos = 0;
+    }
+    // On the bar while there is one, so the ring's steps are the bar's.
+    if (running_ && barFrames_ != 0)
+        t.ringPos = barPosition_ % t.ringLength;
+    uint32_t at = t.ringPos;
+    for (int i = 0; i < kBlock; i++)
+    {
+        uint16_t& chunk = t.tape.chunk[at >> kChunkShift];
+        if (chunk == kNoChunk)
+            chunk = pool_.take();
+        if (chunk != kNoChunk)
+        {
+            int16_t* frame = pool_.data(chunk) + 2 * (at & kChunkMask);
+            frame[0] = saturate((int32_t)(inL[i] * 32767.0f));
+            frame[1] = saturate((int32_t)(inR[i] * 32767.0f));
+        }
+        if (++at >= t.ringLength)
+            at = 0;
+    }
+}
+
 // Where on the tape the bar clock's position is, for the track's direction. Every direction is
 // a way of reading the same clock, so no direction can drift: reverse mirrors the position,
 // ping-pong mirrors every other pass, and random plays, for each step of the bar, a step of
@@ -838,7 +909,9 @@ float Engine::value(int track, Param id, float motion, Param target) const
 void Engine::readDirection(int index)
 {
     Track& t = tracks_[index];
-    t.direction = params_[index][kTapeDirection].load(std::memory_order_relaxed);
+    // (A live track's ring is read the way it's written.)
+    t.direction = t.ring ? (uint8_t)kDirForward
+                         : params_[index][kTapeDirection].load(std::memory_order_relaxed);
     t.playPos = t.position;
     t.playSign = 1;
     t.randEntered = false;
@@ -876,8 +949,7 @@ void Engine::readStep(int index)
     t.stepEntered = t.stepRetouch = t.stepReverse = false;
     t.stepRepeat = 0;
     t.stepRatio = 1.0f;
-    const bool playing =
-      running_ && (t.state == TrackState::kPlaying || t.state == TrackState::kOverdubbing);
+    const bool playing = reading(t);
     if (!playing || t.length < (uint32_t)kSteps)
     {
         t.stepNow = 0xFF;
@@ -1152,8 +1224,7 @@ void Engine::sampleAt(const Track& t, int64_t at, float& left, float& right) con
 void Engine::readTape(int index, float* left, float* right, float motion, Param target)
 {
     Track& t = tracks_[index];
-    const bool playing =
-      running_ && (t.state == TrackState::kPlaying || t.state == TrackState::kOverdubbing);
+    const bool playing = reading(t);
     if (t.length == 0 || (!playing && t.playGain <= 0.0f))
     {
         memset(left, 0, kBlock * sizeof(float));
@@ -1164,7 +1235,7 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
 
     // Speed: 0..1 is -2x..+2x. Close enough to the recorded speed counts as exactly it,
     // and the head then follows the bar clock instead of running free.
-    float speed = (value(index, kTapeSpeed, motion, target) - 0.5f) * 4.0f;
+    float speed = t.ring ? 1.0f : (value(index, kTapeSpeed, motion, target) - 0.5f) * 4.0f;
     const bool baseLocked = speed > 0.985f && speed < 1.015f;
     t.baseLocked = baseLocked;
     const int sign = t.playSign;
@@ -1200,7 +1271,7 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
         else
             speed *= t.stepReverse ? -t.stepRatio : t.stepRatio;
     }
-    const uint8_t slice = params_[index][kTapeSlice].load(std::memory_order_relaxed);
+    const uint8_t slice = t.ring ? 0 : params_[index][kTapeSlice].load(std::memory_order_relaxed);
 
     uint32_t windowStart = 0, windowLength = t.length;
     if (slice > 0)
@@ -1413,8 +1484,7 @@ void Engine::addGrains(int index, float mix, float* left, float* right, float mo
     bool any = false;
     for (int g = 0; g < kGrains; g++)
         any = any || t.grains[g].active;
-    const bool playing =
-      running_ && t.length > 0 && (t.state == TrackState::kPlaying || t.state == TrackState::kOverdubbing);
+    const bool playing = t.length > 0 && reading(t);
     if (!any && (mix <= 0.0f || !playing))
         return;
 
@@ -1646,15 +1716,68 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         float l[kBlock], r[kBlock];
         if (unrecorded)
         {
-            // No tape, so no step locks and no grains: the input, faded in and out.
             t.lockParam[0] = t.lockParam[1] = kParamCount;
-            t.stepNow = 0xFF;
+            // The input is kept for a bar while the track is live and empty, so the pads
+            // that play with tape have the last bar to play with.
+            constexpr uint16_t kTapePunches =
+              1 << kPunchReverse | 1 << kPunchHalf | 1 << kPunchDouble | 1 << kPunchRepeat2 |
+              1 << kPunchRepeat4 | 1 << kPunchRepeat8 | 1 << kPunchWow | 1 << kPunchGrain |
+              1 << kPunchShimmer;
+            bool fromRing = false;
+            uint32_t readRingAt = 0;
+            if (wantLive && t.state == TrackState::kEmpty)
+            {
+                writeRing(t, inL, inR);
+                const bool held = (t.punch & kTapePunches) != 0;
+                bool grains = false;
+                for (int g = 0; g < kGrains; g++)
+                    grains = grains || t.grains[g].active;
+                // One block more than the pad is held puts the head back on the input, and
+                // grains are left to finish.
+                fromRing = held || t.ringHeld || grains;
+                t.ringHeld = held;
+                readRingAt = t.ringPos;
+                // (Off the bar, the ring keeps its own time.)
+                t.ringPos += kBlock;
+                if (t.ringPos >= t.ringLength)
+                    t.ringPos -= t.ringLength;
+            }
+            else
+            {
+                dropRing(t);
+            }
+            if (fromRing)
+            {
+                // Written just now, the ring read at the clock's place is the input itself;
+                // read anywhere else it's the last bar. For this block the track is a loop.
+                t.ring = true;
+                t.length = t.ringLength;
+                t.position = readRingAt;
+                t.playGain = 1.0f;
+                readDirection(index);
+                readStep(index);
+                readTape(index, l, r, motion, target);
+                addGrains(index, value(index, kGrainMix, motion, target), l, r, motion, target);
+                t.ring = false;
+                t.length = t.position = 0;
+                t.playGain = 0.0f;
+            }
+            else
+            {
+                t.stepNow = t.punchStep = 0xFF;
+                // Where the ring's head would be, so the first block read from it is seamless.
+                t.head = (int64_t)t.ringPos << 32; // (already moved on to the next block)
+                t.declick = 0;
+                memcpy(l, inL, sizeof(l));
+                memcpy(r, inR, sizeof(r));
+            }
+            // Faded in and out as Live is switched.
             const float step = ((wantLive ? 1.0f : 0.0f) - t.liveGain) * (1.0f / kBlock);
             for (int i = 0; i < kBlock; i++)
             {
                 t.liveGain += step;
-                l[i] = inL[i] * t.liveGain;
-                r[i] = inR[i] * t.liveGain;
+                l[i] *= t.liveGain;
+                r[i] *= t.liveGain;
             }
             t.liveGain = wantLive ? 1.0f : 0.0f;
         }

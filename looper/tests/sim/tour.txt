@@ -173,15 +173,19 @@ press s2
 wait 2500
 screenshot 35-live.png
 input 0
-# Perform, the tape's eight: a stutter held on track 1, track 2 left in reverse.
+# Perform, the tape's eight: a stutter held on track 1, track 2 left in reverse, and the live
+# track's last bar stuttering too.
+input pluck 0.6
 press perform
 hold shift
 press pad16
 release shift
 hold pad7
+hold pad32
 wait 600
 screenshot 36-perform-tape.png
 release pad7
+release pad32
 # The chain's eight: the filter left closed on track 2, an echo throw on the live track.
 press right
 hold shift

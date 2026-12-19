@@ -997,6 +997,77 @@ void testPunches()
     }
 }
 
+void testLiveRing()
+{
+    printf("live ring: the tape pads play with the last bar of a live track's input\n");
+    auto input = [](uint32_t i)
+    { return (int)(int16_t)(8000.0 * sin(2.0 * M_PI * 220.0 * i / 44100.0)); };
+    Rig rig;
+    const uint32_t before = rig.engine->view().freeFrames.load();
+    rig.hz = 220.0;
+    rig.keep = true;
+    rig.press(Engine::kSetParam, 0, kTapeLive, 1);
+    rig.run(1400); // two bars at 120: the ring (88,200 frames, an 11,025-frame step) is full
+    CHECK(rig.engine->view().freeFrames.load() < before); // it's holding the bar
+    auto same = [&](uint32_t from, uint32_t to)
+    {
+        int bad = 0;
+        for (uint32_t i = from; i < to; i++)
+            bad += differs(rig.out[2 * i], input(i)) ? 1 : 0;
+        return bad;
+    };
+    CHECK(same(1000 * 128, 1400 * 128) == 0);
+
+    // A stutter: periodic at half a step for as long as it's held, then the input again.
+    uint32_t at = (uint32_t)(rig.out.size() / 2);
+    rig.press(Engine::kSetPunch, 0, 1 << kPunchRepeat2);
+    rig.run(300);
+    rig.press(Engine::kSetPunch, 0, 0);
+    rig.run(100);
+    const uint32_t window = 11025 / 2;
+    int odd = 0, tested = 0;
+    for (uint32_t i = at + 2 * window; i + window < at + 300 * 128; i++)
+    {
+        // (Leaving out the short crossfade at each turn of the window.)
+        if ((i - at) % window > 600 && (i - at) % window < window - 600)
+        {
+            tested++;
+            odd += differs(rig.out[2 * i], rig.out[2 * (i + window)]) ? 1 : 0;
+        }
+    }
+    printf("  stutter: %d of %d frames not repeating\n", odd, tested);
+    CHECK(tested > 10000 && odd < tested / 50);
+    CHECK(same(at + 2 * window, at + 300 * 128) > 5000); // and it isn't the input
+    CHECK(same(at + 300 * 128 + 512, at + 400 * 128) == 0);
+    CHECK(rig.maxStep() < 1500);
+
+    // The rest make a sound that isn't the input, and let go cleanly.
+    for (int punch : { (int)kPunchReverse,
+                       (int)kPunchHalf,
+                       (int)kPunchDouble,
+                       (int)kPunchWow,
+                       (int)kPunchGrain,
+                       (int)kPunchShimmer })
+    {
+        at = (uint32_t)(rig.out.size() / 2);
+        rig.press(Engine::kSetPunch, 0, 1 << punch);
+        rig.run(300);
+        rig.press(Engine::kSetPunch, 0, 0);
+        rig.run(900); // long enough for the last grains to finish
+        int loud = 0;
+        for (uint32_t i = at + 512; i < at + 300 * 128; i++)
+            loud = std::max(loud, std::abs((int)rig.out[2 * i]));
+        CHECK(loud > 2000);
+        CHECK(same(at + 512, at + 300 * 128) > 5000);
+        CHECK(same(at + 1100 * 128, at + 1200 * 128) == 0);
+    }
+
+    // Live off: the bar is given back.
+    rig.press(Engine::kSetParam, 0, kTapeLive, 0);
+    rig.run(400);
+    CHECK(rig.engine->view().freeFrames.load() == before);
+}
+
 int main()
 {
     testFreeTakeLoopsWithoutAClick();
@@ -1013,6 +1084,7 @@ int main()
     testDirections();
     testLive();
     testPunches();
+    testLiveRing();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

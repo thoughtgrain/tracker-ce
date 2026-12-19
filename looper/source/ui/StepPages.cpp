@@ -827,12 +827,7 @@ void PerformPage::draw(Ui& ui)
         for (int s = 0; s < kPunchBank; s++)
         {
             const bool lit = (on & (1 << s)) != 0;
-            // A live track has no tape to turn round, repeat or feed the grains.
-            const int punch = first + s;
-            const bool reaches =
-              view.length.load() > 0 ||
-              (view.live.load() && (punch == kPunchCut || punch >= kPunchFilter));
-            g.colour(lit ? colour::kBlack : (sounding && reaches ? colour::kText : colour::kDim));
+            g.colour(lit ? colour::kBlack : (sounding ? colour::kText : colour::kDim));
             g.text(
               kFontRegular14, x0 + s * kCell + kCell / 2, y + 30, kPunchNames[first + s], kCentre);
         }

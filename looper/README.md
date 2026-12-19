@@ -10,7 +10,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 
 | Check | Result |
 | :--- | :--- |
-| Engine tests on the host (ASan, UBSan, `-Werror`) | 145 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches |
+| Engine tests on the host (ASan, UBSan, `-Werror`) | 170 checks pass: loop point, overdub, bit-exact undo and redo, tracks staying in step for ten simulated minutes, metronome and count-in, running out of memory, every effect, every kind of step lock against the samples it should play, scenes landing on the bar line, the four play directions, live tracks, the Perform punches |
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
 | Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
@@ -127,7 +127,7 @@ Everything above is about setting a loop up. **Perform** is for playing them. On
 - Pads combine: Reverse with a Repeat is a backwards stutter, Half with Filter is the classic slowdown, Cut on one loop with Regen on another is a breakdown.
 - Changing bank lets go of whatever is under your fingers (the same pads mean something else now); what's left on stays on.
 - Punches sit on top of the knobs and the step locks, and they're never saved: not in a project, not in a scene. They're the performance, not the arrangement.
-- A live track has no tape, so only Cut, Filter, Crush, Drive, Echo, Regen and Space reach it. The page greys out what doesn't.
+- **They all work on a live track too.** A live track keeps the last bar of its input in a rolling store, written over as the sound goes on, so Repeat stutters what you just played, Half drags it, Grain and Shimmer scatter it. Reverse and Double read ahead of the input, which on a ring means the bar before: you get the last bar backwards, or at double speed.
 - The left four pads of each row are still Record, Play, Mute and Undo, here as everywhere.
 - The amounts are fixed for now (how far the filter closes, how hard a throw is); they live in one table, `kPunchKnobs` in `Params.h`. Motion has no pad: it's a modulator, and a held knob overrides it anyway.
 
@@ -138,9 +138,10 @@ How it works: a punch is one more layer in the same place the step locks are rea
 - Press Rec on a live track and the take is recorded **dry**, while you keep hearing it through the chain. When the take closes, the loop plays through that same chain, so what you heard is what you get, and you can still open the filter back up afterwards.
 - While any track is live, the plain input monitor steps aside so the input isn't heard twice. A live track is the monitor: mute it and the input is silent. Once it holds a loop, the plain monitor comes back.
 - Clear the loop and the track is live again; the setting belongs to the track, is saved with the project and is part of a scene.
+- Nothing is kept for good, but the last bar is kept for the moment (see below).
 - The row shows the last four seconds of what the track put out, in amber, scrolling.
 
-What a live track can't do is anything that needs tape: speed, direction, grains and step locks all wait until there's a loop. (Step locks on a live track, following the bar, would be a good next thing.)
+The rolling store costs a bar of memory per live track (about 350 KB at 120 bpm, out of the same pool the loops record into; a bar longer than 5.9 s is halved until it fits). It's taken when the track goes live and handed back when Live goes off or a take starts. It only feeds the Perform pads: the Tape and Grain knobs, the direction and the step locks still wait for a real loop.
 
 **The rows are the audio, simplified.** On the Loops page a loop is drawn as 64 rounded bars, eight to a step, each as tall as that slice is loud: the pattern editor's sample strip turned on its side. It reads at a glance, lines up with the pads, and costs no bitmap upload. Red is a row that's recording (or overdubbing, or counting in), grey one that's stopped or muted. The head follows the tape, not the clock, so a loop going backwards runs right to left, a ping-pong one goes there and back, and a random one hops a step at a time. (I tried rows of eight blocks that fill up instead; the bars say more about what's in the loop, so they stayed.) The waveform proper lives on the one-loop page, where there's room for it.
 
