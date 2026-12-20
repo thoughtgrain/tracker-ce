@@ -115,7 +115,7 @@ Pad lights mean one thing each: off is nothing there, dim is there and idle, lit
 
 Each track has its own chain, in this order, and every knob is per track:
 
-**Tape → Grain → Filter → Color → Echo → Mix**, with **Motion** modulating one parameter of your choice, and two shared effects fed by each track's sends: the **Space** reverb and **Mod**.
+**Tape → Grain → Filter → Color → Echo → Mix**, with **Motion** modulating one or two parameters of your choice, and two shared effects fed by each track's sends: the **Space** reverb and **Mod**.
 
 - **Tape** is the loop's own playback head: speed from −2× to +2× through zero (the strip's eight pads are −2, −1, −½, stop, ½, 1, 1½, 2), Slice (repeat a half, quarter… thirty-second of the loop from where the head is), and Wow.
 - **Grain** plays grains out of the loop itself, in the line of the S-4's Mosaic. There are **64 grains in the whole instrument**, shared: each loop's **Grains** knob is its share, so one loop can have 48 and the others the 16 left between them. The knob stops where the others' shares begin.
@@ -143,8 +143,16 @@ Each track has its own chain, in this order, and every knob is per track:
   - **Compress** is one knob: as it goes up the threshold comes down and the ratio rises to 8, and the makeup gain keeps a full-scale sound where it was. It pulls the quiet parts of a loop up towards the loud ones.
   - **Noise** adds noise that follows how loud the loop is, before the drive, so the drive and crush chew on it too. **N decay** is how long it hangs on after the sound (20 ms to 4 s): short, it's grit on the hits; long, it's a bed of hiss that swells with the loop. **N tone** moves the noise's band from dark to bright.
   - Different from Deform: there's no dry/wet knob (the page is full at seven), Crush has one mode, and the noise has one type where the S-4 offers white, pink and dust.
-- **Echo** is a tape-style delay whose times are divisions of the bar, with feedback and tone.
-- **Motion** is a slow modulator (sine, triangle, steps, drift) aimed at cutoff, speed, grain spread or pitch, pan, echo mix, level, crush or grain size.
+- **Echo** is a tape-style delay whose times are divisions of the bar, compared against the delay half of the S-4's Vast.
+  - **Mix**, **Time**, **Feedback** and **Tone** (darkens each repeat) as before.
+  - **Spread** opens the echo across the stereo: the right side comes up to 20 ms early, and the repeats cross sides by as much as the knob, until at the top the sound goes in on the left and bounces: ping-pong.
+  - **Low cut** takes the bottom off what's fed back, so repeats thin as they go. With Tone that's both halves of Vast's one DJ-style filter, as two knobs.
+  - Different from Vast: its reverb half is this looper's shared **Space**, not a per-loop one, and Spread is one behaviour where the S-4 has modes (phase shift, ping-pong, diffusion).
+- **Motion** is the loop's modulator, compared against the S-4's Wave, Random and ADSR modulators.
+  - **Shape**: sine, triangle, steps (random), drift (smoothed random), square, ramp, and **Follow**, which isn't a wave at all: the knob rises with the loop's own loudness and Rate is how quickly it lets go.
+  - **Target** and **Target 2**: one motion can move two knobs. The list is cutoff, speed, grain spread, pitch, size and mix, pan, echo mix, level, crush, drive, Ring, Slope, and the Space and Mod sends.
+  - **Sync** takes the motion off Rate and puts it on the bar clock: once a bar, or 2, 4, 8 or 16 times. Free until there's a bar.
+  - Different from the S-4: one modulator a loop rather than four, two destinations rather than any number, no ADSR (Follow is the nearest thing), and none of the Wave shaping (phase, skew, fold, curve).
 
 - **Mod** is the CE firmware's own modulation effect, the one on its Perform page's Engine side: chorus, flanger, vibrato, phaser, ring mod, crush and noise. Each loop has a Mod send on the Mix page; the type, rate, depth and return level are on the Space page (Master twice).
 

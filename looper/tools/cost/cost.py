@@ -187,7 +187,7 @@ class Machine:
 RECORD, PLAYSTOP, SETPARAM, SETGLOBAL, SETPUNCH = 0, 1, 6, 7, 21
 P = dict(speed=0, slice=1, wow=2, grain=3, cutoff=8, reso=9, drive=11, crush=12, echo=14, feedback=16,
          motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27, ring=29, ring_decay=30,
-         density=5, size=4, grain_pitch=7, grains=38, compress=43, noise=44)
+         density=5, size=4, grain_pitch=7, grains=38, compress=43, noise=44, echo_spread=47)
 G = dict(metronome=1, monitor=4, mod_type=11)
 PLAYING, OVERDUBBING = 3, 4
 
@@ -253,7 +253,7 @@ class Rig:
 
 def chain(rig, tracks, *names):
     values = dict(filter=('cutoff', 60), reso=('reso', 40), drive=('drive', 50), crush=('crush', 40), echo=('echo', 50),
-                  grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40), ring=('ring', 70), compress=('compress', 60), noise=('noise', 50))
+                  grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40), ring=('ring', 70), compress=('compress', 60), noise=('noise', 50), echo_spread=('echo_spread', 60))
     for track in range(tracks):
         for name in names:
             if name in values:
@@ -270,6 +270,7 @@ def scenarios():
     def four(r): r.loops(4)
     def four_filter(r): r.loops(4); chain(r, 4, 'filter', 'reso')
     def four_color_all(r): r.loops(4); chain(r, 4, 'drive', 'crush', 'compress', 'noise')
+    def four_echo_wide(r): r.loops(4); chain(r, 4, 'echo', 'echo_spread')
     def four_ring(r): r.loops(4); chain(r, 4, 'filter', 'reso', 'ring')
     def four_color(r): r.loops(4); chain(r, 4, 'drive', 'crush')
     def four_echo(r): r.loops(4); chain(r, 4, 'echo')
@@ -307,7 +308,7 @@ def scenarios():
         ('Nothing playing', idle), ('1 loop', one), ('4 loops', four), ('4 loops at double speed', double_speed),
         ('4 loops, Filter on each', four_filter), ('4 loops, Filter with Ring on each', four_ring), ('4 loops, Color on each', four_color),
         ('4 loops, Color with Compress and Noise', four_color_all),
-        ('4 loops, Echo on each', four_echo), ('4 loops, all sending to Space', four_space),
+        ('4 loops, Echo on each', four_echo), ('4 loops, Echo with Spread on each', four_echo_wide), ('4 loops, all sending to Space', four_space),
         ('4 loops, all sending to Mod', four_mod), ('1 loop, Grain', one_grain), ('4 loops, Grain on each', four_grain),
         ('1 loop, 16 grains at once', cloud(1, 16)), ('1 loop, 48 grains at once', cloud(1, 48)),
         ('4 loops, 16 grains each (all 64)', cloud(4, 16)),

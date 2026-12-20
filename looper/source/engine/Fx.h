@@ -170,7 +170,13 @@ class Echo
     {
         line_ = memory;
     }
-    void set(float mix, float delayFrames, float feedback, float tone);
+    // spread and lowCut 0..1; at 0 both, the echo is the plain one
+    void set(float mix,
+             float delayFrames,
+             float feedback,
+             float tone,
+             float spread = 0.0f,
+             float lowCut = 0.0f);
     void process(float* left, float* right);
     bool idle() const { return mix_ <= 0.0f && target_ <= 0.0f && tail_ == 0; }
 
@@ -181,6 +187,8 @@ class Echo
     float mix_ = 0.0f, target_ = 0.0f;
     float feedback_ = 0.0f, toneCoef_ = 1.0f;
     float lpL_ = 0.0f, lpR_ = 0.0f;
+    float spread_ = 0.0f, cutCoef_ = 0.0f, hpL_ = 0.0f, hpR_ = 0.0f;
+    void processWide(float* left, float* right);
     uint32_t tail_ = 0; // blocks left to run after the mix reaches zero, so repeats die out
 };
 
@@ -188,10 +196,14 @@ class Echo
 class Motion
 {
   public:
-    // rate 0..1 (0.05 Hz .. 12 Hz), shape 0 sine, 1 triangle, 2 steps, 3 drift. Returns -1..1.
+    // rate 0..1 (0.05 Hz .. 12 Hz), shape 0 sine, 1 triangle, 2 steps, 3 drift, 4 square,
+    // 5 ramp. Returns -1..1.
     float next(float rate, int shape);
+    // The same, with the phase (0..1) given by the bar clock instead of the rate.
+    float at(float phase, int shape);
 
   private:
+    float shape(int shape) const;
     float phase_ = 0.0f;
     float held_ = 0.0f, from_ = 0.0f;
     Rng rng_;

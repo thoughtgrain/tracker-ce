@@ -762,7 +762,10 @@ void ChainPage::draw(Ui& ui)
     {
         const Param id = list[c];
         const int x = c * 100, value = ui.params[ui.track][id], max = kParams[id].max;
-        if (max > 8)
+        // A knob that picks from names is a list however many names there are; one too long
+        // for the page scrolls to keep what's chosen in sight.
+        const bool choice = max <= 8 || id == kMotionTarget || id == kMotionTarget2;
+        if (!choice)
         {
             bar(g,
                 x,
@@ -774,14 +777,27 @@ void ChainPage::draw(Ui& ui)
                 colour::kWhite);
             continue;
         }
-        for (int i = 0; i <= max; i++)
+        constexpr int kRows = 12;
+        int first = 0;
+        if (max + 1 > kRows)
+        {
+            first = value - kRows / 2;
+            first = first < 0 ? 0 : (first > max + 1 - kRows ? max + 1 - kRows : first);
+        }
+        for (int i = first; i <= max && i < first + kRows; i++)
         {
             formatParam(id, i, text, sizeof(text));
             g.colour(i == value ? colour::kWhite : colour::kText);
-            g.text(kFontLight17, x + 13, top + 9 + i * 27, text);
+            g.text(kFontLight17, x + 13, top + 9 + (i - first) * 27, text);
         }
         g.colour(colour::kWhite);
-        g.outline(x + 4, top + 5 + value * 27, 90, 27);
+        g.outline(x + 4, top + 5 + (value - first) * 27, 90, 27);
+        // More above or below: a mark at that edge.
+        g.colour(colour::kMid);
+        if (first > 0)
+            g.rect(x + 44, top, 10, 2);
+        if (first + kRows <= max)
+            g.rect(x + 44, top + 9 + kRows * 27, 10, 2);
     }
 
     // The loops: number, what each is doing, and a line for how loud it is right now, so the

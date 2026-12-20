@@ -873,7 +873,7 @@ float Engine::value(int track, Param id, float motion, Param target) const
                 v = info.values2[at - 1];
         }
     }
-    if (id == target)
+    if (id == target || id == t.motionTarget2)
         v = clampf(v + motion, 0.0f, 1.0f);
     return v;
 }
@@ -1936,16 +1936,44 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         {
             t.liveGain = 0.0f;
         }
-        // Motion: one value per block, added to whichever parameter it's pointed at.
+        // Motion: one value per block, added to the one or two parameters it's pointed at.
         const uint8_t targetIndex = params_[index][kMotionTarget].load(std::memory_order_relaxed);
+        const uint8_t targetIndex2 = params_[index][kMotionTarget2].load(std::memory_order_relaxed);
         Param target = kParamCount;
+        t.motionTarget2 = kParamCount;
         float motion = 0.0f;
         const float depth = (float)params_[index][kMotionDepth].load(std::memory_order_relaxed) * 0.01f;
-        const float wave = t.motion.next((float)params_[index][kMotionRate].load(std::memory_order_relaxed) * 0.01f,
-                                         params_[index][kMotionShape].load(std::memory_order_relaxed));
-        if (targetIndex > 0 && targetIndex < kMotionTargetCount && depth > 0.0f)
+        const float rate =
+          (float)params_[index][kMotionRate].load(std::memory_order_relaxed) * 0.01f;
+        const int shape = params_[index][kMotionShape].load(std::memory_order_relaxed);
+        const int sync = params_[index][kMotionSync].load(std::memory_order_relaxed);
+        float wave;
+        if (sync > 0 && barFrames_ != 0)
         {
-            target = kMotionTargets[targetIndex];
+            // Read off the bar clock: once a bar, then twice, four, eight, sixteen times.
+            const uint32_t part = barFrames_ >> (sync > 5 ? 4 : sync - 1);
+            wave =
+              t.motion.at(part != 0 ? (float)(barPosition_ % part) / (float)part : 0.0f, shape);
+        }
+        else
+        {
+            wave = t.motion.next(rate, shape);
+        }
+        if (shape == 6)
+        {
+            // Follow: the knob rises with the loop's own loudness, and Rate is how quickly
+            // it lets go. Twice the usual reach, since it only goes one way.
+            const float level = (float)t.meter * (1.0f / 255.0f);
+            const float let = 0.01f + rate * rate * 0.4f;
+            t.follow += (level > t.follow ? 0.5f : let) * (level - t.follow);
+            wave = t.follow * 2.0f;
+        }
+        if (depth > 0.0f)
+        {
+            if (targetIndex > 0 && targetIndex < kMotionTargetCount)
+                target = kMotionTargets[targetIndex];
+            if (targetIndex2 > 0 && targetIndex2 < kMotionTargetCount)
+                t.motionTarget2 = kMotionTargets[targetIndex2];
             motion = wave * depth * 0.5f;
         }
 
@@ -2059,9 +2087,12 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             const float bar = barFrames_ != 0 ? (float)barFrames_
                                               : kSampleRate * 240.0f / (float)globals_[kTempo].load();
             t.echo.set(echoMix * echoMix,
-                       bar * kEchoBars[params_[index][kEchoTime].load(std::memory_order_relaxed) & 7],
+                       bar *
+                         kEchoBars[params_[index][kEchoTime].load(std::memory_order_relaxed) & 7],
                        value(index, kEchoFeedback, motion, target),
-                       value(index, kEchoTone, motion, target));
+                       value(index, kEchoTone, motion, target),
+                       value(index, kEchoSpread, motion, target),
+                       value(index, kEchoLowCut, motion, target));
             t.echo.process(l, r);
 
             // Level 80 is unity; the pan is a balance, so the centre loses nothing.

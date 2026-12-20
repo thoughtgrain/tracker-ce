@@ -270,6 +270,8 @@ class Engine
         uint8_t meter = 0;
 
         // chain
+        Param motionTarget2 = kParamCount; // Motion's second knob, this block
+        float follow = 0.0f;               // Motion's Follow shape: the loop's loudness, smoothed
         uint8_t grainsActive = 0;
         uint8_t patternStep = 0;
         float grainClock = 0.0f;

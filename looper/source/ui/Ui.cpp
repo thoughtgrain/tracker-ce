@@ -80,8 +80,9 @@ void formatParam(Param id, int value, char* out, int size)
 {
     static const char* const kSlices[] = { "Off", "1/2", "1/4", "1/8", "1/16", "1/32" };
     static const char* const kModes[] = { "LP", "BP", "HP" };
-    static const char* const kTimes[] = { "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 bar" };
-    static const char* const kShapes[] = { "Sine", "Tri", "Steps", "Drift" };
+    static const char* const kTimes[] = {
+        "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 bar"
+    };
     switch (id)
     {
         case kTapeSpeed: {
@@ -123,12 +124,25 @@ void formatParam(Param id, int value, char* out, int size)
         }
         case kFilterMode: snprintf(out, size, "%s", kModes[value % 3]); break;
         case kEchoTime: snprintf(out, size, "%s", kTimes[value & 7]); break;
-        case kMotionShape: snprintf(out, size, "%s", kShapes[value & 3]); break;
+        case kMotionShape:
+        {
+            static const char* const kAll[] = { "Sine",   "Tri",  "Steps", "Drift",
+                                                "Square", "Ramp", "Follow" };
+            snprintf(out, size, "%s", kAll[value % 7]);
+            break;
+        }
+        case kMotionSync:
+        {
+            static const char* const kSyncs[] = { "Free", "1 bar", "1/2", "1/4", "1/8", "1/16" };
+            snprintf(out, size, "%s", kSyncs[value % 6]);
+            break;
+        }
         case kMotionTarget:
-            if (value <= 0 || value >= kMotionTargetCount)
-                snprintf(out, size, "Off");
-            else
-                snprintf(out, size, "%s", kParams[kMotionTargets[value]].name);
+        case kMotionTarget2:
+            snprintf(out,
+                     size,
+                     "%s",
+                     value <= 0 || value >= kMotionTargetCount ? "Off" : kMotionTargetNames[value]);
             break;
         case kPan:
         case kColorTilt:
@@ -153,7 +167,7 @@ void chainActivity(const uint8_t* p, bool active[6])
     active[3] = p[kColorDrive] != 0 || p[kColorCrush] != 0 || p[kColorTilt] != 50 ||
                 p[kColorCompress] != 0 || p[kColorNoise] != 0;
     active[4] = p[kEchoMix] != 0;
-    active[5] = p[kMotionDepth] != 0 && p[kMotionTarget] != 0;
+    active[5] = p[kMotionDepth] != 0 && (p[kMotionTarget] != 0 || p[kMotionTarget2] != 0);
 }
 
 void formatStep(int lane, int word, char* out, int size)

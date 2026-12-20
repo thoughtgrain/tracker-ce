@@ -47,7 +47,8 @@ enum Param : uint8_t
     kEchoTone,
     kMotionRate,
     kMotionDepth,
-    kMotionShape,  // 0 sine, 1 triangle, 2 steps (random), 3 drift (smoothed random)
+    kMotionShape,  // 0 sine, 1 triangle, 2 steps (random), 3 drift (smoothed random), 4 square,
+                   // 5 ramp, 6 follow (the loop's own loudness)
     kMotionTarget, // 0 off, then kMotionTargets[]
     kLevel,
     kPan, // 50 = centre
@@ -74,6 +75,10 @@ enum Param : uint8_t
     kColorNoise,      // noise that follows how loud the loop is, added before the drive
     kColorNoiseDecay, // how long the noise hangs on after the sound: 20 ms .. 4 s
     kColorNoiseTone,  // where the noise's band sits, dark to bright
+    kEchoSpread,      // the right side's echo comes early, and the repeats cross sides: ping-pong
+    kEchoLowCut,      // takes the bottom off each repeat, so they thin as they go
+    kMotionTarget2,   // a second knob for the same motion, from kMotionTargets[]
+    kMotionSync,      // 0 free (Rate), then once a bar, 1/2, 1/4, 1/8, 1/16
     kParamCount
 };
 
@@ -105,9 +110,15 @@ enum Direction : uint8_t
 };
 
 // What Motion can move. Index 0 is "off".
-constexpr Param kMotionTargets[] = { kParamCount, kFilterCutoff, kTapeSpeed, kGrainSpread,
-                                     kGrainPitch, kPan,          kEchoMix,   kLevel,
-                                     kColorCrush, kGrainSize };
+constexpr Param kMotionTargets[] = { kParamCount, kFilterCutoff, kTapeSpeed,  kGrainSpread,
+                                     kGrainPitch, kPan,          kEchoMix,    kLevel,
+                                     kColorCrush, kGrainSize,    kFilterRing, kFilterSlope,
+                                     kColorDrive, kSpaceSend,    kModSend,    kGrainMix };
+// Their names in the list: several devices have a Mix, a Pitch and a Spread.
+constexpr const char* kMotionTargetNames[] = { "Off",      "Cutoff",  "Speed", "Spread",
+                                               "Gr pitch", "Pan",     "Echo",  "Level",
+                                               "Crush",    "Gr size", "Ring",  "Slope",
+                                               "Drive",    "Space",   "Mod",   "Grain" };
 constexpr int kMotionTargetCount = sizeof(kMotionTargets) / sizeof(kMotionTargets[0]);
 
 constexpr ParamInfo kParams[kParamCount] = {
@@ -121,7 +132,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Mix", kDevEcho, 0, 100 },        { "Time", kDevEcho, 3, 7 },
     { "Feedback", kDevEcho, 40, 100 },  { "Tone", kDevEcho, 60, 100 },
     { "Rate", kDevMotion, 30, 100 },    { "Depth", kDevMotion, 0, 100 },
-    { "Shape", kDevMotion, 0, 3 },      { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
+    { "Shape", kDevMotion, 0, 6 },      { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
     { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
     { "Space", kDevMix, 0, 100 },       { "Direction", kDevTape, 0, 3 },
     { "Source", kDevTape, 0, 1 },       { "Mod", kDevMix, 0, 100 },
@@ -134,7 +145,9 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Warp", kDevGrain2, 0, 100 },     { "Pattern", kDevGrain2, 0, 100 },
     { "Detune", kDevGrain2, 0, 100 },   { "Compress", kDevColor, 0, 100 },
     { "Noise", kDevColor, 0, 100 },     { "N decay", kDevColor, 40, 100 },
-    { "N tone", kDevColor, 50, 100 },
+    { "N tone", kDevColor, 50, 100 },   { "Spread", kDevEcho, 0, 100 },
+    { "Low cut", kDevEcho, 0, 100 },    { "Target 2", kDevMotion, 0, kMotionTargetCount - 1 },
+    { "Sync", kDevMotion, 0, 5 },
 };
 
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",    "Filter",

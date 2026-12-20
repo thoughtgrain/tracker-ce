@@ -1460,6 +1460,99 @@ void testColor()
     CHECK(longTail > 20.0 * (shortTail + 1e-6)); // and it hangs on as long as Decay says
 }
 
+void testEchoAndMotion()
+{
+    printf("echo spread and low cut; motion shapes, sync and a second target\n");
+    // The echo alone: a click on both sides, then silence.
+    auto echo = [](float spread, float lowCut, double* left, double* right, double* late)
+    {
+        static int16_t line[Echo::kFrames * 2];
+        memset(line, 0, sizeof(line));
+        Echo e;
+        e.init(line);
+        *left = *right = *late = 0.0;
+        for (int b = 0; b < 1400; b++)
+        {
+            float l[kBlock], r[kBlock];
+            for (int i = 0; i < kBlock; i++)
+                l[i] = r[i] = b < 4 ? 0.5f * sinf(0.02f * (float)(b * kBlock + i)) : 0.0f;
+            e.set(b < 4 ? 1.0f : 0.0f, 8000.0f, 0.7f, 1.0f, spread, lowCut);
+            e.process(l, r);
+            for (int i = 0; i < kBlock && b >= 8; i++)
+            {
+                *left += (double)l[i] * l[i];
+                *right += (double)r[i] * r[i];
+                if (b > 700)
+                    *late += (double)l[i] * l[i] + (double)r[i] * r[i];
+            }
+        }
+    };
+    double l0, r0, late0, l1, r1, late1, l2, r2, late2;
+    echo(0.0f, 0.0f, &l0, &r0, &late0);
+    CHECK(l0 > 0.0 && std::fabs(l0 - r0) < 0.01 * l0); // plain: the same on both sides
+    echo(1.0f, 0.0f, &l1, &r1, &late1);
+    printf("  spread: left %.2f right %.2f (plain %.2f each)\n", l1, r1, l0);
+    CHECK(l1 > 0.0 && r1 > 0.0 && std::fabs(l1 - r1) > 0.05 * (l1 + r1)); // the sides differ
+    echo(0.0f, 1.0f, &l2, &r2, &late2);
+    printf("  late repeats: %.4f plain, %.4f with low cut\n", late0, late2);
+    CHECK(late2 < 0.5 * late0); // the low tone is cut from the repeats as they go
+
+    // Motion's new shapes stay inside -1..1 and do what they say.
+    Motion m;
+    int high = 0, low = 0, wild = 0;
+    float last = -2.0f;
+    int rises = 0;
+    for (int b = 0; b < 4000; b++)
+    {
+        const float sq = m.next(0.8f, 4);
+        high += sq == 1.0f ? 1 : 0;
+        low += sq == -1.0f ? 1 : 0;
+    }
+    CHECK(high > 1500 && low > 1500 && high + low == 4000);
+    for (int b = 0; b < 4000; b++)
+    {
+        const float ramp = m.at((float)(b % 400) / 400.0f, 5);
+        wild += ramp < -1.0f || ramp > 1.0f ? 1 : 0;
+        rises += ramp > last ? 1 : 0;
+        last = ramp;
+    }
+    CHECK(wild == 0 && rises > 3900); // a ramp climbs, and drops once a turn
+
+    // In the engine: one motion moving two knobs, on the bar clock, changes the loop; with
+    // the depth back at nothing it's the loop alone again.
+    const std::vector<int16_t> source = lockSource();
+    auto tape = [&](uint32_t i) { return (int)source[2 * (i % kLockLoop)]; };
+    const uint32_t L = kLockLoop;
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kTransport);
+    rig.keep = true;
+    auto bad = [&](int from)
+    {
+        int count = 0;
+        for (uint32_t i = (uint32_t)from * L + 512; i < (uint32_t)(from + 1) * L; i++)
+            count += differs(rig.out[2 * i], tape(i)) ? 1 : 0;
+        return count;
+    };
+    rig.run((int)(2 * L / 128));
+    CHECK(bad(1) == 0);
+    for (int shape = 4; shape <= 6; shape++)
+    {
+        rig.press(Engine::kSetParam, 0, kMotionShape, shape);
+        rig.press(Engine::kSetParam, 0, kMotionSync, 3);
+        rig.press(Engine::kSetParam, 0, kMotionTarget, 0);
+        rig.press(Engine::kSetParam, 0, kMotionTarget2, 5); // Pan, as the second knob only
+        rig.press(Engine::kSetParam, 0, kMotionDepth, 100);
+        int at = (int)(rig.out.size() / 2 / L);
+        rig.run((int)(2 * L / 128));
+        CHECK(bad(at + 1) > 1000);
+        rig.press(Engine::kSetParam, 0, kMotionDepth, 0);
+        at = (int)(rig.out.size() / 2 / L);
+        rig.run((int)(2 * L / 128));
+        CHECK(bad(at + 1) == 0);
+    }
+}
+
 void testMod()
 {
     printf("mod: the tracker firmware's modulation module on a send\n");
@@ -1527,6 +1620,7 @@ int main()
     testRing();
     testGrains();
     testColor();
+    testEchoAndMotion();
     testResample();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;

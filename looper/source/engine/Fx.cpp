@@ -419,14 +419,67 @@ void Color::process(float* left, float* right)
 }
 
 // -- Echo --------------------------------------------------------------------------------------
-void Echo::set(float mix, float delayFrames, float feedback, float tone)
+void Echo::set(float mix, float delayFrames, float feedback, float tone, float spread, float lowCut)
 {
     target_ = mix;
     wantDelay_ = clampf(delayFrames, 64.0f, (float)(kFrames - 2 * kBlock));
     feedback_ = feedback * 0.95f;
     toneCoef_ = 0.05f + 0.95f * tone * tone;
+    spread_ = spread;
+    // A one-pole high-pass in the feedback, 20 Hz .. 2 kHz.
+    cutCoef_ =
+      lowCut > 0.001f ? 2.0f * kPi * 20.0f * pitchRatio(lowCut * 80.0f) / kSampleRate : 0.0f;
     if (mix > 0.0f)
         tail_ = 2400; // about 7 s of blocks: long enough for any feedback setting to fade
+}
+
+// The echo with Spread or Low cut up. The right side is read up to 20 ms early, so the
+// repeats open out across the stereo; the repeats cross sides by as much as Spread, until at
+// the top the sound goes in on the left and bounces; and Low cut thins what's fed back.
+void Echo::processWide(float* left, float* right)
+{
+    const float mixStep = (target_ - mix_) * (1.0f / kBlock);
+    constexpr float kScale = 1.0f / 32768.0f;
+    const float early = spread_ * 0.020f * kSampleRate;
+    const float cross = spread_, keep = 1.0f - spread_;
+    // Gathering both sides onto the left would make the echo louder: hold its level.
+    const float trim = 1.0f - 0.293f * spread_;
+    for (int i = 0; i < kBlock; i++)
+    {
+        delay_ += (wantDelay_ - delay_) * 0.0004f;
+        float wet[2];
+        for (int side = 0; side < 2; side++)
+        {
+            float back = delay_ - (side == 1 ? early : 0.0f);
+            if (back < 32.0f)
+                back = 32.0f;
+            const float readAt = (float)write_ - back;
+            const int whole = (int)readAt - (readAt < 0.0f ? 1 : 0);
+            const float frac = readAt - (float)whole;
+            const uint32_t a = (uint32_t)whole & (kFrames - 1);
+            const uint32_t b = (a + 1) & (kFrames - 1);
+            float aL, aR, bL, bR;
+            loadFrame(line_ + 2 * a, aL, aR);
+            loadFrame(line_ + 2 * b, bL, bR);
+            wet[side] =
+              side == 0 ? (aL + (bL - aL) * frac) * kScale : (aR + (bR - aR) * frac) * kScale;
+        }
+        lpL_ += toneCoef_ * (wet[0] - lpL_);
+        lpR_ += toneCoef_ * (wet[1] - lpR_);
+        hpL_ += cutCoef_ * (lpL_ - hpL_);
+        hpR_ += cutCoef_ * (lpR_ - hpR_);
+        const float backL = lpL_ - hpL_, backR = lpR_ - hpR_;
+        mix_ += mixStep;
+        const float inL = softClip((left[i] + cross * right[i]) * trim * mix_ +
+                                   (backL * keep + backR * cross) * feedback_);
+        const float inR =
+          softClip(right[i] * keep * trim * mix_ + (backR * keep + backL * cross) * feedback_);
+        storeFrame(line_ + 2 * write_, (int16_t)(inL * 32767.0f), (int16_t)(inR * 32767.0f));
+        write_ = (write_ + 1) & (kFrames - 1);
+        left[i] += wet[0];
+        right[i] += wet[1];
+    }
+    mix_ = target_;
 }
 
 void Echo::process(float* left, float* right)
@@ -439,6 +492,12 @@ void Echo::process(float* left, float* right)
             return;
         tail_--;
     }
+    if (spread_ > 0.001f || cutCoef_ > 0.0f)
+    {
+        processWide(left, right);
+        return;
+    }
+    hpL_ = hpR_ = 0.0f;
     const float mixStep = (target_ - mix_) * (1.0f / kBlock);
     constexpr float kScale = 1.0f / 32768.0f;
     for (int i = 0; i < kBlock; i++)
@@ -478,13 +537,29 @@ float Motion::next(float rate, int shape)
     // One step per audio block. 0.05 Hz .. 12 Hz, exponential.
     const float hz = 0.05f * pitchRatio(rate * 94.9f);
     phase_ += hz * ((float)kBlock / kSampleRate);
-    const bool wrapped = phase_ >= 1.0f;
-    if (wrapped)
+    if (phase_ >= 1.0f)
     {
         phase_ -= 1.0f;
         from_ = held_;
         held_ = rng_.bipolar();
     }
+    return this->shape(shape);
+}
+
+float Motion::at(float phase, int shape)
+{
+    // The clock came round: a new random value for the shapes that use one.
+    if (phase < phase_)
+    {
+        from_ = held_;
+        held_ = rng_.bipolar();
+    }
+    phase_ = phase;
+    return this->shape(shape);
+}
+
+float Motion::shape(int shape) const
+{
     switch (shape)
     {
         case 1: return phase_ < 0.5f ? 4.0f * phase_ - 1.0f : 3.0f - 4.0f * phase_;
@@ -494,6 +569,8 @@ float Motion::next(float rate, int shape)
             const float t = phase_ * phase_ * (3.0f - 2.0f * phase_);
             return from_ + (held_ - from_) * t;
         }
+        case 4: return phase_ < 0.5f ? 1.0f : -1.0f;
+        case 5: return 2.0f * phase_ - 1.0f;
         default: return sinUnit(phase_);
     }
 }
