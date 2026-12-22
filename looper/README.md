@@ -89,7 +89,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Screen keys | What the label above them says, for the selected track |
 | Encoder | The value in focus (on Loops: the track's level, or tempo after tapping) |
 | Up / Down | Select a track (pressing any pad of a row selects it too) |
-| Left / Right | On a chain page: previous / next device |
+| Left / Right | On a chain page: previous / next device. Anywhere else that has no use for them: into the chain, at its first device (Right) or its last (Left) |
 | Rec | Record / overdub the selected track |
 | Play | Transport: stop everything, or start it all from bar 1. Shift + Play: metronome |
 | Delete | Clear the selected track (press twice). Shift + Delete: clear all. On Note, FX1 and FX2 it takes the lock off the step under the cursor, and on Scenes it empties the scene last touched |
@@ -97,21 +97,37 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Pattern | Loops (home). Pressed again: the selected loop on its own (see One loop), and back |
 | S.Edit | Straight to the selected loop on its own |
 | Note | A pitch on a step of the loop (see Step locks) |
-| FX1 / FX2 | An effect on a step of the loop, two per step |
+| FX1 / FX2 | An effect on a step of the loop, two per step. The keys do what's printed on them: the tracker firmware numbers these two the other way round, and the first build on a real Tracker had them swapped |
 | Song | Scenes |
 | Perform | Play the loops: a column of pads is an effect, its pads are values, and each column is pointed at the loops it acts on (see Perform) |
 | Instr | Grain |
-| Master | Mix, then Space (the shared reverb) and master level |
+| Master | Mix (with Mute and Solo for the loop), then Space (the shared echo and reverb), then Mod and master level |
 | Params | Walk the whole chain, device by device (Left / Right do the same once you're there) |
-| S.Rec | Input: gain, monitoring, metronome, tempo, latency |
-| File | Projects: 32 slots |
-| Config | System: card test, memory, the way back to the tracker firmware |
+| S.Rec | Input: source, gain, monitoring, metronome, tempo, latency. Pressed again: MIDI |
+| S.Play | Solo: the selected loop on its own. Again: everything back |
+| Insert | What Rec records into the selected loop: the input, the other loops (a bounce), or both |
+| File | Projects: 32 slots. New clears every loop; Samples opens the browser |
+| Config | System: card test, memory, shortcuts to MIDI and Input, the way back to the tracker firmware |
 
-S.Load is the sample browser (below). S.Play and Insert don't have their function yet. They say so on screen when pressed: no key does nothing silently.
+S.Load is the sample browser (below). Every key on the panel has a job, and no key answers with "later".
 
 Pad lights mean one thing each: off is nothing there, dim is there and idle, lit is on, bright is happening now, blinking is waiting for the bar line.
 
 **The first loop sets the bar.** With the metronome off, whatever you record becomes 1, 2, 4… bars at a playable tempo. With it on, you get a one-bar count-in and whole-bar takes at the tempo you set. Every later take is rounded to the nearest whole bar and keeps recording up to the bar line if you press early, so loops can't drift: there is one clock, and a loop's position is derived from it.
+
+## MIDI
+
+On the jack and on USB, both ways. The settings are on the MIDI page (S.Rec twice, or System → MIDI).
+
+- **Clock out.** 24 clocks a beat, with Start when the transport starts and Stop when it stops, so other gear follows the looper. The clock is counted from the bar the loops are cut to, not from the tempo number, so it can't drift from the audio. Each clock goes out at its own moment inside the audio block (the tracker firmware's clock timer does that), not at the block's edge. Before the first loop sets the bar, the clock runs at the tempo on the Input page.
+- **Transport in.** Start, Continue and Stop run the transport.
+- **Notes in.** Sixteen notes from C2 (36) work the loops, four a loop, in the order of the left four pads of its row: record, play or stop, mute, undo. So loop 1 is 36 to 39, loop 2 is 40 to 43, and so on. That's the layout of a 4 by 4 pad controller, and it's what makes a foot controller useful.
+- **Program changes** 1 to 8 launch scenes 1 to 8, on the bar line like the Scenes page.
+- **Channel** is for the notes and program changes: Any, or 1 to 16.
+
+What it doesn't do: follow a clock coming in. A loop is recorded audio of a fixed length, and following another machine's tempo would mean stretching it. Make the looper the clock.
+
+What's tested: the clock's timing has a host test (96 a bar exactly, evenly spaced, never two in a block). Nothing has been checked against real MIDI gear, and the simulator has no MIDI ports.
 
 ## The chain
 
@@ -341,7 +357,7 @@ It starts in `/Samples` if the card has one, which is where the tracker firmware
 
 ## What isn't here yet
 
-- MIDI (clock in and out, foot-switch actions), the mic and FM radio as sources, codec gain control.
+- Following an incoming MIDI clock, MIDI control changes, the mic as a source.
 - The page behind S.Play.
 - In the sample browser: deleting or renaming files, and stretching a sample to the bar instead of cutting or padding it.
 - Editing in the one-loop view beyond what's there: trimming, moving the loop start, a cursor to place locks without leaving the page.

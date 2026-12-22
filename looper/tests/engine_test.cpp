@@ -1460,6 +1460,45 @@ void testColor()
     CHECK(longTail > 20.0 * (shortTail + 1e-6)); // and it hangs on as long as Decay says
 }
 
+// The MIDI clock's place in each block: 96 a bar exactly, never two in a block, the first on
+// the bar line, and evenly spaced to within a frame, for bars that do and don't divide by 96.
+void testMidiClock()
+{
+    printf("MIDI clock out\n");
+    for (uint32_t bar : { 88235u, 96000u, 61234u, 352941u })
+    {
+        uint32_t pos = 0, last = 0;
+        int ticks = 0, doubles = 0, uneven = 0;
+        bool first = false;
+        uint64_t now = 0;
+        for (int bars = 0; bars < 8;)
+        {
+            const int at = clockOffset(pos, bar, kBlock);
+            if (at >= 0)
+            {
+                const uint64_t when = now + (uint64_t)at;
+                if (ticks == 0)
+                    first = when == 0;
+                else if (std::fabs((double)(when - last) - (double)bar / 96.0) > 1.0)
+                    uneven++;
+                last = (uint32_t)when;
+                ticks++;
+                doubles += clockOffset(pos + (uint32_t)at + 1, bar, kBlock - at - 1) >= 0 ? 1 : 0;
+            }
+            now += kBlock;
+            pos += kBlock;
+            if (pos >= bar)
+            {
+                pos -= bar;
+                bars++;
+            }
+        }
+        printf("  bar of %u frames: %d clocks in 8 bars\n", bar, ticks);
+        CHECK(first && doubles == 0 && uneven == 0);
+        CHECK(ticks == 8 * 96 || ticks == 8 * 96 + 1); // +1: the next bar's first, if it fell in
+    }
+}
+
 void testEchoAndMotion()
 {
     printf("the shared echo and shimmer; motion shapes, sync and links\n");
@@ -1834,6 +1873,7 @@ int main()
     testGrains();
     testColor();
     testEchoAndMotion();
+    testMidiClock();
     testResample();
     printf("%d checks, %d failed\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;

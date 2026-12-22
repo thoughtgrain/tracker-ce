@@ -26,6 +26,7 @@ void seekDone()
 constexpr Global kSpaceSettings[] = { kSharedEchoTime, kSharedEchoFeedback, kSharedEchoTone,
                                       kEchoWash,       kSpaceSize,          kSpaceDamp,
                                       kSpaceShimmer,   kSpaceReturn };
+constexpr Global kSyncSettings[] = { kMidiClockOut, kMidiTransportIn, kMidiNotesIn, kMidiChannel };
 constexpr Global kModSettings[] = { kModType, kModRate, kModDepth, kModReturn, kMasterLevel };
 constexpr int kTopBar = 28;
 constexpr int kLabelTop = 444;
@@ -36,6 +37,7 @@ App::App()
   : input_("Input", kInputSettings, sizeof(kInputSettings) / sizeof(kInputSettings[0]))
   , space_("Space", kSpaceSettings, sizeof(kSpaceSettings) / sizeof(kSpaceSettings[0]))
   , mod_("Mod", kModSettings, sizeof(kModSettings) / sizeof(kModSettings[0]))
+  , sync_("MIDI", kSyncSettings, sizeof(kSyncSettings) / sizeof(kSyncSettings[0]))
 {
     for (auto& e : events_)
         e.store(0);
@@ -62,6 +64,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     ui_.engine = &engine_;
     ui_.gfx = &gfx_;
     ui_.platform = platform;
+    midi_.init(&ui_);
     ui_.reset();
     pager_.init(&engine_, reels_.init(platform->getFileSystem()) ? &reels_ : nullptr);
     sampleCard_.init(platform->getFileSystem());
@@ -105,6 +108,7 @@ void App::render(const int16_t* input, int16_t* left, int16_t* right)
 {
     Timer* timer = ui_.platform != nullptr ? ui_.platform->getTimer() : nullptr;
     const uint32_t before = timer != nullptr ? timer->micros() : 0;
+    midi_.block();
     engine_.render(input, left, right);
     if (timer != nullptr)
     {
@@ -239,13 +243,6 @@ void App::show(Page* page)
     }
 }
 
-void App::later(const char* what)
-{
-    char text[64];
-    snprintf(text, sizeof(text), "%s comes in a later version", what);
-    ui_.say(text);
-}
-
 void App::update()
 {
     ui_.nowMs = ui_.platform->getTimer()->millis();
@@ -258,7 +255,15 @@ void App::update()
         ui_.settingsSerial = serial;
         ui_.pull();
     }
+    midi_.update();
     pager_.update(ui_.nowMs);
+    if (ui_.go != Ui::kGoNowhere)
+    {
+        show(ui_.go == Ui::kGoMidi
+               ? static_cast<Page*>(&sync_)
+               : (ui_.go == Ui::kGoInput ? static_cast<Page*>(&input_) : &browser_));
+        ui_.go = Ui::kGoNowhere;
+    }
     const bool busy = project_.update();
     if (page_ == &browser_ && !busy)
         browser_.update(ui_);
@@ -329,7 +334,12 @@ void App::handleButton(Button button, bool down)
         else if (button == kBtnDown)
             ui_.track = (ui_.track + 1) % count;
         else
-            ui_.say("Left and Right have nothing to move here");
+        {
+            // A page with nothing of its own for Left and Right: they step into the chain,
+            // from its last device or its first, the way they step along it once there.
+            chain_.show(button == kBtnLeft ? kDevMix : kDevTape);
+            show(&chain_);
+        }
         return;
     }
     // Delete is the page's first too: on a page with a cursor it deletes what's under it.
@@ -383,7 +393,8 @@ void App::handleButton(Button button, bool down)
                 show(&chain_);
             }
             break;
-        case kBtnSampleRec: show(&input_); break;
+        // S.Rec is the input; pressed again, what goes in and out over MIDI.
+        case kBtnSampleRec: show(page_ == &input_ ? &sync_ : &input_); break;
         case kBtnFile: show(&file_); break;
         case kBtnConfig: show(&system_); break;
 
@@ -397,10 +408,24 @@ void App::handleButton(Button button, bool down)
         case kBtnDelete: home_.clearPressed(ui_, ui_.track, ui_.shift); break;
         case kBtnCopy: project_.copyTrack(ui_.track); break;
 
-        case kBtnInsert: later("Inserting into a loop"); break;
+        // Insert: what Rec puts into the selected loop. The input, the other loops as they
+        // sound (bouncing them down into this one), or both.
+        case kBtnInsert:
+        {
+            const int next = (ui_.params[ui_.track][kRecordFrom] + 1) % kRecordFromCount;
+            ui_.setParam(ui_.track, kRecordFrom, next);
+            static const char* const kFrom[] = { "the input",
+                                                 "the other loops",
+                                                 "the input and the loops" };
+            char text[56];
+            snprintf(text, sizeof(text), "Loop %d records %s", ui_.track + 1, kFrom[next]);
+            ui_.say(text);
+            break;
+        }
         case kBtnPerform: show(&perform_); break;
         case kBtnSampleLoad: show(&browser_); break;
-        case kBtnSamplePlay: later("One-shot samples"); break;
+        // S.Play: the selected loop on its own; again, everything back.
+        case kBtnSamplePlay: ui_.solo(); break;
         default: break;
     }
 }

@@ -691,6 +691,15 @@ bool ChainPage::key(Ui& ui, int index, bool down)
         held_ = (int8_t)index;
         return true;
     }
+    // The Mix page has room for the two things a mixer has beside its faders.
+    if (device_ == kDevMix && (index == 5 || index == 6))
+    {
+        if (index == 5)
+            ui.engine->post(Engine::kMute, (uint8_t)ui.track);
+        else
+            ui.solo();
+        return true;
+    }
     if (index == 7)
     {
         // Back to how the device starts: on this track, or with Shift on all four.
@@ -1234,7 +1243,7 @@ void ChainPage::drawGrains(Ui& ui, int top, int height)
         g.text(kFontRegular12, kLeft + 8, top + 4, "Mix is 0: no grains");
 }
 
-void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
+void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
     Param list[8];
     const int count = columns(list);
@@ -1242,7 +1251,12 @@ void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
         copyLabel(text[c], list[c] == kSlotColumn ? "Modulator" : kParams[list[c]].name);
     if (device_ != kDevMotion && held_ >= 0 && held_ < count && modulatable(list[held_]))
         snprintf(text[held_], 14, "Mod %d on it", slot_ + 1);
-    (void)lit; // the frame on the page says which is chosen, as on the Tracker
+    if (device_ == kDevMix)
+    {
+        copyLabel(text[5], "Mute");
+        copyLabel(text[6], "Solo");
+        lit[5] = ui.track < ui.trackCount() && ui.engine->track(ui.track).muted.load();
+    }
     copyLabel(text[7], "Reset");
 }
 

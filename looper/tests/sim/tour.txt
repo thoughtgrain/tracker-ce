@@ -97,7 +97,7 @@ turn 3
 wait 60
 wait 300
 screenshot 19-note.png
-press fx1
+press fx2
 press pad5
 press s1
 press pad8
@@ -110,7 +110,7 @@ press pad23
 press s8
 wait 300
 screenshot 20-fx1.png
-press fx2
+press fx1
 press pad6
 press s6
 press pad10

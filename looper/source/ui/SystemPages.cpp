@@ -46,6 +46,21 @@ bool FilePage::key(Ui& ui, int index, bool down)
 {
     if (!down)
         return true;
+    if (index == 3)
+    {
+        // A clean start: every loop cleared. What's saved on the card stays there.
+        if (confirm(ui, 4, "Press again: New clears every loop"))
+        {
+            ui.engine->post(Engine::kClearAll);
+            ui.say("All loops cleared");
+        }
+        return true;
+    }
+    if (index == 4)
+    {
+        ui.go = Ui::kGoSamples;
+        return true;
+    }
     if (!project_->cardPresent())
     {
         ui.say("No SD card");
@@ -152,6 +167,9 @@ void FilePage::labels(Ui& ui, char text[8][14], bool lit[8])
     lit[0] = armed_ == 1 && live;
     lit[1] = armed_ == 2 && live;
     lit[2] = armed_ == 3 && live;
+    copyLabel(text[3], armed_ == 4 && live ? "Sure?" : "New");
+    lit[3] = armed_ == 4 && live;
+    copyLabel(text[4], "Samples");
 }
 
 void FilePage::leds(Ui& ui, uint8_t level[kTracks][8])
@@ -189,6 +207,11 @@ void SystemPage::enter(Ui& ui)
 
 bool SystemPage::key(Ui& ui, int index, bool down)
 {
+    if (down && (index == 5 || index == 6))
+    {
+        ui.go = index == 5 ? Ui::kGoMidi : Ui::kGoInput;
+        return true;
+    }
     if (!down)
         return true;
     if (index == 0)
@@ -469,6 +492,8 @@ void SystemPage::labels(Ui& ui, char text[8][14], bool lit[8])
     if (log_->on())
         copyLabel(text[3], "Mark");
     snprintf(text[4], 14, "Loops: %d", ui.trackCount());
+    copyLabel(text[5], "MIDI");
+    copyLabel(text[6], "Input");
     copyLabel(text[7], live ? "Sure?" : "Flash");
     lit[7] = live;
 }

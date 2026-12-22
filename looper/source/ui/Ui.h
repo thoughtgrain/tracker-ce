@@ -31,8 +31,11 @@ enum Button : uint8_t
     kBtnSong,
     kBtnNote,
     kBtnInstr,
-    kBtnFx2, // printed Vol on early panels
+    // The third and fourth keys of that row. The tracker firmware numbers them the other way
+    // round (its FX1 is the fourth); on the panel the third is printed FX1, and here a key
+    // does what's printed on it.
     kBtnFx1,
+    kBtnFx2,
     kBtnPattern,
     kBtnPlay,
     kBtnCopy,
@@ -121,6 +124,18 @@ struct Ui
     // One line across the bottom of the screen for a second and a half: what a key did, or
     // why it did nothing.
     void say(const char* text);
+    // The selected loop on its own, or everything back if it already is. Done by muting, so
+    // the pads' mute lights show what it did and a mute undoes it.
+    void solo();
+    // A page asking for another one to be shown; the panel does it on its next pass.
+    enum Go : uint8_t
+    {
+        kGoNowhere,
+        kGoMidi,
+        kGoInput,
+        kGoSamples
+    };
+    Go go = kGoNowhere;
     bool blink(uint32_t periodMs) const { return (nowMs % periodMs) < periodMs / 2; }
 };
 

@@ -99,6 +99,26 @@ void Ui::setGlobal(Global id, int value)
     engine->post(Engine::kSetGlobal, 0, id, value);
 }
 
+void Ui::solo()
+{
+    const int count = trackCount();
+    bool alone = !engine->track(track).muted.load();
+    for (int t = 0; t < count && alone; t++)
+        alone = t == track || engine->track(t).muted.load();
+    for (int t = 0; t < count; t++)
+    {
+        const bool want = alone ? false : t != track;
+        if (engine->track(t).muted.load() != want)
+            engine->post(Engine::kMute, (uint8_t)t);
+    }
+    char text[48];
+    if (alone)
+        snprintf(text, sizeof(text), "All loops back");
+    else
+        snprintf(text, sizeof(text), "Loop %d on its own", track + 1);
+    say(text);
+}
+
 void Ui::say(const char* text)
 {
     strncpy(hint, text, sizeof(hint) - 1);
@@ -244,6 +264,15 @@ void formatGlobal(Global id, int value, char* out, int size)
             snprintf(out, size, "%s", kTimes[value & 7]);
             break;
         }
+        case kMidiChannel:
+            if (value == 0)
+                snprintf(out, size, "Any");
+            else
+                snprintf(out, size, "%d", value);
+            break;
+        case kMidiClockOut:
+        case kMidiTransportIn:
+        case kMidiNotesIn:
         case kMetronome:
         case kMonitor: snprintf(out, size, "%s", value ? "On" : "Off"); break;
         case kLaneStyle:

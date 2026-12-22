@@ -309,6 +309,10 @@ enum Global : uint8_t
     kSharedEchoTone,     // 0..100: how dark each repeat gets
     kEchoWash,           // 0..100: how much of the echo goes on into the reverb
     kSpaceShimmer,       // 0..100: the reverb feeding itself an octave up
+    kMidiClockOut,       // send clock, Start and Stop on the MIDI jack and USB
+    kMidiTransportIn,    // Start, Continue and Stop coming in run the transport
+    kMidiNotesIn,        // notes work the loops, program changes launch scenes
+    kMidiChannel,        // 0 = any channel, else 1..16, for the notes and program changes
     kGlobalCount
 };
 
@@ -344,6 +348,10 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Tone", 60, 0, 100 },
     { "Wash", 30, 0, 100 },
     { "Shimmer", 0, 0, 100 },
+    { "Clock out", 1, 0, 1 },
+    { "Transport", 1, 0, 1 },
+    { "Notes in", 1, 0, 1 },
+    { "Channel", 0, 0, 16 },
 };
 
 // -- step locks --------------------------------------------------------------------------------
@@ -544,6 +552,22 @@ constexpr PunchInfo kPunches[kPunchKindCount] = {
 
 // -- scenes ------------------------------------------------------------------------------------
 constexpr int kScenes = 8;
+
+// MIDI clock out, 24 a beat.
+constexpr int kClocksPerBar = 96;
+
+// Where in a block the next clock falls, in frames from the block's start, or -1 if none
+// does. pos is how far into the bar the block starts. Clock k of a bar belongs at the frame
+// k * bar / 96, rounded down; a block gets the one whose frame is inside it.
+inline int clockOffset(uint32_t pos, uint32_t bar, int block)
+{
+    if (bar == 0)
+        return -1;
+    const uint64_t k = ((uint64_t)pos * kClocksPerBar + bar - 1) / bar;
+    const uint64_t at = k * bar / kClocksPerBar;
+    return at < (uint64_t)pos + (uint64_t)block ? (int)(at - pos) : -1;
+}
+
 constexpr uint8_t kNoScene = 0xFF;
 
 } // namespace looper

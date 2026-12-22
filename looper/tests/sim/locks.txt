@@ -23,10 +23,10 @@ wait 150
 press note
 press pad6
 press s7
-press fx1
+press fx2
 press pad8
 press s1
-press fx2
+press fx1
 press pad11
 press s8
 press song

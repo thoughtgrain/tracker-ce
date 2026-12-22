@@ -10,6 +10,7 @@
 #include "BrowserPage.h"
 #include "CardReels.h"
 #include "CardSource.h"
+#include "MidiLink.h"
 #include "Pages.h"
 #include "Project.h"
 #include "StepPages.h"
@@ -48,7 +49,6 @@ class App
     void show(Page* page);
     void handleButton(Button button, bool down);
     void handlePad(int pad, bool down);
-    void later(const char* what);
     void updateInput();
     void drawFrame();
     void drawTopBar();
@@ -68,6 +68,8 @@ class App
     SettingsPage input_;
     SettingsPage space_;
     SettingsPage mod_;
+    SettingsPage sync_;
+    MidiLink midi_;
     FilePage file_;
     BrowserPage browser_;
     CardSource sampleCard_;
