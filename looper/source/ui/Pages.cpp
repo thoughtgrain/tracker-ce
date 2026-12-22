@@ -651,6 +651,14 @@ int ChainPage::columns(Param out[8]) const
             out[c + 1] = modParam(slot_, follow_ ? kFollow[c] : kWave[c]);
         return count + 1;
     }
+    if (device_ == kDevMix)
+    {
+        // The loop's place in the mix, then its three sends to the shared effects.
+        static constexpr Param kMix[] = { kLevel, kPan, kEchoMix, kSpaceSend, kModSend };
+        for (int c = 0; c < 5; c++)
+            out[c] = kMix[c];
+        return 5;
+    }
     int count = 0;
     for (int p = 0; p < kParamCount && count < 7; p++)
     {
@@ -851,7 +859,7 @@ void ChainPage::draw(Ui& ui)
     chainActivity(ui.params[ui.track], active);
     active[5] = ui.modLinks(ui.track) != 0;
     const Device group = chainGroup(device_);
-    for (int at = 0, stop = 0; at < kDeviceCount; at++)
+    for (int at = 0, stop = 0; at < kChainCount; at++)
     {
         const Device d = kChainOrder[at];
         if (chainGroup(d) != d)

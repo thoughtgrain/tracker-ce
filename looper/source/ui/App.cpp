@@ -22,16 +22,20 @@ void seekDone()
 {
     gSeekDone.store(true, std::memory_order_relaxed);
 }
-constexpr Global kSpaceSettings[] = { kSpaceSize, kSpaceDamp, kSpaceReturn, kModType,
-                                      kModRate,   kModDepth,  kModReturn,   kMasterLevel };
+// The shared echo and reverb are one effect and one page: the echo's four, then the reverb's.
+constexpr Global kSpaceSettings[] = { kSharedEchoTime, kSharedEchoFeedback, kSharedEchoTone,
+                                      kEchoWash,       kSpaceSize,          kSpaceDamp,
+                                      kSpaceShimmer,   kSpaceReturn };
+constexpr Global kModSettings[] = { kModType, kModRate, kModDepth, kModReturn, kMasterLevel };
 constexpr int kTopBar = 28;
 constexpr int kLabelTop = 444;
 constexpr uint8_t kNoLed = 0xFF;
 } // namespace
 
 App::App()
-    : input_("Input", kInputSettings, sizeof(kInputSettings) / sizeof(kInputSettings[0])),
-      space_("Space", kSpaceSettings, sizeof(kSpaceSettings) / sizeof(kSpaceSettings[0]))
+  : input_("Input", kInputSettings, sizeof(kInputSettings) / sizeof(kInputSettings[0]))
+  , space_("Space", kSpaceSettings, sizeof(kSpaceSettings) / sizeof(kSpaceSettings[0]))
+  , mod_("Mod", kModSettings, sizeof(kModSettings) / sizeof(kModSettings[0]))
 {
     for (auto& e : events_)
         e.store(0);
@@ -354,9 +358,14 @@ void App::handleButton(Button button, bool down)
             break;
         case kBtnSong: show(&scenes_); break;
         case kBtnMaster:
+            // Master steps through the mix and the two shared effects' pages.
             if (page_ == &chain_ && chain_.device() == kDevMix)
             {
                 show(&space_);
+            }
+            else if (page_ == &space_)
+            {
+                show(&mod_);
             }
             else
             {

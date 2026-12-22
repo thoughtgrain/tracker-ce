@@ -54,8 +54,7 @@ static uint32_t modBytes()
 
 uint32_t Engine::reservedBytes()
 {
-    return kTracks * kPeakCells + kTracks * kEchoBytes + kSpaceBytes + modBytes() +
-           kPreviewFrames * 4;
+    return kTracks * kPeakCells + kEchoBytes + kSpaceBytes + modBytes() + kPreviewFrames * 4;
 }
 
 void Engine::init(uint8_t* memory, uint32_t bytes)
@@ -76,9 +75,9 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
     }
     for (int i = 0; i < kTracks; i++)
     {
-        tracks_[i].echo.init(reinterpret_cast<int16_t*>(next));
-        next += kEchoBytes;
     }
+    echo_.init(reinterpret_cast<int16_t*>(next));
+    next += kEchoBytes;
     for (uint32_t i = 0; i < Space::kFastFloats; i++)
         spaceFast_[i] = 0.0f;
     space_.init(spaceFast_, reinterpret_cast<float*>(next));
@@ -1906,9 +1905,11 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     }
 
     // Cleared by hand: "= {}" is a call to the C library's memset (see clearBlock).
-    float outL[kBlock], outR[kBlock], sendL[kBlock], sendR[kBlock];
+    float outL[kBlock], outR[kBlock], sendL[kBlock], sendR[kBlock], echoL[kBlock], echoR[kBlock];
     clearBlock(outL);
     clearBlock(outR);
+    clearBlock(echoL);
+    clearBlock(echoR);
     clearBlock(sendL);
     clearBlock(sendR);
     bool sending = false;
@@ -1971,7 +1972,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         if (unrecorded)
         {
             // Switched off, the chain still runs until the echo has rung out.
-            if (!wantLive && t.liveGain <= 0.0f && t.echo.idle())
+            if (!wantLive && t.liveGain <= 0.0f)
                 continue;
             t.live = wantLive;
             if (wantLive)
@@ -2134,9 +2135,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                             : (uint8_t)(t.tapeMeter - (t.tapeMeter >> 4) - (t.tapeMeter ? 1 : 0));
         }
 
-        const float echoMix = value(index, kEchoMix);
         const bool silent = !unrecorded && t.playGain <= 0.0f && t.lastL == 0.0f && t.lastR == 0.0f;
-        if (!silent || !t.echo.idle() || echoMix > 0.0f)
+        if (!silent)
         {
             const float cutoff = value(index, kFilterCutoff);
             // Mode picks low, band or high; Slope bends on from there, all the way either way.
@@ -2168,18 +2168,6 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                             value(index, kColorNoiseTone));
             t.color.process(l, r);
 
-            static constexpr float kEchoBars[8] = { 0.0625f, 0.125f, 0.1875f, 0.25f, 0.375f, 0.5f, 0.75f, 1.0f };
-            const float bar = barFrames_ != 0 ? (float)barFrames_
-                                              : kSampleRate * 240.0f / (float)globals_[kTempo].load();
-            t.echo.set(echoMix * echoMix,
-                       bar *
-                         kEchoBars[params_[index][kEchoTime].load(std::memory_order_relaxed) & 7],
-                       value(index, kEchoFeedback),
-                       value(index, kEchoTone),
-                       value(index, kEchoSpread),
-                       value(index, kEchoLowCut));
-            t.echo.process(l, r);
-
             // Level 80 is unity; the pan is a balance, so the centre loses nothing.
             const float level = value(index, kLevel);
             const float pan = value(index, kPan);
@@ -2192,6 +2180,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             const float stepSend = (wantSend * wantSend - t.send) * (1.0f / kBlock);
             const float wantMod = value(index, kModSend);
             const float stepMod = (wantMod * wantMod - t.modSend) * (1.0f / kBlock);
+            const float wantEcho = value(index, kEchoMix);
+            const float stepEcho = (wantEcho * wantEcho - t.echoSend) * (1.0f / kBlock);
             float peak = 0.0f;
             for (int i = 0; i < kBlock; i++)
             {
@@ -2210,6 +2200,9 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 t.modSend += stepMod;
                 sendL[i] += a * t.send;
                 sendR[i] += b * t.send;
+                t.echoSend += stepEcho;
+                echoL[i] += a * t.echoSend;
+                echoR[i] += b * t.echoSend;
                 modL[i] += a * t.modSend;
                 modR[i] += b * t.modSend;
                 const float m = a < 0.0f ? -a : a;
@@ -2237,13 +2230,49 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         }
     }
 
-    space_.set((float)globals_[kSpaceSize].load() * 0.01f, (float)globals_[kSpaceDamp].load() * 0.01f);
     if (!sending)
     {
         clearBlock(sendL);
         clearBlock(sendR);
     }
+    // The shared echo and reverb, one effect with two ways in. A loop's Echo send goes to
+    // the echo; the echo's repeats are heard and, by as much as Wash, go on into the reverb
+    // with the loops' Space sends. One Return sets how loud the whole of it comes back.
     const float spaceReturn = (float)globals_[kSpaceReturn].load() * 0.01f;
+    {
+        static constexpr float kEchoBars[8] = { 0.0625f, 0.125f, 0.1875f, 0.25f,
+                                                0.375f,  0.5f,   0.75f,   1.0f };
+        const float bar = barFrames_ != 0 ? (float)barFrames_
+                                          : kSampleRate * 240.0f / (float)globals_[kTempo].load();
+        // The Echo pad's last two values hold what's in the echo: while one is down on any
+        // loop the feedback is the pad's.
+        float feedback = (float)globals_[kSharedEchoFeedback].load() * 0.01f;
+        for (int i = 0; i < kTracks; i++)
+        {
+            const uint8_t at = tracks_[i].punch[kPunchEcho];
+            if (at != 0 && kPunches[kPunchEcho].values2[at - 1] > feedback)
+                feedback = kPunches[kPunchEcho].values2[at - 1];
+        }
+        echo_.set(bar * kEchoBars[globals_[kSharedEchoTime].load() & 7],
+                  feedback,
+                  (float)globals_[kSharedEchoTone].load() * 0.01f);
+        float wetL[kBlock], wetR[kBlock];
+        if (echo_.process(echoL, echoR, wetL, wetR))
+        {
+            const float wash = (float)globals_[kEchoWash].load() * 0.01f;
+            const float gain = spaceReturn * spaceReturn * 1.5625f; // Return 80 is unity
+            for (int i = 0; i < kBlock; i++)
+            {
+                sendL[i] += wetL[i] * wash;
+                sendR[i] += wetR[i] * wash;
+                outL[i] += wetL[i] * gain;
+                outR[i] += wetR[i] * gain;
+            }
+        }
+    }
+    space_.set((float)globals_[kSpaceSize].load() * 0.01f,
+               (float)globals_[kSpaceDamp].load() * 0.01f,
+               (float)globals_[kSpaceShimmer].load() * 0.01f);
     space_.process(sendL, sendR, outL, outR, spaceReturn * spaceReturn * 0.6f);
 
     // The shared modulation effect, all wet: it's a send, so the dry part is the loop itself.

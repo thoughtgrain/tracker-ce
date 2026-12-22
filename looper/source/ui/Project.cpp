@@ -228,6 +228,7 @@ bool Project::readSettings(int slot)
         loadedGlobals_[g] = kGlobals[g].def;
     memset(loadedSteps_, 0, sizeof(loadedSteps_));
     memset(loadedMods_, 0, sizeof(loadedMods_));
+    bool sharedEcho = false; // the file has the shared echo's settings
     Engine& engine = *ui_->engine;
     for (int k = 0; k < kScenes; k++)
     {
@@ -259,7 +260,10 @@ bool Project::readSettings(int slot)
         if (strncmp(line, "bar ", 4) == 0)
             loadedBar_ = (uint32_t)strtoul(line + 4, nullptr, 10);
         else if (line[0] == 'g' && a >= 0 && a < kGlobalCount && b >= kGlobals[a].min && b <= kGlobals[a].max)
+        {
             loadedGlobals_[a] = (int16_t)b;
+            sharedEcho = sharedEcho || a == kSharedEchoTime;
+        }
         else if (line[0] == 'p' && a >= 0 && a < kTracks && b >= 0 && b < kParamCount && c >= 0 &&
                  c <= kParams[b].max)
             loadedParams_[a][b] = (uint8_t)c;
@@ -293,6 +297,21 @@ bool Project::readSettings(int slot)
             }
         }
         line = end != nullptr ? end + 1 : nullptr;
+    }
+    // A project from before the echo was shared: each loop had its own Time, Feedback and
+    // Tone. The shared echo takes them from the first loop that was using its echo; every
+    // loop's Mix is its send now, which is the same knob.
+    if (!sharedEcho)
+    {
+        for (int t = 0; t < kTracks; t++)
+        {
+            if (loadedParams_[t][kEchoMix] == 0)
+                continue;
+            loadedGlobals_[kSharedEchoTime] = loadedParams_[t][kEchoTime];
+            loadedGlobals_[kSharedEchoFeedback] = loadedParams_[t][kEchoFeedback];
+            loadedGlobals_[kSharedEchoTone] = loadedParams_[t][kEchoTone];
+            break;
+        }
     }
     // A project from before the four modulators: its one Motion had a Depth and two targets
     // from a list. That's the first modulator with the same depth on each of them.

@@ -41,8 +41,8 @@ enum Param : uint8_t
     kColorDrive,
     kColorCrush,
     kColorTilt, // 50 = flat; below darker, above brighter
-    kEchoMix,
-    kEchoTime, // 0..7: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4, 1 bar
+    kEchoMix,   // the loop's send to the shared echo (it was a mix when each loop had its own)
+    kEchoTime,  // 0..7: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4, 1 bar
     kEchoFeedback,
     kEchoTone,
     kMotionRate,
@@ -166,10 +166,6 @@ inline bool modulatable(Param id)
         case kColorNoiseDecay:
         case kColorNoiseTone:
         case kEchoMix:
-        case kEchoFeedback:
-        case kEchoTone:
-        case kEchoSpread:
-        case kEchoLowCut:
         case kLevel:
         case kPan:
         case kSpaceSend:
@@ -225,7 +221,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Cutoff", kDevFilter, 100, 100 }, { "Reso", kDevFilter, 0, 100 },
     { "Mode", kDevFilter, 0, 2 },       { "Drive", kDevColor, 0, 100 },
     { "Crush", kDevColor, 0, 100 },     { "Tilt", kDevColor, 50, 100 },
-    { "Mix", kDevEcho, 0, 100 },        { "Time", kDevEcho, 3, 7 },
+    { "Echo", kDevMix, 0, 100 },        { "Time", kDevEcho, 3, 7 },
     { "Feedback", kDevEcho, 40, 100 },  { "Tone", kDevEcho, 60, 100 },
     { "Rate", kDevMotion, 30, 100 },    { "Depth", kDevMotion, 0, 100 },
     { "Type", kDevMotion, 0, 6 },       { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
@@ -264,9 +260,10 @@ constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",    "Filte
 constexpr int kGrainPool = 64;
 
 // The order the chain pages come in, which is the order the sound runs through them.
-constexpr Device kChainOrder[kDeviceCount] = { kDevTape,   kDevGrain,   kDevGrain2,
-                                               kDevFilter, kDevFilter2, kDevColor,
-                                               kDevEcho,   kDevMotion,  kDevMix };
+// The echo isn't one of them any more: it's a shared effect the loops send to, like Space.
+constexpr int kChainCount = 8;
+constexpr Device kChainOrder[kChainCount] = { kDevTape,    kDevGrain, kDevGrain2, kDevFilter,
+                                              kDevFilter2, kDevColor, kDevMotion, kDevMix };
 // A device with two pages is one stop on the chain: the first page of the two.
 inline Device chainGroup(Device d)
 {
@@ -275,9 +272,9 @@ inline Device chainGroup(Device d)
 inline Device chainStep(Device from, int step)
 {
     int at = 0;
-    while (at < kDeviceCount - 1 && kChainOrder[at] != from)
+    while (at < kChainCount - 1 && kChainOrder[at] != from)
         at++;
-    return kChainOrder[(at + step + kDeviceCount) % kDeviceCount];
+    return kChainOrder[(at + step + kChainCount) % kChainCount];
 }
 
 // Settings shared by all tracks (Engine::kSetGlobal).
@@ -306,6 +303,12 @@ enum Global : uint8_t
     kInputSource,
     kRadioFreq,  // the station, in units of 10 kHz: 9870 is 98.70 MHz
     kTrackCount, // how many of the four loops are in use, 1..4
+    // The shared echo, which the loops send to and which runs on into Space.
+    kSharedEchoTime,     // 0..7: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4, 1 bar
+    kSharedEchoFeedback, // 0..100
+    kSharedEchoTone,     // 0..100: how dark each repeat gets
+    kEchoWash,           // 0..100: how much of the echo goes on into the reverb
+    kSpaceShimmer,       // 0..100: the reverb feeding itself an octave up
     kGlobalCount
 };
 
@@ -336,6 +339,11 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Source", 0, 0, 1 },
     { "Station", 8750, 7600, 10800 },
     { "Loops", 4, 1, 4 },
+    { "Time", 3, 0, 7 },
+    { "Feedback", 40, 0, 100 },
+    { "Tone", 60, 0, 100 },
+    { "Wash", 30, 0, 100 },
+    { "Shimmer", 0, 0, 100 },
 };
 
 // -- step locks --------------------------------------------------------------------------------

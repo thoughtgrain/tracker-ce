@@ -237,6 +237,13 @@ void formatGlobal(Global id, int value, char* out, int size)
     switch (id)
     {
         case kTempo: snprintf(out, size, "%d", value); break;
+        case kSharedEchoTime:
+        {
+            static const char* const kTimes[] = { "1/16", "1/8", "3/16", "1/4",
+                                                  "3/8",  "1/2", "3/4",  "1 bar" };
+            snprintf(out, size, "%s", kTimes[value & 7]);
+            break;
+        }
         case kMetronome:
         case kMonitor: snprintf(out, size, "%s", value ? "On" : "Off"); break;
         case kLaneStyle:

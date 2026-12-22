@@ -1462,40 +1462,92 @@ void testColor()
 
 void testEchoAndMotion()
 {
-    printf("echo spread and low cut; motion shapes, sync and a second target\n");
-    // The echo alone: a click on both sides, then silence.
-    auto echo = [](float spread, float lowCut, double* left, double* right, double* late)
+    printf("the shared echo and shimmer; motion shapes, sync and links\n");
+    // The shared echo alone: a short tone goes in, then nothing. It gives back repeats only
+    // (not the tone itself), the same on both sides; more feedback keeps them going longer;
+    // and once they've died away it rests.
+    auto echo = [](float feedback, double* early, double* late, int* restedAt)
     {
         static int16_t line[Echo::kFrames * 2];
         memset(line, 0, sizeof(line));
         Echo e;
         e.init(line);
-        *left = *right = *late = 0.0;
-        for (int b = 0; b < 1400; b++)
+        *early = *late = 0.0;
+        *restedAt = -1;
+        double sides = 0.0, first = 0.0;
+        for (int b = 0; b < 6000; b++)
         {
-            float l[kBlock], r[kBlock];
+            float l[kBlock], r[kBlock], wl[kBlock], wr[kBlock];
             for (int i = 0; i < kBlock; i++)
                 l[i] = r[i] = b < 4 ? 0.5f * sinf(0.02f * (float)(b * kBlock + i)) : 0.0f;
-            e.set(b < 4 ? 1.0f : 0.0f, 8000.0f, 0.7f, 1.0f, spread, lowCut);
-            e.process(l, r);
-            for (int i = 0; i < kBlock && b >= 8; i++)
+            e.set(8000.0f, feedback, 1.0f);
+            const bool on = e.process(l, r, wl, wr);
+            if (!on && *restedAt < 0 && b > 8)
+                *restedAt = b;
+            for (int i = 0; i < kBlock; i++)
             {
-                *left += (double)l[i] * l[i];
-                *right += (double)r[i] * r[i];
-                if (b > 700)
-                    *late += (double)l[i] * l[i] + (double)r[i] * r[i];
+                const double power = (double)wl[i] * wl[i];
+                first += b < 4 ? power : 0.0;
+                *early += b < 700 ? power : 0.0;
+                *late += b >= 700 ? power : 0.0;
+                sides += std::fabs((double)wl[i] - wr[i]);
             }
         }
+        return first == 0.0 && sides == 0.0;
     };
-    double l0, r0, late0, l1, r1, late1, l2, r2, late2;
-    echo(0.0f, 0.0f, &l0, &r0, &late0);
-    CHECK(l0 > 0.0 && std::fabs(l0 - r0) < 0.01 * l0); // plain: the same on both sides
-    echo(1.0f, 0.0f, &l1, &r1, &late1);
-    printf("  spread: left %.2f right %.2f (plain %.2f each)\n", l1, r1, l0);
-    CHECK(l1 > 0.0 && r1 > 0.0 && std::fabs(l1 - r1) > 0.05 * (l1 + r1)); // the sides differ
-    echo(0.0f, 1.0f, &l2, &r2, &late2);
-    printf("  late repeats: %.4f plain, %.4f with low cut\n", late0, late2);
-    CHECK(late2 < 0.5 * late0); // the low tone is cut from the repeats as they go
+    double early0, late0, early1, late1;
+    int rest0, rest1;
+    const bool clean0 = echo(0.4f, &early0, &late0, &rest0);
+    const bool clean1 = echo(0.9f, &early1, &late1, &rest1);
+    printf("  echo: late repeats %.5f at feedback 40, %.5f at 90; rests after block %d and %d\n",
+           late0,
+           late1,
+           rest0,
+           rest1);
+    CHECK(clean0 && clean1 && early0 > 0.0 && late1 > 20.0 * late0);
+    CHECK(rest0 > 0 && rest1 > rest0);
+
+    // Shimmer: the reverb fed a 440 Hz burst. With Shimmer up its tail has the octave in it
+    // (880 Hz) many times over what it has without, and it stays bounded on a held tone.
+    auto shimmerTail = [](float shimmer, double* octave, double* peak)
+    {
+        static float fast[Space::kFastFloats], slow[Space::kMemoryFloats];
+        memset(fast, 0, sizeof(fast));
+        memset(slow, 0, sizeof(slow));
+        Space space;
+        space.init(fast, slow);
+        double re = 0.0, im = 0.0;
+        *peak = 0.0;
+        const double w440 = 2.0 * 3.14159265358979 * 440.0 / kSampleRate;
+        for (int b = 0; b < 3000; b++)
+        {
+            float in[kBlock], l[kBlock] = {}, r[kBlock] = {};
+            for (int i = 0; i < kBlock; i++)
+                in[i] = b < 2000 ? 0.5f * (float)std::sin(w440 * (b * kBlock + i)) : 0.0f;
+            space.set(0.8f, 0.2f, shimmer);
+            space.process(in, in, l, r, 1.0f);
+            for (int i = 0; i < kBlock; i++)
+            {
+                const double n = (double)(b * kBlock + i);
+                if (b >= 1000 && b < 2000)
+                {
+                    re += l[i] * std::cos(2.0 * w440 * n);
+                    im += l[i] * std::sin(2.0 * w440 * n);
+                }
+                *peak = std::fabs((double)l[i]) > *peak ? std::fabs((double)l[i]) : *peak;
+            }
+        }
+        *octave = std::sqrt(re * re + im * im);
+    };
+    double plain, plainPeak, bright, brightPeak;
+    shimmerTail(0.0f, &plain, &plainPeak);
+    shimmerTail(1.0f, &bright, &brightPeak);
+    printf("  shimmer: octave in the tail %.1f without, %.1f with; peaks %.2f and %.2f\n",
+           plain,
+           bright,
+           plainPeak,
+           brightPeak);
+    CHECK(bright > 10.0 * (plain + 1.0) && brightPeak < 3.0 * plainPeak + 1.0);
 
     // Motion's new shapes stay inside -1..1 and do what they say.
     Motion m;

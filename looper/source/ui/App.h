@@ -67,6 +67,7 @@ class App
     ChainPage chain_;
     SettingsPage input_;
     SettingsPage space_;
+    SettingsPage mod_;
     FilePage file_;
     BrowserPage browser_;
     CardSource sampleCard_;

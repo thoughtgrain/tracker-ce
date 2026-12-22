@@ -337,10 +337,9 @@ class Engine
         Filter filter;
         Ring resonators;
         Color color;
-        Echo echo;
         Motion motion[kModSlots];
         Rng rng;
-        float gainL = 0.0f, gainR = 0.0f, send = 0.0f, modSend = 0.0f;
+        float gainL = 0.0f, gainR = 0.0f, send = 0.0f, modSend = 0.0f, echoSend = 0.0f;
         float liveGain = 0.0f; // fades the input in and out of a live track's chain
         // A live track's rolling store: the last bar of input, kept in the (otherwise unused)
         // start of its tape and written over as the sound goes on, so the pads that need
@@ -411,6 +410,7 @@ class Engine
     uint32_t rescanCell_[kTracks] = {};
 
     Space space_;
+    Echo echo_; // one for all the loops, on a send, running on into the reverb
     float spaceFast_[Space::kFastFloats];
 
     int16_t* preview_ = nullptr;

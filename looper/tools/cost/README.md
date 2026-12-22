@@ -102,6 +102,19 @@ The second row is the modulators themselves and the sums the effects redo when a
 
 The first row was 152% before the reverb's short lines moved into the processor's RAM: 1,024 fewer SDRAM accesses a block.
 
+**What sharing the echo saved.** Each loop had its own echo; now there's one, on a send, running into the reverb. Before and after, same scenarios (the after figures include the reverb the echo washes into):
+
+| Scenario | Four echoes | One shared |
+| :--- | :--- | :--- |
+| 4 loops, all with echo | 41% | 35% |
+| 4 loops with Filter, Color, Echo, Motion and Space | 67% | 55% |
+| The same plus Wow and Mod | 98% | 86% |
+| Everything on, Grain too | 118% | 106% |
+| Everything on with Ring | 149% | 137% |
+| The load guard's floor (Ring and Grain off) | 99% | 87% |
+
+The tables above this one were measured before the change and are about 12 points high wherever the echo is on.
+
 **Is the sound the same?** I rendered one long session (four loops, every device, Wow, three tape speeds, ping-pong, slices, grains, an overdub, punches) through the engine before and after and compared all 3.35 million samples. The first 12,800 blocks are identical. After the reverb has rested and started again, 533 samples differ by one step of 16 bits: the old reverb kept working on a tail far below hearing, the new one stops, so what's left in its lines differs by less than a step. That's the one behaviour change.
 
 **Where that leaves it.** Four loops with the chain on fit. Everything on every loop at once still doesn't, by this estimate, and there's no single cause left: the cost is spread across Echo, Space, the tape read, Grain and Mod. The next gains are design choices (fewer grains, a cheaper reverb, Echo without interpolation when its time isn't moving), and they should wait for a real reading from the load log, because the model's SDRAM figure decides how much each is worth.

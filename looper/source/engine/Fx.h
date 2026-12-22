@@ -179,26 +179,18 @@ class Echo
     {
         line_ = memory;
     }
-    // spread and lowCut 0..1; at 0 both, the echo is the plain one
-    void set(float mix,
-             float delayFrames,
-             float feedback,
-             float tone,
-             float spread = 0.0f,
-             float lowCut = 0.0f);
-    void process(float* left, float* right);
-    bool idle() const { return mix_ <= 0.0f && target_ <= 0.0f && tail_ == 0; }
+    void set(float delayFrames, float feedback, float tone);
+    // in: the loops' sends, summed. wet: the repeats alone, written (not added). False when
+    // nothing has come in for longer than the repeats last: wet is silence and no work is done.
+    bool process(const float* inLeft, const float* inRight, float* wetLeft, float* wetRight);
 
   private:
     int16_t* line_ = nullptr;
     uint32_t write_ = 0;
     float delay_ = 11025.0f, wantDelay_ = 11025.0f;
-    float mix_ = 0.0f, target_ = 0.0f;
     float feedback_ = 0.0f, toneCoef_ = 1.0f;
     float lpL_ = 0.0f, lpR_ = 0.0f;
-    float spread_ = 0.0f, cutCoef_ = 0.0f, hpL_ = 0.0f, hpR_ = 0.0f;
-    void processWide(float* left, float* right);
-    uint32_t tail_ = 0; // blocks left to run after the mix reaches zero, so repeats die out
+    uint32_t quiet_ = 0xFFFFFFFFu, tail_ = 0; // blocks since anything came in; blocks it rings for
 };
 
 // Slow modulation source: one per track.
@@ -232,10 +224,11 @@ class Space
     // the two longer lines in the loop memory, which costs several times as much to reach.
     // Every line is read and written once a frame whatever its length, so this takes two
     // thirds of the reverb's slow accesses away for 28 KB.
-    static constexpr uint32_t kFastFloats = 211 + 337 + 3041 + 3539;
+    static constexpr uint32_t kShiftFloats = 2048; // the shimmer's window, a power of two: 46 ms
+    static constexpr uint32_t kFastFloats = 211 + 337 + 3041 + 3539 + kShiftFloats;
     static constexpr uint32_t kMemoryFloats = 16384;
     void init(float* fast, float* memory); // kFastFloats and kMemoryFloats floats, zeroed
-    void set(float size, float damp);
+    void set(float size, float damp, float shimmer = 0.0f); // all 0..1
     // in: the summed sends; out: the wet signal, added to left and right
     void process(const float* inLeft, const float* inRight, float* left, float* right, float gain);
 
@@ -249,6 +242,10 @@ class Space
     Line lines_[4];
     Line diffusers_[2];
     float feedback_ = 0.7f, damp_ = 0.3f;
+    // Shimmer: what the lines put out, read back an octave up and fed in again.
+    float* shift_ = nullptr;
+    uint32_t shiftAt_ = 0;
+    float shimmer_ = 0.0f, shimmerLp_ = 0.0f, shimmerOut_ = 0.0f;
     float lp_[4] = {};
     bool silent_ = true;
     uint32_t quiet_ = 0;

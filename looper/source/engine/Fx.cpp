@@ -428,86 +428,37 @@ void Color::process(float* left, float* right)
 }
 
 // -- Echo --------------------------------------------------------------------------------------
-void Echo::set(float mix, float delayFrames, float feedback, float tone, float spread, float lowCut)
+// One echo for all four loops, on a send. The line is 16-bit and each repeat goes through the
+// tone filter and a soft clip on its way back in, so repeats darken and round off the way a
+// tape echo's do: that's where its character is, and it's also what keeps it cheap.
+void Echo::set(float delayFrames, float feedback, float tone)
 {
-    target_ = mix;
     wantDelay_ = clampf(delayFrames, 64.0f, (float)(kFrames - 2 * kBlock));
     feedback_ = feedback * 0.95f;
     toneCoef_ = 0.05f + 0.95f * tone * tone;
-    spread_ = spread;
-    // A one-pole high-pass in the feedback, 20 Hz .. 2 kHz.
-    cutCoef_ =
-      lowCut > 0.001f ? 2.0f * kPi * 20.0f * pitchRatio(lowCut * 80.0f) / kSampleRate : 0.0f;
-    if (mix > 0.0f)
-        tail_ = 2400; // about 7 s of blocks: long enough for any feedback setting to fade
+    // How long the repeats take to fall 60 dB, in blocks, erring long: 6.9 / (1 - feedback)
+    // repeats is never fewer than the true count.
+    const float repeats = 6.9f / (1.0f - feedback_) + 1.0f;
+    const float blocks = repeats * wantDelay_ * (1.0f / kBlock);
+    tail_ = blocks > 30000.0f ? 30000u : (uint32_t)blocks + 2;
 }
 
-// The echo with Spread or Low cut up. The right side is read up to 20 ms early, so the
-// repeats open out across the stereo; the repeats cross sides by as much as Spread, until at
-// the top the sound goes in on the left and bounces; and Low cut thins what's fed back.
-void Echo::processWide(float* left, float* right)
+bool Echo::process(const float* inLeft, const float* inRight, float* wetLeft, float* wetRight)
 {
-    const float mixStep = (target_ - mix_) * (1.0f / kBlock);
-    constexpr float kScale = 1.0f / 32768.0f;
-    const float early = spread_ * 0.020f * kSampleRate;
-    const float cross = spread_, keep = 1.0f - spread_;
-    // Gathering both sides onto the left would make the echo louder: hold its level.
-    const float trim = 1.0f - 0.293f * spread_;
-    for (int i = 0; i < kBlock; i++)
+    bool heard = false;
+    for (int i = 0; i < kBlock && !heard; i += 8)
+        heard = inLeft[i] != 0.0f || inRight[i] != 0.0f;
+    if (heard)
+        quiet_ = 0;
+    else if (quiet_ < 0xFFFFFFFFu)
+        quiet_++;
+    if (line_ == nullptr || quiet_ > tail_)
     {
-        delay_ += (wantDelay_ - delay_) * 0.0004f;
-        float wet[2];
-        for (int side = 0; side < 2; side++)
-        {
-            float back = delay_ - (side == 1 ? early : 0.0f);
-            if (back < 32.0f)
-                back = 32.0f;
-            const float readAt = (float)write_ - back;
-            const int whole = (int)readAt - (readAt < 0.0f ? 1 : 0);
-            const float frac = readAt - (float)whole;
-            const uint32_t a = (uint32_t)whole & (kFrames - 1);
-            const uint32_t b = (a + 1) & (kFrames - 1);
-            float aL, aR, bL, bR;
-            loadFrame(line_ + 2 * a, aL, aR);
-            loadFrame(line_ + 2 * b, bL, bR);
-            wet[side] =
-              side == 0 ? (aL + (bL - aL) * frac) * kScale : (aR + (bR - aR) * frac) * kScale;
-        }
-        lpL_ += toneCoef_ * (wet[0] - lpL_);
-        lpR_ += toneCoef_ * (wet[1] - lpR_);
-        hpL_ += cutCoef_ * (lpL_ - hpL_);
-        hpR_ += cutCoef_ * (lpR_ - hpR_);
-        const float backL = lpL_ - hpL_, backR = lpR_ - hpR_;
-        mix_ += mixStep;
-        const float inL = softClip((left[i] + cross * right[i]) * trim * mix_ +
-                                   (backL * keep + backR * cross) * feedback_);
-        const float inR =
-          softClip(right[i] * keep * trim * mix_ + (backR * keep + backL * cross) * feedback_);
-        storeFrame(line_ + 2 * write_, (int16_t)(inL * 32767.0f), (int16_t)(inR * 32767.0f));
-        write_ = (write_ + 1) & (kFrames - 1);
-        left[i] += wet[0];
-        right[i] += wet[1];
+        for (int i = 0; i < kBlock; i++)
+            wetLeft[i] = wetRight[i] = 0.0f;
+        lpL_ = lpR_ = 0.0f;
+        return false;
     }
-    mix_ = target_;
-}
-
-void Echo::process(float* left, float* right)
-{
-    if (line_ == nullptr)
-        return;
-    if (mix_ <= 0.0f && target_ <= 0.0f)
-    {
-        if (tail_ == 0)
-            return;
-        tail_--;
-    }
-    if (spread_ > 0.001f || cutCoef_ > 0.0f)
-    {
-        processWide(left, right);
-        return;
-    }
-    hpL_ = hpR_ = 0.0f;
-    const float mixStep = (target_ - mix_) * (1.0f / kBlock);
     constexpr float kScale = 1.0f / 32768.0f;
     for (int i = 0; i < kBlock; i++)
     {
@@ -521,23 +472,18 @@ void Echo::process(float* left, float* right)
         float aL, aR, bL, bR;
         loadFrame(line_ + 2 * a, aL, aR);
         loadFrame(line_ + 2 * b, bL, bR);
-        float wetL = (aL + (bL - aL) * frac) * kScale;
-        float wetR = (aR + (bR - aR) * frac) * kScale;
-
+        const float wetL = (aL + (bL - aL) * frac) * kScale;
+        const float wetR = (aR + (bR - aR) * frac) * kScale;
         lpL_ += toneCoef_ * (wetL - lpL_);
         lpR_ += toneCoef_ * (wetR - lpR_);
-        mix_ += mixStep;
-        // The input feeds the line scaled by the mix, so turning the mix down lets the
-        // repeats ring out instead of cutting them.
-        const float inL = softClip(left[i] * mix_ + lpL_ * feedback_);
-        const float inR = softClip(right[i] * mix_ + lpR_ * feedback_);
+        const float inL = softClip(inLeft[i] + lpL_ * feedback_);
+        const float inR = softClip(inRight[i] + lpR_ * feedback_);
         storeFrame(line_ + 2 * write_, (int16_t)(inL * 32767.0f), (int16_t)(inR * 32767.0f));
         write_ = (write_ + 1) & (kFrames - 1);
-
-        left[i] += wetL;
-        right[i] += wetR;
+        wetLeft[i] = wetL;
+        wetRight[i] = wetR;
     }
-    mix_ = target_;
+    return true;
 }
 
 // -- Motion ------------------------------------------------------------------------------------
@@ -607,16 +553,24 @@ void Space::init(float* fast, float* memory)
     for (int i = 0; i < 4; i++)
     {
         if (i == 2)
+        {
+            shift_ = next; // the shimmer's window comes after the two short lines
             next = memory;
+        }
         lines_[i] = { next, kLineLengths[i], 0 };
         next += kLineLengths[i];
     }
 }
 
-void Space::set(float size, float damp)
+void Space::set(float size, float damp, float shimmer)
 {
     feedback_ = 0.55f + 0.43f * size; // decay from about half a second to about twenty
     damp_ = 0.05f + 0.75f * damp;
+    // What comes out goes back in an octave up. The lines ring up a held sound by about
+    // 1 / (1 - feedback), so the share that goes back shrinks as the room grows: the octave
+    // then comes round at a little over half strength at most, which blooms and can't run
+    // away however long the reverb is.
+    shimmer_ = shimmer * shimmer * 0.5f * (1.0f - feedback_);
 }
 
 void Space::process(const float* inLeft, const float* inRight, float* left, float* right, float gain)
@@ -647,9 +601,19 @@ void Space::process(const float* inLeft, const float* inRight, float* left, floa
     // Each line is fed by a mix of all four (a Hadamard matrix): dense without building up.
     const float s = 0.5f * feedback_;
     float loudest = 0.0f;
+    // Shimmer. What the lines put out is written into a short window and read back by two
+    // heads moving at twice the speed, which is an octave up. A head that runs out of
+    // window jumps back, so the two are half a window apart and each fades to nothing
+    // where it jumps. Twice the speed lands on whole samples: no interpolation.
+    float* const shift = shift_;
+    uint32_t shiftAt = shiftAt_;
+    float shimmerLp = shimmerLp_, shimmerOut = shimmerOut_;
+    const float shimmer = shimmer_;
+    constexpr uint32_t kMask = kShiftFloats - 1;
+    constexpr float kFade = 2.0f / kShiftFloats;
     for (int i = 0; i < kBlock; i++)
     {
-        float in = (inLeft[i] + inRight[i]) * 0.5f;
+        float in = (inLeft[i] + inRight[i]) * 0.5f + shimmerOut;
         for (int d = 0; d < 2; d++)
         {
             Line& ap = diffusers[d];
@@ -677,6 +641,24 @@ void Space::process(const float* inLeft, const float* inRight, float* left, floa
                 line.pos = 0;
         }
         const float wetL = out[0] + out[2], wetR = out[1] + out[3];
+        if (shimmer > 0.0f)
+        {
+            shift[shiftAt & kMask] = (wetL + wetR) * 0.5f;
+            // How far behind the write head the first read head is: it closes by one a frame.
+            const uint32_t behind = kMask - (shiftAt & kMask);
+            const float near = (float)behind * kFade;
+            const float gain = near <= 1.0f ? near : 2.0f - near;
+            const float up = shift[(shiftAt - behind) & kMask] * gain +
+                             shift[(shiftAt - behind - kShiftFloats / 2) & kMask] * (1.0f - gain);
+            shiftAt++;
+            // The octave is bright: take the edge off before it goes round again.
+            shimmerLp += 0.45f * (up - shimmerLp);
+            shimmerOut = clampf(shimmerLp * shimmer, -2.0f, 2.0f);
+        }
+        else
+        {
+            shimmerOut = 0.0f;
+        }
         const float size = (wetL < 0.0f ? -wetL : wetL) + (wetR < 0.0f ? -wetR : wetR);
         loudest = size > loudest ? size : loudest;
         left[i] += wetL * gain;
@@ -689,6 +671,9 @@ void Space::process(const float* inLeft, const float* inRight, float* left, floa
     }
     diffusers_[0].pos = diffusers[0].pos;
     diffusers_[1].pos = diffusers[1].pos;
+    shiftAt_ = shiftAt;
+    shimmerLp_ = shimmerLp;
+    shimmerOut_ = shimmerOut;
 
     // The reverb used to run for 23 seconds after the last send whatever was left in it. On
     // the original Tracker that's a sixth of the processor for silence, so it now rests once
