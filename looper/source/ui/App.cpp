@@ -91,8 +91,12 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     if (Radio* radio = platform->getRadio())
         radio->enableLineInput(false);
     codec->setLineInLevel(0);
-    codec->setHeadphoneSource(Sgtl5000::kAudioOutput);
+    // The codec's output routing, set the way the tracker firmware sets it: what the looper
+    // plays goes through the codec's processor to the converter. Selecting the headphone
+    // source on its own (what was here before) points the converter at that processor
+    // without switching it on, and the outputs carry nothing but their own noise.
     codec->setMasterVolume(0.8f);
+    codec->enableHardwareProcessor(true);
     codec->setHeadphoneMuted(false);
 
     show(&home_);
