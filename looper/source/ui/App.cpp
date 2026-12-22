@@ -174,6 +174,16 @@ void App::render(const int16_t* input, int16_t* left, int16_t* right)
 // turning through the band doesn't send the radio a command for every station on the way.
 void App::updateInput()
 {
+    // The top half of the Input knob is the codec's own input gain, in its sixteen steps of
+    // 1.5 dB (up to +22.5 dB), set here because it's a slow I2C write. The radio comes in
+    // far below line level, and gain before the converter is cleaner than gain after it.
+    const int knob = ui_.globals[kInputGain];
+    const int level = knob > 50 ? (knob - 50) * 15 / 50 : 0;
+    if (level != codecLevel_)
+    {
+        codecLevel_ = level;
+        ui_.platform->getCodecAudio()->setLineInLevel(level);
+    }
     Radio* radio = ui_.platform->getRadio();
     if (radio == nullptr)
         return;

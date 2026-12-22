@@ -90,6 +90,7 @@ class App
     std::atomic<int> encoder_{ 0 };
 
     bool radioOn_ = false;
+    int codecLevel_ = 0;           // the codec input gain step last set, 0..15
     int tuned_ = -1, wanted_ = -1; // the station the radio is on, and the one last asked for
     uint32_t wantedMs_ = 0;
 

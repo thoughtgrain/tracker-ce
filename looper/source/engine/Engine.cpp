@@ -1884,7 +1884,10 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     }
 
     float inL[kBlock], inR[kBlock];
-    const float inputGain = (float)globals_[kInputGain].load() * 0.02f;
+    // Up to 50 the Input knob turns the input down here. Above 50 it's unity here and the
+    // panel raises the codec's own gain instead (App::updateInput).
+    const int inputKnob = globals_[kInputGain].load();
+    const float inputGain = inputKnob < 50 ? (float)inputKnob * 0.02f : 1.0f;
     int inputPeak = 0;
     if (input != nullptr)
     {

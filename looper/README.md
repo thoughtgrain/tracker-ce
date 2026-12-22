@@ -27,7 +27,7 @@ The simulated hardware is the Tracker+ board (that's what `platforms/host` model
 2. **System page → Card test.** It measures your card's read and write speed. One stereo track is 172 KB/s; the number tells you how many long tracks the card can feed.
 3. **CPU.** Four tracks with every device on is a lot of float maths for a 180 MHz Cortex-M4 reading from SDRAM. The System page has an **Audio load** row for this: how much of each audio block's time the looper used, averaged, and the worst block since you opened the page. Anything near 100% is a dropout. I'd read it with four loops playing, then with Grain on all four, then with a Mod send open. It reads 0% in the simulator, which doesn't model the processor's speed. Better than reading it: switch the **Log** on (next section) and send me the file.
 4. **Latency.** Input page → Latency moves overdubs earlier by the codec's round trip. It's 0 until someone measures it.
-5. **Input level.** Line in is set to the codec's lowest gain step. That may be too quiet.
+5. **Input level.** The Input knob (Input page) is unity at 50. Below that it turns the input down; above it, it raises the codec's own input gain in sixteen steps, up to +22.5 dB at 100. The first time on a real Tracker the radio was very quiet at 50, which is why the top half does that now.
 
 ### An estimate before anyone flashes it
 
