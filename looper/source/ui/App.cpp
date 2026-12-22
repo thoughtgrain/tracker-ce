@@ -253,6 +253,60 @@ void App::show(Page* page)
     }
 }
 
+// USB storage: the SD card appears on a computer as a drive, for samples and firmware. It is
+// the platform's own mass-storage mode, the one the tracker firmware uses. A card can only
+// have one owner, so first everything here lets go of it: the working files of long loops
+// are closed, and that is only possible when no loop has audio that lives on the card alone.
+void App::usbStart()
+{
+    FileSystem* fs = ui_.platform->getFileSystem();
+    Usb* usb = ui_.platform->getUsb();
+    if (usb == nullptr || !fs->isSdCardInserted())
+    {
+        ui_.say("No SD card");
+        return;
+    }
+    if (project_.busy() || log_.on())
+    {
+        ui_.say(log_.on() ? "Stop the load log first" : "Wait for the save or load to finish");
+        return;
+    }
+    for (int t = 0; t < kTracks; t++)
+    {
+        const TrackState state = engine_.track(t).state.load();
+        if (pager_.away(t) != 0 || state == TrackState::kRecording || state == TrackState::kLoading)
+        {
+            ui_.say(pager_.away(t) != 0 ? "A long loop is partly on the card: clear it first"
+                                        : "Finish recording first");
+            return;
+        }
+    }
+    pager_.setStore(nullptr);
+    pager_.forgetCard();
+    for (int t = 0; t < kTracks; t++)
+        reels_.discard(t);
+    usb->setClassState(Usb::ClassType::kStorage, true);
+    usb->reset();
+    usbOn_ = true;
+    show(&usb_);
+}
+
+void App::usbEnd()
+{
+    if (!usbOn_)
+        return;
+    Usb* usb = ui_.platform->getUsb();
+    usb->setClassState(Usb::ClassType::kStorage, false);
+    usb->reset();
+    // The computer may have changed anything: mount the card afresh before using it.
+    FileSystem* fs = ui_.platform->getFileSystem();
+    const bool mounted = fs->remount();
+    pager_.setStore(mounted && reels_.init(fs) ? &reels_ : nullptr);
+    usbOn_ = false;
+    ui_.say(mounted ? "The card is back" : "No SD card");
+    show(&file_);
+}
+
 void App::powerButton(int down)
 {
     gPower.store(down ? 1 : 2);
@@ -289,6 +343,14 @@ void App::update()
         ui_.platform->setPowerMode(false);
     }
     pager_.update(ui_.nowMs);
+    if (ui_.go == Ui::kGoUsb || ui_.go == Ui::kGoUsbEnd)
+    {
+        if (ui_.go == Ui::kGoUsb)
+            usbStart();
+        else
+            usbEnd();
+        ui_.go = Ui::kGoNowhere;
+    }
     if (ui_.go != Ui::kGoNowhere)
     {
         show(ui_.go == Ui::kGoMidi
@@ -296,11 +358,13 @@ void App::update()
                : (ui_.go == Ui::kGoInput ? static_cast<Page*>(&input_) : &browser_));
         ui_.go = Ui::kGoNowhere;
     }
-    const bool busy = project_.update();
-    if (page_ == &browser_ && !busy)
+    // While a computer has the card, nothing that reads or writes it runs.
+    const bool busy = usbOn_ ? false : project_.update();
+    if (page_ == &browser_ && !busy && !usbOn_)
         browser_.update(ui_);
     updateInput();
-    log_.update(ui_, &pager_, page_->title());
+    if (!usbOn_)
+        log_.update(ui_, &pager_, page_->title());
 
     // While a save, load or copy runs the panel is locked: the engine only promises a loop
     // stays where it is in memory while nobody records or undoes on it.
@@ -347,6 +411,15 @@ void App::update()
 // -- the panel ---------------------------------------------------------------------------------
 void App::handleButton(Button button, bool down)
 {
+    // While a computer has the card only this page's End key and the loops' own keys work:
+    // every other page reads the card or leads to one that does.
+    if (usbOn_ && button > kKey8 && button != kBtnRec && button != kBtnPlay && button != kBtnUp &&
+        button != kBtnDown && button != kBtnShift)
+    {
+        if (down)
+            ui_.say("Press End to take the card back first");
+        return;
+    }
     if (button <= kKey8)
     {
         if (!page_->key(ui_, button, down) && down)

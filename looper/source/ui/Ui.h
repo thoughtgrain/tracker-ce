@@ -133,7 +133,9 @@ struct Ui
         kGoNowhere,
         kGoMidi,
         kGoInput,
-        kGoSamples
+        kGoSamples,
+        kGoUsb,
+        kGoUsbEnd
     };
     Go go = kGoNowhere;
     bool blink(uint32_t periodMs) const { return (nowMs % periodMs) < periodMs / 2; }

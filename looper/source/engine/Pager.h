@@ -47,6 +47,9 @@ class Pager
     // `store` may be nullptr: no card, no paging, and the engine behaves as it does alone.
     void init(Engine* engine, ReelStore* store);
     void setStore(ReelStore* store);
+    // Forget every copy on the card. Only right when nothing is away(): the card is about
+    // to be handed to a computer, and what it holds afterwards can't be trusted.
+    void forgetCard();
     bool enabled() const { return store_ != nullptr; }
 
     // Main loop, every pass. True if it read or wrote the card.

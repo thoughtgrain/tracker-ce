@@ -69,6 +69,10 @@ class App
     SettingsPage space_;
     SettingsPage mod_;
     SettingsPage sync_;
+    UsbPage usb_;
+    bool usbOn_ = false; // the card is with a computer: nothing here may touch it
+    void usbStart();
+    void usbEnd();
     MidiLink midi_;
     FilePage file_;
     BrowserPage browser_;

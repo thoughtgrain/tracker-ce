@@ -29,6 +29,18 @@ class FilePage final : public Page
     bool confirm(Ui&, int what, const char* ask);
 };
 
+// While the SD card is handed to a computer over USB. The looper keeps its hands off the
+// card until this page is left with End.
+class UsbPage final : public Page
+{
+  public:
+    const char* title() const override { return "USB"; }
+    bool key(Ui&, int index, bool down) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+};
+
 // What the machine is doing, and the way back to the tracker firmware.
 class SystemPage final : public Page
 {

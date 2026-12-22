@@ -28,6 +28,11 @@ void Pager::setStore(ReelStore* store)
     engine_->setPaging(store != nullptr);
 }
 
+void Pager::forgetCard()
+{
+    memset(onCard_, 0, sizeof(onCard_));
+}
+
 bool Pager::reverse(int track) const
 {
     return engine_->track(track).backward.load(std::memory_order_relaxed);

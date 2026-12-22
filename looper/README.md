@@ -117,6 +117,22 @@ Pad lights mean one thing each: off is nothing there, dim is there and idle, lit
 
 **The first loop sets the bar.** With the metronome off, whatever you record becomes 1, 2, 4… bars at a playable tempo. With it on, you get a one-bar count-in and whole-bar takes at the tempo you set. Every later take is rounded to the nearest whole bar and keeps recording up to the bar line if you press early, so loops can't drift: there is one clock, and a loop's position is derived from it.
 
+## USB: samples and firmware without taking the card out
+
+**File → USB** hands the SD card to a computer as a drive, over the Tracker's USB port. Copy samples anywhere on the card, put a firmware `.ptf` in `/Firmware`, eject the card on the computer, then press **End**. This is the platform's own mass-storage mode, the one the tracker firmware uses for its file transfer; the looper only decides when it's safe to start and stop it.
+
+A card can have one owner at a time, so while the computer has it:
+
+- Loops that are in memory keep playing, and Rec, Play and the pads still work.
+- Saving, loading, the sample browser and the load log wait. The other page keys say so.
+- It won't start while a loop is so long that part of it lives on the card, while a take is being recorded, or while a save or load is running. It says which.
+
+When you press End the card is mounted afresh, since the computer may have changed anything on it.
+
+**Updating the firmware from the looper.** Config → the list on the right shows the `.ptf` files in `/Firmware`; pick one and press Flash twice. That's how you move to a newer looper build or back to the tracker firmware. The looper refuses a file whose name is over 31 characters, because the bootloader can't find those and flashes something else instead. So the whole update can be done over the cable: File → USB, copy the new `.ptf`, eject, End, Config, Flash.
+
+Not tried on a real Tracker yet: the simulator has no USB port.
+
 ## MIDI
 
 On the jack and on USB, both ways. The settings are on the MIDI page (S.Rec twice, or System → MIDI).

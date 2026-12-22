@@ -61,6 +61,11 @@ bool FilePage::key(Ui& ui, int index, bool down)
         ui.go = Ui::kGoSamples;
         return true;
     }
+    if (index == 5)
+    {
+        ui.go = Ui::kGoUsb;
+        return true;
+    }
     if (!project_->cardPresent())
     {
         ui.say("No SD card");
@@ -170,9 +175,47 @@ void FilePage::labels(Ui& ui, char text[8][14], bool lit[8])
     copyLabel(text[3], armed_ == 4 && live ? "Sure?" : "New");
     lit[3] = armed_ == 4 && live;
     copyLabel(text[4], "Samples");
+    copyLabel(text[5], "USB");
 }
 
 void FilePage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    loopLeds(ui, level);
+}
+
+// -- USB ---------------------------------------------------------------------------------------
+bool UsbPage::key(Ui& ui, int index, bool down)
+{
+    if (down && index == 7)
+        ui.go = Ui::kGoUsbEnd;
+    return index == 7;
+}
+
+void UsbPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    g.colour(colour::kWhite);
+    g.text(kFontLight17, 400, 150, "The SD card is on your computer", kCentre);
+    g.colour(colour::kText);
+    g.text(kFontRegular14,
+           400,
+           196,
+           "Samples go anywhere on the card. Firmware goes in /Firmware.",
+           kCentre);
+    g.text(
+      kFontRegular14, 400, 222, "Loops in memory keep playing. Saving and loading wait.", kCentre);
+    g.colour(colour::kMid);
+    g.text(
+      kFontRegular14, 400, 270, "Eject the card on the computer first, then press End.", kCentre);
+}
+
+void UsbPage::labels(Ui&, char text[8][14], bool lit[8])
+{
+    copyLabel(text[7], "End");
+    lit[7] = true;
+}
+
+void UsbPage::leds(Ui& ui, uint8_t level[kTracks][8])
 {
     loopLeds(ui, level);
 }
@@ -265,6 +308,13 @@ bool SystemPage::key(Ui& ui, int index, bool down)
     if (count_ == 0)
     {
         ui.say("No .ptf files in /Firmware on the card");
+        return true;
+    }
+    // The bootloader reads the name into 32 bytes. A longer one it can't find, and it then
+    // flashes some other firmware from the card: that happened on the first hardware test.
+    if (strlen(firmware_[selected_]) > 31)
+    {
+        ui.say("That file's name is over 31 characters: shorten it first");
         return true;
     }
     if (armed_ && ui.nowMs - armedMs_ < 3000)
