@@ -937,6 +937,35 @@ void ChainPage::draw(Ui& ui)
                 g.colour(colour::kAmber);
                 g.rect(x + 4, top + 8 + tall - high, 3, high - low > 2 ? high - low : 2);
                 g.rect(x + 2, top + 8 + tall - live - 1, 13, 3);
+                // Which of the four are on it: their numbers on a dark chip at the top of
+                // the bar, so they read whether the bar behind is filled or not.
+                char who[2 * kModSlots] = "";
+                int n = 0;
+                for (int m = 0; m < kModSlots; m++)
+                {
+                    if (ui.mods[ui.track][m][id] == 0)
+                        continue;
+                    if (n > 0)
+                        who[n++] = ' ';
+                    who[n++] = (char)('1' + m);
+                }
+                who[n] = 0;
+                const int wide = g.textWidth(kFontRegular12, who) + 26;
+                g.colour(colour::kBlack);
+                g.rect(x + kBarInset, top + 8, wide, 18);
+                g.colour(colour::kAmber);
+                g.text(kFontRegular12, x + kBarInset + 4, top + 10, "M");
+                g.text(kFontRegular12, x + kBarInset + 18, top + 10, who);
+            }
+            if (held_ == c && modulatable(id))
+            {
+                // Its key is held: the encoder is setting this modulator's depth on it. Said
+                // on the bar in white, over the numbers, linked yet or not.
+                snprintf(text, sizeof(text), "Mod %d %+d", slot_ + 1, ui.mods[ui.track][slot_][id]);
+                g.colour(colour::kBlack);
+                g.rect(x + kBarInset, top + 8, kBarWidth, 18);
+                g.colour(colour::kWhite);
+                g.text(kFontRegular12, x + kBarInset + 4, top + 10, text);
             }
             continue;
         }
