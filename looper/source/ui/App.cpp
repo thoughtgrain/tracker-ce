@@ -44,7 +44,10 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     // fonts once, then one lane's waveform picture.
     uint8_t* scratch = memory;
     static_assert(Gfx::kScratchBytes >= HomePage::kScratchBytes + SystemPage::kTestBlock, "scratch too small");
-    const uint32_t scratchBytes = (Gfx::kScratchBytes + 3) & ~3u;
+    // Then the sample browser's: one slice of a file being decoded, and the folder list.
+    uint8_t* browse = memory + ((Gfx::kScratchBytes + 3) & ~3u);
+    const uint32_t scratchBytes = ((Gfx::kScratchBytes + 3) & ~3u) +
+                                  ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u);
     engine_.init(memory + scratchBytes, bytes - scratchBytes);
 
     gfx_.init(platform->getDisplayDriver(), platform->getTimer(), scratch);
@@ -57,7 +60,10 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     ui_.platform = platform;
     ui_.reset();
     pager_.init(&engine_, reels_.init(platform->getFileSystem()) ? &reels_ : nullptr);
-    project_.init(&ui_, platform->getFileSystem(), &pager_);
+    sampleCard_.init(platform->getFileSystem());
+    sample_.init(&sampleCard_, browse);
+    browser_.init(&project_, &sample_, browse + SampleFile::kWorkBytes);
+    project_.init(&ui_, platform->getFileSystem(), &pager_, &sample_);
     system_.setPager(&pager_);
     log_.init("Tracker Looper " LOOPER_VERSION,
               (bytes - scratchBytes - Engine::reservedBytes()) / 4);
@@ -202,6 +208,8 @@ void App::update()
     }
     pager_.update(ui_.nowMs);
     const bool busy = project_.update();
+    if (page_ == &browser_ && !busy)
+        browser_.update(ui_);
     updateInput();
     log_.update(ui_, &pager_, page_->title());
 
@@ -334,7 +342,7 @@ void App::handleButton(Button button, bool down)
 
         case kBtnInsert: later("Inserting into a loop"); break;
         case kBtnPerform: show(&perform_); break;
-        case kBtnSampleLoad: later("Loading a WAV into a track"); break;
+        case kBtnSampleLoad: show(&browser_); break;
         case kBtnSamplePlay: later("One-shot samples"); break;
         default: break;
     }

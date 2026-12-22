@@ -7,7 +7,9 @@
 #ifndef LOOPER_APP_H_
 #define LOOPER_APP_H_
 
+#include "BrowserPage.h"
 #include "CardReels.h"
+#include "CardSource.h"
 #include "Pages.h"
 #include "Project.h"
 #include "StepPages.h"
@@ -66,6 +68,9 @@ class App
     SettingsPage input_;
     SettingsPage space_;
     FilePage file_;
+    BrowserPage browser_;
+    CardSource sampleCard_;
+    SampleFile sample_;
     SystemPage system_;
     StepsPage steps_;
     uint32_t audioSum_ = 0;

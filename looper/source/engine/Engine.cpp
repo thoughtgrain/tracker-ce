@@ -54,7 +54,8 @@ static uint32_t modBytes()
 
 uint32_t Engine::reservedBytes()
 {
-    return kTracks * kPeakCells + kTracks * kEchoBytes + kSpaceBytes + modBytes();
+    return kTracks * kPeakCells + kTracks * kEchoBytes + kSpaceBytes + modBytes() +
+           kPreviewFrames * 4;
 }
 
 void Engine::init(uint8_t* memory, uint32_t bytes)
@@ -80,6 +81,11 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
     next += kSpaceBytes;
     mod_.init(next, modBytes(), 0x4D4F4421u);
     next += modBytes();
+    preview_ = reinterpret_cast<int16_t*>(next);
+    next += kPreviewFrames * 4;
+    previewWrite_.store(0);
+    previewRead_.store(0);
+    previewDrop_.store(false);
     pool_.init(next, bytes - reservedBytes());
 
     for (int i = 0; i < kTracks; i++)
@@ -2243,6 +2249,27 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     }
     click(outL, outR);
 
+    // A file being auditioned from the sample browser.
+    if (previewDrop_.load(std::memory_order_relaxed))
+    {
+        previewRead_.store(previewWrite_.load());
+        previewDrop_.store(false);
+    }
+    const uint32_t previewAt = previewRead_.load(std::memory_order_relaxed);
+    uint32_t previewHave = previewWrite_.load(std::memory_order_acquire) - previewAt;
+    if (previewHave != 0)
+    {
+        if (previewHave > (uint32_t)kBlock)
+            previewHave = kBlock;
+        for (uint32_t i = 0; i < previewHave; i++)
+        {
+            const int16_t* frame = preview_ + 2 * ((previewAt + i) & (kPreviewFrames - 1));
+            outL[i] += (float)frame[0] * (0.7f / 32768.0f);
+            outR[i] += (float)frame[1] * (0.7f / 32768.0f);
+        }
+        previewRead_.store(previewAt + previewHave, std::memory_order_release);
+    }
+
     const float masterLevel = (float)globals_[kMasterLevel].load() * 0.0125f;
     const float master = masterLevel * masterLevel;
     int outputPeak = 0;
@@ -2273,6 +2300,25 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     const uint8_t out8 = (uint8_t)(outputPeak >> 7);
     outputPeak_ = out8 > outputPeak_ ? out8 : (uint8_t)(outputPeak_ - (outputPeak_ >> 4) - (outputPeak_ ? 1 : 0));
     publish();
+}
+
+uint32_t Engine::previewWrite(const int16_t* frames, uint32_t count)
+{
+    // A stop that hasn't happened yet would throw these away with the rest.
+    if (preview_ == nullptr || previewDrop_.load())
+        return 0;
+    const uint32_t at = previewWrite_.load(std::memory_order_relaxed);
+    const uint32_t room = kPreviewFrames - (at - previewRead_.load(std::memory_order_acquire));
+    if (count > room)
+        count = room;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        int16_t* frame = preview_ + 2 * ((at + i) & (kPreviewFrames - 1));
+        frame[0] = frames[2 * i];
+        frame[1] = frames[2 * i + 1];
+    }
+    previewWrite_.store(at + count, std::memory_order_release);
+    return count;
 }
 
 void Engine::publish()

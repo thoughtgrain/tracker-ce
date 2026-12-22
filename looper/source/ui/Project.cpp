@@ -26,11 +26,12 @@ uint32_t get32(const uint8_t* at)
 }
 } // namespace
 
-void Project::init(Ui* ui, FileSystem* fs, Pager* pager)
+void Project::init(Ui* ui, FileSystem* fs, Pager* pager, SampleFile* sample)
 {
     ui_ = ui;
     fs_ = fs;
     pager_ = pager;
+    sample_ = sample;
 }
 
 bool Project::cardPresent() const
@@ -72,13 +73,31 @@ bool Project::tracksQuiet() const
     return true;
 }
 
-void Project::finish(const char* message)
+void Project::closeSource()
 {
     if (file_ != nullptr)
-    {
         fs_->closeFile(file_);
-        file_ = nullptr;
+    file_ = nullptr;
+    if (importing_)
+        sample_->close();
+}
+
+void Project::skipTrack(const char* why)
+{
+    closeSource();
+    if (importing_)
+    {
+        finish(why);
+        return;
     }
+    skipped_++;
+    nextLoadTrack();
+}
+
+void Project::finish(const char* message)
+{
+    closeSource();
+    importing_ = false;
     phase_ = kIdle;
     status_[0] = 0;
     ui_->say(message);
@@ -519,6 +538,72 @@ bool Project::copyTrack(int from)
     return true;
 }
 
+// -- a sample into a loop ----------------------------------------------------------------------
+uint32_t Project::importLength(uint32_t frames, int track, bool wholeBars) const
+{
+    const Engine& engine = *ui_->engine;
+    const uint32_t bar = engine.view().barFrames.load();
+    bool others = false;
+    for (int t = 0; t < kTracks; t++)
+        others = others || (t != track && engine.track(t).length.load() > 0);
+    // With nothing else running the sample is the bar, as a first take would be.
+    if (wholeBars && others && bar >= kMinTakeFrames)
+    {
+        uint32_t bars = (uint32_t)(((uint64_t)frames + bar / 2) / bar);
+        const uint32_t most = kMaxFrames / bar;
+        bars = bars < 1 ? 1 : (bars > most ? most : bars);
+        if (bars >= 1)
+            return bars * bar;
+    }
+    return frames > kMaxFrames ? kMaxFrames : frames;
+}
+
+bool Project::importSample(const char* path, int track, bool wholeBars)
+{
+    if (busy() || !cardPresent() || track < 0 || track >= kTracks)
+        return false;
+    if (!tracksQuiet())
+    {
+        ui_->say("Finish the take first");
+        return false;
+    }
+    if (!sample_->open(path))
+    {
+        ui_->say("Not a WAV the looper can read");
+        return false;
+    }
+    if (sample_->info().frames < kMinTakeFrames)
+    {
+        sample_->close();
+        ui_->say("Too short to be a loop");
+        return false;
+    }
+    Engine& engine = *ui_->engine;
+    importing_ = true;
+    track_ = track;
+    total_ = importLength(sample_->info().frames, track, wholeBars);
+    cursor_ = 0;
+    doneFrames_ = 0;
+    allFrames_ = total_;
+    loadedBar_ = 0;
+    pending_ = kNoChunk;
+    if (engine.track(track).state.load() == TrackState::kEmpty)
+    {
+        engine.post(Engine::kAdopt, (uint8_t)track);
+        phase_ = kLoadWaitReserve;
+        retryAtMs_ = ui_->nowMs + 250;
+        waitUntilMs_ = ui_->nowMs + 4000;
+    }
+    else
+    {
+        engine.post(Engine::kClear, (uint8_t)track);
+        phase_ = kImportWaitEmpty;
+        waitUntilMs_ = ui_->nowMs + 3000;
+    }
+    snprintf(status_, sizeof(status_), "Loading into loop %d", track + 1);
+    return true;
+}
+
 bool Project::remove(int slot)
 {
     if (busy() || !cardPresent())
@@ -624,10 +709,7 @@ bool Project::update()
             }
             else if (now > waitUntilMs_)
             {
-                fs_->closeFile(file_);
-                file_ = nullptr;
-                skipped_++;
-                nextLoadTrack();
+                skipTrack("The loop wouldn't take the sample");
             }
             else if (now > retryAtMs_)
             {
@@ -647,17 +729,16 @@ bool Project::update()
                     // none has for this long, there's no card room or no card.
                     if (now > waitUntilMs_)
                     {
-                        fs_->closeFile(file_);
-                        file_ = nullptr;
                         engine.post(Engine::kLoaded, (uint8_t)track_, 0, 0); // too short: clears it
-                        skipped_++;
-                        nextLoadTrack();
+                        skipTrack("Not enough memory or card room for that sample");
                     }
                     break;
                 }
                 const uint32_t n = total_ - cursor_ < kChunkFrames ? total_ - cursor_ : kChunkFrames;
                 int16_t* memory = engine.chunkMemory(chunk);
-                const int32_t got = fs_->readFile(memory, n * 4, file_);
+                // A sample comes through the converter, and past its end is silence.
+                const int32_t got = importing_ ? (int32_t)sample_->read(memory, n) * 4
+                                               : fs_->readFile(memory, n * 4, file_);
                 const uint32_t have = got > 0 ? (uint32_t)got : 0;
                 memset((uint8_t*)memory + have, 0, kChunkBytes - have);
                 // The lane's picture, drawn from the audio while it's here.
@@ -687,8 +768,7 @@ bool Project::update()
             pending_ = kNoChunk;
             if (cursor_ >= total_)
             {
-                fs_->closeFile(file_);
-                file_ = nullptr;
+                closeSource();
                 phase_ = kLoadFinish;
             }
             break;
@@ -696,6 +776,12 @@ bool Project::update()
         case kLoadFinish:
             if (engine.queueRoom() > 8 && engine.post(Engine::kLoaded, (uint8_t)track_, (int32_t)total_, (int32_t)loadedBar_))
             {
+                if (importing_)
+                {
+                    phase_ = kImportStart;
+                    waitUntilMs_ = now + 2000;
+                    break;
+                }
                 loadedTrack_[track_] = true;
                 nextLoadTrack();
             }
@@ -741,6 +827,31 @@ bool Project::update()
             }
             break;
         }
+
+        case kImportWaitEmpty:
+            if (engine.track(track_).state.load() == TrackState::kEmpty)
+            {
+                engine.post(Engine::kAdopt, (uint8_t)track_);
+                phase_ = kLoadWaitReserve;
+                retryAtMs_ = now + 250;
+                waitUntilMs_ = now + 4000;
+            }
+            else if (now > waitUntilMs_)
+            {
+                finish("The loop wouldn't clear");
+            }
+            break;
+
+        case kImportStart:
+            // In step with the bar clock already (kLoaded does that); it only has to play.
+            if (engine.track(track_).state.load() == TrackState::kStopped || now > waitUntilMs_)
+            {
+                engine.post(Engine::kPlayStop, (uint8_t)track_);
+                char text[64];
+                snprintf(text, sizeof(text), "Sample loaded into loop %d", track_ + 1);
+                finish(text);
+            }
+            break;
 
         case kCopyWaitReserve:
             if (engine.track(track_).state.load() == TrackState::kLoading)

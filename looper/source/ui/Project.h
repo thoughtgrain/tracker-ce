@@ -11,6 +11,7 @@
 #ifndef LOOPER_PROJECT_H_
 #define LOOPER_PROJECT_H_
 
+#include "SampleFile.h"
 #include "Ui.h"
 #include "engine/Pager.h"
 
@@ -23,12 +24,18 @@ class Project
   public:
     static constexpr int kSlots = 32;
 
-    void init(Ui* ui, FileSystem* fs, Pager* pager);
+    void init(Ui* ui, FileSystem* fs, Pager* pager, SampleFile* sample);
 
     // Each starts a job and returns false, with a hint on screen, if it can't.
     bool save(int slot);
     bool load(int slot);
     bool copyTrack(int from); // into the next empty track
+    // A WAV from anywhere on the card becomes the loop on `track`, replacing what's there.
+    // With `wholeBars` and other loops running, it's cut or padded with silence to the
+    // nearest whole number of bars; without, it keeps its own length and runs free.
+    bool importSample(const char* path, int track, bool wholeBars);
+    // How long a sample of `frames` would come out as a loop on `track`, by the same rules.
+    uint32_t importLength(uint32_t frames, int track, bool wholeBars) const;
     // Immediate.
     bool remove(int slot);
 
@@ -61,6 +68,8 @@ class Project
         kCopyWaitReserve,
         kCopyData,
         kCopySettings,
+        kImportWaitEmpty,
+        kImportStart,
     };
 
     void path(char* out, int size, int slot, const char* file) const;
@@ -71,10 +80,15 @@ class Project
     bool openWav(int slot, int track, uint32_t& frames);
     void nextSaveTrack();
     void nextLoadTrack();
+    void closeSource();
+    // A track of a load couldn't be filled: the next one, or for a sample, the end.
+    void skipTrack(const char* why);
 
     Ui* ui_ = nullptr;
     FileSystem* fs_ = nullptr;
     Pager* pager_ = nullptr;
+    SampleFile* sample_ = nullptr;
+    bool importing_ = false;
     uint16_t pending_ = kNoChunk; // a filled chunk the engine's queue had no room for yet
     Phase phase_ = kIdle;
     char status_[32] = "";

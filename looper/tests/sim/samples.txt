@@ -1,0 +1,34 @@
+# The sample browser: walk the card, hear a file, load two into loops, save the project.
+wait 400
+press sampleload
+wait 400
+screenshot samples-1-top.png
+press right
+wait 400
+screenshot samples-2-folder.png
+# A 48 kHz 24 bit file into loop 1: it sets the bar.
+press s1
+wait 4000
+# The mono kick, auditioned.
+press down
+press down
+wait 400
+press s2
+record 700 samples-preview.wav
+# Up a folder, and a 2 s pad into loop 2: padded out to the one bar loop 1 made.
+press left
+turn 10
+wait 400
+press s5
+screenshot samples-3-file.png
+press s1
+wait 4000
+press pattern
+wait 400
+screenshot samples-4-loops.png
+record 4000 samples-mix.wav
+press file
+turn 5
+wait 100
+press s1
+wait 5000

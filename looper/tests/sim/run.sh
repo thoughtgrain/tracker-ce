@@ -8,6 +8,8 @@
 # long.txt  records a loop longer than memory on a build with 4 MB, saves it, clears, loads
 #           it back and plays it, on a card with a real card's speed: the audio must have no
 #           holes anywhere.
+# samples.txt browses the card, auditions a WAV and loads two in different formats into
+#           loops: the project saved afterwards has to hold them at the right lengths.
 # locks.txt sets step locks and a scene, saves, clears, loads and saves again: the settings
 #           file has to hold them, and come out the same the second time.
 set -euo pipefail
@@ -15,7 +17,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 looper="$here/../.."
 out="${1:-$looper/build-test/sim}"
-mkdir -p "$out/card/Firmware" "$out/tour" "$out/long" "$out/locks"
+mkdir -p "$out/card/Firmware" "$out/tour" "$out/long" "$out/locks" "$out/samples" "$out/samples-card/Samples"
 echo placeholder > "$out/card/Firmware/Example_firmware.ptf"
 
 make -C "$looper/host" -j"$(nproc)" >/dev/null
@@ -34,6 +36,12 @@ mkdir -p "$out/tour/card"
 "$sim" --card "$out/locks.img" --headless --script "$here/locks.txt" --out "$out/locks"
 mkdir -p "$out/locks/card"
 "$sim" --extract-card "$out/locks.img" --to "$out/locks/card" >/dev/null
+
+python3 "$here/make_samples.py" "$out/samples-card/Samples"
+"$sim" --make-card "$out/samples.img" --from "$out/samples-card" --size 64 >/dev/null
+"$sim" --card "$out/samples.img" --headless --script "$here/samples.txt" --out "$out/samples"
+mkdir -p "$out/samples/card"
+"$sim" --extract-card "$out/samples.img" --to "$out/samples/card" >/dev/null
 
 "$small" --make-card "$out/long.img" --from "$out/card" --size 128 >/dev/null
 # A modest card, not an instant one: 4 MB/s reads, 2 MB/s writes, 0.3 ms a command and a
@@ -75,6 +83,33 @@ sounding(out + '/tour/mix.wav', 2.9)
 holes(out + '/long/long-play.wav', 41)             # the long loop, played from memory and card
 holes(out + '/long/card/Looper/05/track1.wav', 39)  # the project file a save wrote
 holes(out + '/long/long-loaded.wav', 41)           # the same loop after clear and load
+
+# The sample browser. Each sample is loud for the first half of every second and quiet for
+# the second, so the audio says whether it came in at the right speed: the 3 s break was
+# 48 kHz and has to be 3 s here; the 2 s pad was padded with silence to that one bar.
+def loaded(path, frames, seconds):
+    global failed
+    w = wave.open(path)
+    n = w.getnframes()
+    data = struct.unpack('<%dh' % (2 * n), w.readframes(n))
+    peak = lambda a, b: max(abs(x) for x in data[2 * int(a * 44100):2 * int(b * 44100)])
+    ok = n == frames and all(peak(s + 0.05, s + 0.45) > 15000 and 3000 < peak(s + 0.55, s + 0.95) < 8000 for s in range(seconds))
+    ok = ok and (seconds * 44100 >= n or peak(seconds + 0.05, n / 44100 - 0.05) == 0)
+    failed = failed or not ok
+    print('%s %s: %d frames' % ('ok  ' if ok else 'FAIL', path[len(out) + 1:], n))
+
+def heard(path):
+    global failed
+    w = wave.open(path)
+    n = w.getnframes()
+    ok = max(abs(x) for x in struct.unpack('<%dh' % (2 * n), w.readframes(n))) > 8000
+    failed = failed or not ok
+    print('%s %s: %s' % ('ok  ' if ok else 'FAIL', path[len(out) + 1:], 'sound' if ok else 'silent'))
+
+loaded(out + '/samples/card/Looper/06/track1.wav', 132300, 3)
+loaded(out + '/samples/card/Looper/06/track2.wav', 132300, 2)
+heard(out + '/samples/samples-preview.wav')
+heard(out + '/samples/samples-mix.wav')
 
 # The load log the tour switched on: a header, then rows that all have the header's columns,
 # one of them after the mark, and loops showing as playing.

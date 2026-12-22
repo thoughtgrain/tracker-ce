@@ -105,7 +105,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | File | Projects: 32 slots |
 | Config | System: card test, memory, the way back to the tracker firmware |
 
-S.Load, S.Play and Insert don't have their function yet. They say so on screen when pressed: no key does nothing silently.
+S.Load is the sample browser (below). S.Play and Insert don't have their function yet. They say so on screen when pressed: no key does nothing silently.
 
 Pad lights mean one thing each: off is nothing there, dim is there and idle, lit is on, bright is happening now, blinking is waiting for the bar line.
 
@@ -288,10 +288,36 @@ What it costs: a jump (pad strip, slice) to audio that's on the card plays a sho
 
 A project is a folder on the card, `/Looper/01` … `/Looper/32`: one stereo 16-bit WAV per track and a `project.txt` with every knob, step lock and scene. The WAVs are ordinary files: they open in a DAW and load as samples in the tracker firmware. Saving and loading run in slices while the loops keep playing.
 
+## Samples: S.Load
+
+S.Load opens the card. It's the Tracker's Sample Loader in the looper's terms: a WAV from any folder becomes a loop, and the other loops keep playing while it loads.
+
+| Control | What it does |
+| :--- | :--- |
+| Encoder, Up / Down | Move through the list: folders first, then WAVs, each in alphabetical order |
+| Right | Into the folder, or on a file, hear it |
+| Left, key 8 (Back) | Up one folder, with the cursor back on the folder you left |
+| Key 1 | Open the folder, or Load the file into the loop named under key 5. If that loop already holds something it asks twice |
+| Key 2 (Preview) | Play the file, or stop it |
+| Key 3 (Auto play) | Play each file as the cursor rests on it |
+| Key 4 (Fit) | Bars or Free (below) |
+| Key 5 (Into) | Which loop it loads into |
+
+It starts in `/Samples` if the card has one, which is where the tracker firmware keeps them, and remembers where you were. The right-hand side says what's under the cursor: length, rate, bit depth, mono or stereo, and what it would become as a loop.
+
+**What loads.** 8, 16, 24 and 32 bit PCM and 32 bit float, mono or stereo, at any sample rate, including the "extensible" header DAWs write for 24 bit files. The decoding is the tracker firmware's own: the looper compiles `core/FileManager/AudioDataUtilities.cpp` as it is, so a file that loads there loads here. The rest of the tracker's file manager is built around instruments and projects the looper doesn't have, so the browser, the WAV chunk walk and the change of sample rate are the looper's (`source/ui/BrowserPage.cpp`, `SampleFile.cpp`). I do the rate change myself for two reasons: the tracker converts a whole sample in memory and a loop can be minutes long, so it has to work a slice at a time without a click at each slice edge; and I used a tighter interpolation curve (Catmull-Rom). In the host test, a 48 kHz file of an 882 Hz tone comes out within 0.01 % of full scale of the tone itself; with the tracker's cubic it was 0.55 %.
+
+**Fit.** A sample is rarely a whole number of bars. With Fit on Bars and other loops running, it's cut or padded with silence to the nearest whole number of bars, so it stays in step. On Free it keeps its own length and drifts against the others, which is sometimes what you want. If nothing else is playing, the sample sets the bar, the same as a first take does. The longest loop is still 6 min 20 s; a longer file loads its start.
+
+**How it gets in.** The same way a project does: a chunk at a time, with the pager moving what doesn't fit in memory to the card, so a long file doesn't need to fit in RAM. A loaded sample is an ordinary loop afterwards: overdub it, reverse it, grain it, save it with the project.
+
+**Preview** plays straight to the output at a fixed level, after the loops and their effects, and nothing records it. It's fed from the card by the main loop through a 186 ms buffer, so if the card is busy paging long loops a preview can stutter; the loops themselves can't.
+
 ## What isn't here yet
 
 - MIDI (clock in and out, foot-switch actions), the mic and FM radio as sources, codec gain control.
-- The pages behind Perform, S.Load and S.Play.
+- The page behind S.Play.
+- In the sample browser: deleting or renaming files, and stretching a sample to the bar instead of cutting or padding it.
 - Editing in the one-loop view beyond what's there: trimming, moving the loop start, a cursor to place locks without leaving the page.
 - Steps finer than eighths. Eight a loop is coarse once a loop is more than a couple of bars; 16 and 32 with the strip as a window is the next step.
 - Morphing between scenes, and chaining them into an arrangement.
@@ -303,8 +329,9 @@ A project is a folder on the card, `/Looper/01` … `/Looper/32`: one stereo 16-
 ```
 looper/
   source/engine/   Engine (tracks, clock, record/overdub/undo), Fx, Pager, Params. No hardware, no heap.
-  source/ui/       Gfx (display lists), pages (StepPages: Note, FX and Scenes), App (the panel), Project, CardReels
+  source/ui/       Gfx (display lists), pages (StepPages: Note, FX and Scenes; BrowserPage: samples), App (the panel),
+                   Project, CardReels, SampleFile (a WAV as loop audio)
   source/app/      LooperMain: the Tracker interface platforms/mk66 links against
   host/            the simulator build (platforms/host with the looper in place of core/)
-  tests/           engine_test, pager_test, sim/ scripts
+  tests/           engine_test, pager_test, sample_test, sim/ scripts
 ```

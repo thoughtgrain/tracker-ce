@@ -133,6 +133,20 @@ class Engine
     // Main loop, every pass. True while there is still background work to do.
     bool service();
 
+    // -- auditioning a file (main loop writes, the interrupt plays) ---------------------------
+    // A ring the sample browser fills from the card and the output plays straight, after the
+    // loops and their effects and before the master level. Nothing records it.
+    static constexpr uint32_t kPreviewFrames = 8192; // 186 ms: a main-loop pass and more
+    // Frames of stereo taken, which is fewer than `count` when the ring is full.
+    uint32_t previewWrite(const int16_t* frames, uint32_t count);
+    uint32_t previewRoom() const
+    {
+        return kPreviewFrames - (previewWrite_.load() - previewRead_.load());
+    }
+    bool previewPlaying() const { return previewWrite_.load() != previewRead_.load(); }
+    // Throws away what's waiting. The interrupt does the dropping, at its next block.
+    void previewStop() { previewDrop_.store(true); }
+
     // Audio interrupt. `input` is kBlock interleaved stereo frames, or nullptr for silence.
     void render(const int16_t* input, int16_t* left, int16_t* right);
     // Audio interrupt: the most grains that may sound at once, all loops together. Whoever
@@ -350,6 +364,10 @@ class Engine
     uint32_t rescanCell_[kTracks] = {};
 
     Space space_;
+
+    int16_t* preview_ = nullptr;
+    std::atomic<uint32_t> previewWrite_{ 0 }, previewRead_{ 0 };
+    std::atomic<bool> previewDrop_{ false };
 
     // bar clock
     bool running_ = true;
