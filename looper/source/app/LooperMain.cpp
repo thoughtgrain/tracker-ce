@@ -7,6 +7,8 @@
 
 #include <cstring>
 
+void unmuteAudioOutByKey(); // platforms/*/source: the output stage's enable line
+
 #ifndef LOOPER_MEMORY_BYTES
 // The SDRAM is 16 MB; the platform keeps a few KB of it for USB audio.
 #define LOOPER_MEMORY_BYTES (0xFF0000u)
@@ -91,6 +93,11 @@ class LooperImpl final : public Tracker
 #endif
         gApp.init(platform, gMemory, sizeof(gMemory));
         gReady = true;
+        // The platform starts with the output stage switched off, so nothing thumps while
+        // the codec comes up, and leaves it to the firmware to switch on. The tracker
+        // firmware does that when its first screen is ready. Without this the looper runs
+        // and is silent on every output.
+        unmuteAudioOutByKey();
     }
     void update() override { gApp.update(); }
 
