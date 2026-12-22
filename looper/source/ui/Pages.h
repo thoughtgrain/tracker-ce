@@ -100,6 +100,7 @@ class ChainPage final : public Page
         followFx(ui);
     }
     Device device() const { return device_; }
+    static bool fxOwns(uint8_t kind, int param);
     bool onFx() const { return fx_ >= 0; }
     bool key(Ui&, int index, bool down) override;
     bool button(Ui&, Button, bool down) override;
@@ -118,11 +119,18 @@ class ChainPage final : public Page
     int8_t fx_ = -1;
     bool second_ = false;
     uint8_t kind_ = kFxOff; // what that slot holds on the selected loop
+    // The Grain pages' pad mode: the pads hold each loop's grains to an eighth of it.
+    bool pinMode_ = false;
+    int8_t pinned_[kTracks] = { -1, -1, -1, -1 };
+    bool pinLatched_[kTracks] = {};
     static Device fxDevice(uint8_t kind);
+    void applyPreset(Ui&, int track, int preset);
     static int fxKnobs(uint8_t kind);
     void drawMotion(Ui&, int top, int height);
     void drawLinks(Ui&, int top, int height);
     void drawGrains(Ui&, int top, int height);
+    void drawFilter(Ui&, int top, int height);
+    void drawTremolo(Ui&, int top, int height);
     // The Motion page's picture of the shapes that don't repeat: the wave, a sample a frame.
     static constexpr int kTrace = 172;
     int8_t trace_[kTrace] = {};
@@ -148,6 +156,7 @@ class SettingsPage final : public Page
     const char* title() const override { return title_; }
     bool key(Ui&, int index, bool down) override;
     bool encoder(Ui&, int delta) override;
+    bool strip(Ui&, int track, int step, bool down) override;
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
     bool values(Ui&, char text[8][14]) override;

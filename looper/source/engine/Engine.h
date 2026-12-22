@@ -119,6 +119,7 @@ class Engine
         kSceneClear,  // a = scene
         kSetPunch,    // track, a = PunchKind, b = its value 1..kPunchValues, or 0 for off
         kSetMod,      // track, a = modulator * kParamCount + Param, b = depth -100..100, 0 unlinks
+        kGrainPin,    // track, a = the eighth of the loop grains are taken from, or -1: the head
     };
 
     // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
@@ -333,6 +334,7 @@ class Engine
         uint8_t patternStep = 0;
         float grainClock = 0.0f;
         float warp = 0.0f, warpAim = 0.0f;
+        int8_t grainPin = -1; // an eighth of the loop the grains are held to, or -1
         int warpDue = 0;
         Filter filter;
         Ring resonators;

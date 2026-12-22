@@ -354,9 +354,16 @@ void App::update()
     }
     if (ui_.go != Ui::kGoNowhere)
     {
-        show(ui_.go == Ui::kGoMidi
-               ? static_cast<Page*>(&sync_)
-               : (ui_.go == Ui::kGoInput ? static_cast<Page*>(&input_) : &browser_));
+        Page* to = &browser_;
+        if (ui_.go == Ui::kGoMidi)
+            to = &sync_;
+        else if (ui_.go == Ui::kGoInput)
+            to = &input_;
+        else if (ui_.go == Ui::kGoTemplates)
+            to = &templates_;
+        else if (ui_.go == Ui::kGoFile)
+            to = &file_;
+        show(to);
         ui_.go = Ui::kGoNowhere;
     }
     // While a computer has the card, nothing that reads or writes it runs.
@@ -480,11 +487,24 @@ void App::handleButton(Button button, bool down)
             break;
         // The loop's two effects, in the order it runs through them.
         case kBtnFx1:
-            chain_.showFx(ui_, 0, page_ == &chain_);
-            show(&chain_);
-            break;
         case kBtnFx2:
-            chain_.showFx(ui_, 1, page_ == &chain_);
+            if (ui_.shift)
+            {
+                // Shift: the loop's two effects change places, knobs and all.
+                const int first = ui_.params[ui_.track][kFx1Type];
+                const int second = ui_.params[ui_.track][kFx2Type];
+                ui_.setParam(ui_.track, kFx1Type, kFxOff);
+                ui_.setParam(ui_.track, kFx2Type, first);
+                ui_.setParam(ui_.track, kFx1Type, second);
+                char text[48];
+                snprintf(text,
+                         sizeof(text),
+                         "Now %s, then %s",
+                         kFxNames[second % kFxKindCount],
+                         kFxNames[first % kFxKindCount]);
+                ui_.say(text);
+            }
+            chain_.showFx(ui_, button == kBtnFx1 ? 0 : 1, page_ == &chain_ && !ui_.shift);
             show(&chain_);
             break;
         case kBtnSong: show(&scenes_); break;

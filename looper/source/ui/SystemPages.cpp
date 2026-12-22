@@ -66,6 +66,11 @@ bool FilePage::key(Ui& ui, int index, bool down)
         ui.go = Ui::kGoUsb;
         return true;
     }
+    if (index == 6)
+    {
+        ui.go = Ui::kGoTemplates;
+        return true;
+    }
     if (!project_->cardPresent())
     {
         ui.say("No SD card");
@@ -176,6 +181,7 @@ void FilePage::labels(Ui& ui, char text[8][14], bool lit[8])
     lit[3] = armed_ == 4 && live;
     copyLabel(text[4], "Samples");
     copyLabel(text[5], "USB");
+    copyLabel(text[6], "Templates");
 }
 
 void FilePage::leds(Ui& ui, uint8_t level[kTracks][8])

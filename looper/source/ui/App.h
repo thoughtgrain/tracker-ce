@@ -16,6 +16,7 @@
 #include "Project.h"
 #include "StepPages.h"
 #include "SystemPages.h"
+#include "TemplatePage.h"
 
 #include <atomic>
 
@@ -87,6 +88,7 @@ class App
     PerformPage perform_;
     FocusPage focus_;
     EditPage edit_;
+    TemplatePage templates_;
     Page* page_ = nullptr;
 
     // Panel events wait here for the main loop. One writer at a time: the platform reports

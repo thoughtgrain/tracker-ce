@@ -1,5 +1,7 @@
 #include "Pages.h"
 
+#include "FxPresets.h"
+
 #include "Platform.h"
 
 #include <cmath>
@@ -502,15 +504,31 @@ void HomePage::draw(Ui& ui)
         }
 
         // Which devices of the chain are doing something: T G F C E M.
-        static const char kLetters[] = "TGFCEM";
+        // (Its two effects by name, in order, lit when they're doing something; then a
+        // mark for a tape that's been changed and one for modulators.)
+        static const char* const kShort[kFxKindCount] = { "-",    "Filt", "Grain", "Drive",
+                                                          "Reso", "Lofi", "Trem" };
+        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3 };
         bool active[6];
         chainActivity(ui.params[i], active);
-        active[5] = ui.modLinks(i) != 0;
-        for (int d = 0; d < 6; d++)
+        int at = 16;
+        for (int slot = 0; slot < 2; slot++)
         {
-            const char letter[2] = { kLetters[d], 0 };
-            g.colour(active[d] ? colour::kAmber : colour::kDim);
-            g.text(kFontRegular12, 16 + d * 14, y + 64, letter);
+            const uint8_t kind = ui.params[i][slot == 0 ? kFx1Type : kFx2Type] % kFxKindCount;
+            g.colour(kind != kFxOff && active[kLetterOf[kind]] ? colour::kAmber : colour::kDim);
+            g.text(kFontRegular12, at, y + 64, kShort[kind]);
+            at += g.textWidth(kFontRegular12, kShort[kind]) + 7;
+        }
+        if (active[0])
+        {
+            g.colour(colour::kAmber);
+            g.text(kFontRegular12, at, y + 64, "T");
+            at += 12;
+        }
+        if (ui.modLinks(i) != 0)
+        {
+            g.colour(colour::kAmber);
+            g.text(kFontRegular12, at, y + 64, "M");
         }
 
         // The loop as 64 rounded bars, eight to a step, each as tall as that slice is loud:
@@ -702,6 +720,40 @@ Device ChainPage::fxDevice(uint8_t kind)
     return kOf[kind % kFxKindCount];
 }
 
+bool ChainPage::fxOwns(uint8_t kind, int param)
+{
+    const Device first = fxDevice(kind), d = kParams[param].device;
+    return first != kDevNone && (d == first || (first == kDevGrain && d == kDevGrain2));
+}
+
+// One of the effect's eight starting points, on one loop: every knob of the effect back to
+// where it starts, then the few the preset moves.
+void ChainPage::applyPreset(Ui& ui, int track, int preset)
+{
+    const uint8_t kind = ui.params[track][fx_ == 0 ? kFx1Type : kFx2Type] % kFxKindCount;
+    if (kind == kFxOff)
+    {
+        ui.say("Choose an effect for this slot first");
+        return;
+    }
+    const FxPreset& chosen = kFxPresetTable[kind][preset % kFxPresets];
+    for (int p = 0; p < kParamCount; p++)
+    {
+        if (fxOwns(kind, p))
+            ui.setParam(track, (Param)p, kParams[p].def);
+    }
+    for (const auto& one : chosen.set)
+    {
+        if (one.param == kEnd)
+            break;
+        if (fxOwns(kind, one.param))
+            ui.setParam(track, (Param)one.param, one.value);
+    }
+    char text[48];
+    snprintf(text, sizeof(text), "%s: %s on loop %d", kFxNames[kind], chosen.name, track + 1);
+    ui.say(text);
+}
+
 // How many knobs an effect has: more than six is two pages.
 int ChainPage::fxKnobs(uint8_t kind)
 {
@@ -795,6 +847,22 @@ bool ChainPage::key(Ui& ui, int index, bool down)
         held_ = (int8_t)index;
         return true;
     }
+    if (fx_ >= 0 && kind_ == kFxGrain && index == 6 && count <= 6)
+    {
+        pinMode_ = !pinMode_;
+        if (!pinMode_)
+        {
+            for (int t = 0; t < kTracks; t++)
+            {
+                pinned_[t] = -1;
+                pinLatched_[t] = false;
+                ui.engine->post(Engine::kGrainPin, (uint8_t)t, -1);
+            }
+        }
+        ui.say(pinMode_ ? "Pads place the grains. Shift and a pad holds them there"
+                        : "Grains follow the loop again");
+        return true;
+    }
     // The Mix page has room for the two things a mixer has beside its faders.
     if (device_ == kDevMix && (index == 5 || index == 6))
     {
@@ -886,21 +954,19 @@ bool ChainPage::encoder(Ui& ui, int delta)
     }
     if (id == kFx1Type || id == kFx2Type)
     {
-        // A loop has one of each effect. Choosing the one the other slot holds swaps the
-        // two, which is also how the order of a loop's two effects is turned round.
+        // A loop has one of each effect, so the list steps over the one the other slot
+        // holds. (Shift with FX1 or FX2 swaps the two slots.)
         const Param other = id == kFx1Type ? kFx2Type : kFx1Type;
         for (int t = 0; t < kTracks; t++)
         {
             if (!ui.shift && t != ui.track)
                 continue;
-            const int was = ui.params[t][id];
-            int to = was + (delta > 0 ? 1 : -1);
-            to = to < 0 ? 0 : (to >= kFxKindCount ? kFxKindCount - 1 : to);
-            if (to == was)
-                continue;
-            if (to != kFxOff && ui.params[t][other] == to)
-                ui.setParam(t, other, was);
-            ui.setParam(t, id, to);
+            const int step = delta > 0 ? 1 : -1;
+            int to = ui.params[t][id] + step;
+            if (to != kFxOff && to == ui.params[t][other])
+                to += step;
+            if (to >= 0 && to < kFxKindCount)
+                ui.setParam(t, id, to);
         }
         second_ = false;
         return true;
@@ -916,6 +982,23 @@ bool ChainPage::encoder(Ui& ui, int delta)
 
 bool ChainPage::strip(Ui& ui, int track, int step, bool down)
 {
+    if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
+    {
+        // Playing the grains: a pad holds that loop's cloud to an eighth of the loop for as
+        // long as it's down. With Shift it stays there; the same pad again lets it go.
+        if (down)
+        {
+            const bool release = pinLatched_[track] && pinned_[track] == step;
+            pinned_[track] = (int8_t)(release ? -1 : step);
+            pinLatched_[track] = !release && ui.shift;
+        }
+        else if (!pinLatched_[track] && pinned_[track] == step)
+        {
+            pinned_[track] = -1;
+        }
+        ui.engine->post(Engine::kGrainPin, (uint8_t)track, pinned_[track]);
+        return true;
+    }
     if (!down)
         return true;
     const Param id = selected();
@@ -923,6 +1006,12 @@ bool ChainPage::strip(Ui& ui, int track, int step, bool down)
     {
         if (step < kModSlots)
             slot_ = (uint8_t)step;
+        return true;
+    }
+    if (id == kFx1Type || id == kFx2Type)
+    {
+        // With the Effect column chosen the pads are the effect's presets, on that row's loop.
+        applyPreset(ui, track, step);
         return true;
     }
     const int max = kParams[id].max;
@@ -990,9 +1079,14 @@ void ChainPage::draw(Ui& ui)
     // Motion gives the top of its page to a picture of what it's doing.
     constexpr int kScope = 96;
     const bool grainPage = device_ == kDevGrain || device_ == kDevGrain2;
-    const int scope = device_ == kDevMotion || grainPage ? kScope : 0;
-    const int top = kBodyTop + 36 + scope, height = 356 - scope;
+    const bool curvePage = fx_ >= 0 && (device_ == kDevFilter || device_ == kDevTrem);
+    const int scope = device_ == kDevMotion || grainPage || curvePage ? kScope : 0;
     const bool off = ui.track >= ui.trackCount();
+    // With the Effect column chosen the pads are the effect's presets: their names take a
+    // line at the foot of the page, and the knobs' bars stop above it.
+    const bool presets = fx_ >= 0 && kind_ != kFxOff && !off && column_[device_] == 0 &&
+                         !(kind_ == kFxGrain && pinMode_);
+    const int top = kBodyTop + 36 + scope, height = 356 - scope - (presets ? 44 : 0);
 
     // The chain along the top, in signal order. The device on show has the white frame the
     // Tracker puts on a chosen list item; a device doing nothing to this loop is greyed, as
@@ -1051,6 +1145,23 @@ void ChainPage::draw(Ui& ui)
         stop++;
     }
 
+    if (presets)
+    {
+        g.colour(colour::kLabel);
+        g.text(kFontRegular12, 12, top + height + 8, "Pads 5-12");
+        g.text(kFontRegular12, 12, top + height + 24, "presets");
+        for (int n = 0; n < kFxPresets; n++)
+        {
+            g.colour(colour::kPanel);
+            g.rect(108 + n * 74, top + height + 6, 70, 32);
+            g.colour(colour::kText);
+            g.text(kFontRegular12,
+                   108 + n * 74 + 35,
+                   top + height + 15,
+                   kFxPresetTable[kind_][n].name,
+                   kCentre);
+        }
+    }
     char text[16];
     for (int c = 0; c < count && !off; c++)
     {
@@ -1142,7 +1253,7 @@ void ChainPage::draw(Ui& ui)
             }
             continue;
         }
-        const int kRows = (height - 30) / 27;
+        const int kRows = (height - 14) / 27;
         int first = 0;
         if (max + 1 > kRows)
         {
@@ -1169,6 +1280,10 @@ void ChainPage::draw(Ui& ui)
     {
         if (grainPage)
             drawGrains(ui, top - scope, scope - 6);
+        else if (device_ == kDevFilter)
+            drawFilter(ui, top - scope, scope - 6);
+        else if (device_ == kDevTrem)
+            drawTremolo(ui, top - scope, scope - 6);
         else
             drawMotion(ui, top - scope, scope - 6);
     }
@@ -1348,6 +1463,91 @@ void ChainPage::drawLinks(Ui& ui, int top, int height)
 // loop has sounding is a mark where it's reading from: up the strip is the right-hand side
 // of the stereo, down is the left, and the mark is tall in the middle of the grain's life
 // and short at its ends, so a cloud flickers the way it sounds.
+// The filter as what it does to each pitch: low on the left, 18 kHz on the right, the line
+// rising above the middle where resonance adds and falling where the filter takes away.
+void ChainPage::drawFilter(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    constexpr int kEdge = 8, kWide = 684, kPoints = 115;
+    g.colour(colour::kPanel);
+    g.rect(kEdge, top, kWide, height);
+    const uint8_t* p = ui.params[ui.track];
+    const float cutoff = (float)p[kFilterCutoff] * 0.01f;
+    const float reso = (float)p[kFilterReso] * 0.01f;
+    float slope = 0.5f * (float)p[kFilterMode] + ((float)p[kFilterSlope] * 0.01f - 0.5f) * 2.0f;
+    slope = slope < 0.0f ? 0.0f : (slope > 1.0f ? 1.0f : slope);
+    const float low = slope < 0.5f ? 1.0f - 2.0f * slope : 0.0f;
+    const float high = slope > 0.5f ? 2.0f * slope - 1.0f : 0.0f;
+    const float band = 1.0f - low - high;
+    const float k = 2.0f - 1.96f * reso;
+    const float trim = k >= 1.0f ? 1.0f : sqrtf(k) * sqrtf(sqrtf(k));
+    // Unity is a third of the way down: 12 dB above it, 30 below.
+    const int unity = top + height * 12 / 42;
+    g.colour(colour::kDim);
+    g.rect(kEdge, unity, kWide, 1);
+    g.colour(colour::kWhite);
+    g.beginStrip(14);
+    for (int i = 0; i < kPoints; i++)
+    {
+        // Both on the same exponential scale, so the ratio is just the difference.
+        const float x = powf(2.0f, ((float)i / (kPoints - 1) - cutoff) * 9.23f);
+        const float real = low - high * x * x, imaginary = band * x;
+        const float under = (1.0f - x * x) * (1.0f - x * x) + k * k * x * x;
+        const float gain =
+          trim * sqrtf((real * real + imaginary * imaginary) / (under > 1e-9f ? under : 1e-9f));
+        float db = 8.686f * logf(gain > 1e-4f ? gain : 1e-4f);
+        db = db > 12.0f ? 12.0f : (db < -30.0f ? -30.0f : db);
+        g.point(kEdge + i * (kWide - 1) / (kPoints - 1), unity - (int)(db * (float)height / 42.0f));
+    }
+    g.endStrip();
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kEdge + 6, top + height - 16, "30 Hz");
+    g.text(kFontRegular12, kEdge + kWide - 6, top + height - 16, "18 kHz", kRight);
+}
+
+// One bar of the tremolo: how loud each side is as the bar goes by.
+void ChainPage::drawTremolo(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    constexpr int kEdge = 8, kWide = 684, kPoints = 172;
+    g.colour(colour::kPanel);
+    g.rect(kEdge, top, kWide, height);
+    const uint8_t* p = ui.params[ui.track];
+    const float depth = (float)p[kTremDepth] * 0.01f;
+    const float cycles = (float)(1 << (p[kTremRate] % 6));
+    const int shape = p[kTremShape] & 3;
+    const float apart = (float)p[kTremWidth] * 0.005f;
+    for (int side = apart > 0.0f ? 1 : 0; side >= 0; side--)
+    {
+        g.colour(side ? colour::kAmber : colour::kWhite);
+        g.beginStrip(14);
+        for (int i = 0; i < kPoints; i++)
+        {
+            float phase = (float)i / (kPoints - 1) * cycles + (side ? apart : 0.0f);
+            phase -= (float)(int)phase;
+            const float open = shape == 0 ? 0.5f + 0.5f * cosf(6.2832f * phase)
+                                          : (shape == 1 ? (phase < 0.5f ? 1.0f : 0.0f)
+                                                        : (shape == 2 ? 1.0f - phase : phase));
+            const float gain = 1.0f - depth * (1.0f - open);
+            g.point(kEdge + i * (kWide - 1) / (kPoints - 1),
+                    top + height - 6 - (int)(gain * (float)(height - 12)));
+        }
+        g.endStrip();
+    }
+    // Where the bar is now.
+    const uint32_t bar = ui.engine->view().barFrames.load();
+    if (bar > 0 && ui.engine->view().running.load())
+    {
+        g.colour(colour::kMid);
+        g.rect(kEdge + (int)((uint64_t)ui.engine->view().barPosition.load() * (kWide - 1) / bar),
+               top,
+               1,
+               height);
+    }
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kEdge + kWide - 6, top + 4, "1 bar", kRight);
+}
+
 void ChainPage::drawGrains(Ui& ui, int top, int height)
 {
     Gfx& g = *ui.gfx;
@@ -1413,6 +1613,11 @@ void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
         copyLabel(text[6], "Solo");
         lit[5] = ui.track < ui.trackCount() && ui.engine->track(ui.track).muted.load();
     }
+    if (fx_ >= 0 && kind_ == kFxGrain && count <= 6)
+    {
+        copyLabel(text[6], "Play grains");
+        lit[6] = pinMode_;
+    }
     copyLabel(text[7], "Reset");
 }
 
@@ -1436,6 +1641,15 @@ bool ChainPage::values(Ui& ui, char text[8][14])
 
 void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
 {
+    if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
+    {
+        for (int t = 0; t < kTracks; t++)
+        {
+            for (int s = 0; s < 8; s++)
+                level[t][s] = s == pinned_[t] ? led::kBright : led::kDim;
+        }
+        return;
+    }
     const Param id = selected();
     if (id == kSlotColumn)
     {
@@ -1512,11 +1726,39 @@ bool SettingsPage::encoder(Ui& ui, int delta)
 // page: a column per screen key with its name and value in the footer, a bar for an amount, a
 // list with the chosen item framed in white for a choice, and the red frame on the column
 // the encoder turns.
+// Starting points for the echo and reverb every loop sends to: with Shift, the pads.
+struct SpacePreset
+{
+    const char* name;
+    uint8_t time, feedback, tone, wash, size, damp, shimmer;
+};
+constexpr SpacePreset kSpacePresets[8] = {
+    { "Room", 1, 20, 60, 10, 30, 55, 0 },  { "Hall", 3, 30, 55, 30, 70, 40, 0 },
+    { "Slap", 0, 15, 70, 0, 20, 60, 0 },   { "Dub", 2, 62, 40, 20, 50, 50, 0 },
+    { "Tape", 3, 75, 32, 10, 40, 60, 0 },  { "Shimmer", 5, 45, 60, 50, 80, 30, 60 },
+    { "Wash", 4, 55, 50, 85, 85, 35, 20 }, { "Cathedral", 7, 35, 45, 60, 100, 25, 35 },
+};
+
 void SettingsPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
-    const int top = kBodyTop + 2, height = 390;
+    // The echo and reverb's page keeps a line at its foot for its presets.
+    const bool presets = ids_[0] == kSharedEchoTime;
+    const int top = kBodyTop + 2, height = presets ? 346 : 390;
     char text[16];
+    if (presets)
+    {
+        g.colour(ui.shift ? colour::kWhite : colour::kLabel);
+        g.text(kFontRegular12, 12, top + height + 14, "Shift + pads 5-12");
+        for (int n = 0; n < 8; n++)
+        {
+            g.colour(colour::kPanel);
+            g.rect(150 + n * 80, top + height + 6, 76, 32);
+            g.colour(ui.shift ? colour::kWhite : colour::kText);
+            g.text(
+              kFontRegular12, 150 + n * 80 + 38, top + height + 15, kSpacePresets[n].name, kCentre);
+        }
+    }
     for (int c = 0; c < count_; c++)
     {
         const Global id = ids_[c];
@@ -1562,9 +1804,64 @@ bool SettingsPage::values(Ui& ui, char text[8][14])
     return true;
 }
 
+// A setting that's an amount or a short list is set from the pads, low to high, as a loop's
+// knobs are. The ones that are a number to dial in (tempo, station, latency) aren't.
+static bool padSetting(Global id)
+{
+    return id != kTempo && id != kRadioFreq && id != kLatency &&
+           kGlobals[id].max > kGlobals[id].min;
+}
+
+bool SettingsPage::strip(Ui& ui, int, int step, bool down)
+{
+    if (ids_[0] == kSharedEchoTime && ui.shift)
+    {
+        if (down)
+        {
+            const SpacePreset& p = kSpacePresets[step & 7];
+            ui.setGlobal(kSharedEchoTime, p.time);
+            ui.setGlobal(kSharedEchoFeedback, p.feedback);
+            ui.setGlobal(kSharedEchoTone, p.tone);
+            ui.setGlobal(kEchoWash, p.wash);
+            ui.setGlobal(kSpaceSize, p.size);
+            ui.setGlobal(kSpaceDamp, p.damp);
+            ui.setGlobal(kSpaceShimmer, p.shimmer);
+            char text[40];
+            snprintf(text, sizeof(text), "Echo and Space: %s", p.name);
+            ui.say(text);
+        }
+        return true;
+    }
+    const Global id = ids_[column_];
+    if (!padSetting(id))
+        return false;
+    if (down)
+    {
+        const int low = kGlobals[id].min, range = kGlobals[id].max - low;
+        ui.setGlobal(id,
+                     low + (range < 7 ? (step > range ? range : step) : (step * range + 3) / 7));
+    }
+    return true;
+}
+
 void SettingsPage::leds(Ui& ui, uint8_t level[kTracks][8])
 {
-    loopLeds(ui, level);
+    const Global id = ids_[column_];
+    if (!padSetting(id))
+    {
+        loopLeds(ui, level);
+        return;
+    }
+    const int low = kGlobals[id].min, range = kGlobals[id].max - low;
+    const int value = ui.globals[id] - low;
+    const int at = range < 7 ? value : (value * 7 + range / 2) / range;
+    for (int t = 0; t < kTracks; t++)
+    {
+        for (int s = 0; s < 8; s++)
+            level[t][s] = range < 7 && s > range
+                            ? led::kOff
+                            : (s == at ? led::kBright : (s < at ? led::kLit : led::kDim));
+    }
 }
 
 } // namespace looper
