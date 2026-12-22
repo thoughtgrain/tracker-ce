@@ -198,7 +198,7 @@ bool SystemPage::key(Ui& ui, int index, bool down)
     }
     if (index == 1)
     {
-        ui.setGlobal(kLaneStyle, ui.globals[kLaneStyle] ? 0 : 1);
+        ui.setGlobal(kLaneStyle, (ui.globals[kLaneStyle] + 1) % 3);
         return true;
     }
     if (index == 2)
@@ -444,7 +444,9 @@ void SystemPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
     const bool live = armed_ && ui.nowMs - armedMs_ < 3000;
     copyLabel(text[0], "Card test");
-    copyLabel(text[1], ui.globals[kLaneStyle] ? "Loop: wave" : "Loop: bars");
+    copyLabel(text[1],
+              ui.globals[kLaneStyle] == 2 ? "Loop: line"
+                                          : (ui.globals[kLaneStyle] ? "Loop: wave" : "Loop: bars"));
     copyLabel(text[2], log_->on() ? "Stop log" : "Log");
     lit[2] = log_->on();
     if (log_->on())

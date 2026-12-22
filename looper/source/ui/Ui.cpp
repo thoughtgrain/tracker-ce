@@ -209,7 +209,9 @@ void formatGlobal(Global id, int value, char* out, int size)
         case kTempo: snprintf(out, size, "%d", value); break;
         case kMetronome:
         case kMonitor: snprintf(out, size, "%s", value ? "On" : "Off"); break;
-        case kLaneStyle: snprintf(out, size, "%s", value ? "Wave" : "Bars"); break;
+        case kLaneStyle:
+            snprintf(out, size, "%s", value == 2 ? "Line" : (value ? "Wave" : "Bars"));
+            break;
         case kInputSource: snprintf(out, size, "%s", value ? "Radio" : "Line in"); break;
         case kRadioFreq: snprintf(out, size, "%d.%02d", value / 100, value % 100); break;
         case kModType:

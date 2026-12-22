@@ -34,6 +34,10 @@ class HomePage final : public Page
     static void livePressed(Ui&, int track);
     static constexpr int kWaveX = 112;
     static constexpr int kBars = 64; // eight to a step
+    // The same heights as one line: the loop's outline above the middle and its mirror
+    // below, the way the Motion page draws a shape. `bars` is kBars heights of `full` at most.
+    static void
+    drawOutline(Gfx&, int x, int middle, int width, int half, int full, const uint8_t* bars);
 
     // Two pictures of any stretch of a loop, for the one-loop page. measureBars gives kBars
     // heights (0 .. kLaneHeight / 2 - 1); measureWave fills a kLaneWidth x kLaneHeight one-bit

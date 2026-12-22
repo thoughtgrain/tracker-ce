@@ -193,7 +193,8 @@ enum Global : uint8_t
     kSpaceReturn,
     kMasterLevel,
     kLatency,   // frames an overdub is placed back by (the codec's round trip)
-    kLaneStyle, // how the one-loop page draws it: 0 rounded bars, 1 the waveform (not the engine's)
+    kLaneStyle, // how a loop is drawn: 0 rounded bars, 1 the waveform, 2 its outline as a line (not
+                // the engine's)
     // The shared modulation effect: the tracker firmware's own Mod module, on a send.
     kModType, // chorus, flanger, vibrato, phaser, ring, crush, noise
     kModRate,
@@ -227,7 +228,7 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Return", 80, 0, 100 },
     { "Master", 80, 0, 100 },
     { "Latency", 0, 0, 2000 },
-    { "Lanes", 1, 0, 1 },
+    { "Lanes", 1, 0, 2 },
     { "Mod", 0, 0, 6 },
     { "Mod rate", 30, 0, 100 },
     { "Mod depth", 50, 0, 100 },

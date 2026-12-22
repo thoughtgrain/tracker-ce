@@ -390,7 +390,8 @@ void FocusPage::draw(Ui& ui)
     const uint32_t window = (uint32_t)(((uint64_t)head << zoom) / length);
     const uint32_t start = (uint32_t)((uint64_t)window * length >> zoom);
     const uint32_t serial = view.peakSerial.load();
-    const bool wave = ui.globals[kLaneStyle] != 0;
+    const bool wave = ui.globals[kLaneStyle] == 1;
+    const bool line = ui.globals[kLaneStyle] == 2;
     const bool changed =
       t != builtTrack_ || start != builtStart_ || frames != builtFrames_ || wave != builtWave_;
     // Measured again when what's shown changes, and no more than a few times a second while
@@ -427,6 +428,10 @@ void FocusPage::draw(Ui& ui)
                         HomePage::kLaneStride,
                         width,
                         128);
+    }
+    else if (line)
+    {
+        HomePage::drawOutline(g, x0, middle, width, laneHalf, HomePage::kLaneHeight / 2 - 1, bars_);
     }
     else
     {

@@ -117,6 +117,24 @@ void HomePage::measureBars(const Engine& engine,
     }
 }
 
+void HomePage::drawOutline(Gfx& g,
+                           int x,
+                           int middle,
+                           int width,
+                           int half,
+                           int full,
+                           const uint8_t* bars)
+{
+    for (int side = -1; side <= 1; side += 2)
+    {
+        g.beginStrip(14);
+        for (int b = 0; b < kBars; b++)
+            g.point(x + (b * width + width / 2) / kBars,
+                    middle + side * (1 + bars[b] * half / full));
+        g.endStrip();
+    }
+}
+
 // The waveform of a stretch of a loop: the lowest and highest sample of each column, the way a
 // sample editor draws it. Where the audio is on the card rather than in memory the peak table
 // stands in (one loudest value per 512 frames, no sign), so those columns are symmetric.
@@ -466,14 +484,27 @@ void HomePage::draw(Ui& ui)
             constexpr int kRadius16 = kSlot * 16 * 3 / 10, kRadius = (kRadius16 + 8) / 16;
             const int middle = waveY + kLaneHeight / 2;
             g.colour(muted ? colour::kMid : colour::kAmber);
-            g.beginLines(kRadius16);
-            for (int b = 0; b < kBars; b++)
+            if (ui.globals[kLaneStyle] == 2)
             {
-                const int half = live_[i][b] > kRadius ? live_[i][b] - kRadius : 0;
-                const int cx = kWaveX + (b * kLaneWidth + kLaneWidth / 2) / kBars;
-                g.segment(cx, middle - half, cx, middle + half);
+                drawOutline(g,
+                            kWaveX,
+                            middle,
+                            kLaneWidth,
+                            kLaneHeight / 2 - 1,
+                            kLaneHeight / 2 - 1,
+                            live_[i]);
             }
-            g.endLines();
+            else
+            {
+                g.beginLines(kRadius16);
+                for (int b = 0; b < kBars; b++)
+                {
+                    const int half = live_[i][b] > kRadius ? live_[i][b] - kRadius : 0;
+                    const int cx = kWaveX + (b * kLaneWidth + kLaneWidth / 2) / kBars;
+                    g.segment(cx, middle - half, cx, middle + half);
+                }
+                g.endLines();
+            }
         }
         else if (length == 0)
         {
@@ -489,14 +520,27 @@ void HomePage::draw(Ui& ui)
             constexpr int kSlot = kLaneWidth / kBars;
             constexpr int kRadius16 = kSlot * 16 * 3 / 10, kRadius = (kRadius16 + 8) / 16;
             const int middle = waveY + kLaneHeight / 2;
-            g.beginLines(kRadius16);
-            for (int b = 0; b < kBars; b++)
+            if (ui.globals[kLaneStyle] == 2)
             {
-                const int half = bars_[i][b] > kRadius ? bars_[i][b] - kRadius : 0;
-                const int cx = kWaveX + (b * kLaneWidth + kLaneWidth / 2) / kBars;
-                g.segment(cx, middle - half, cx, middle + half);
+                drawOutline(g,
+                            kWaveX,
+                            middle,
+                            kLaneWidth,
+                            kLaneHeight / 2 - 1,
+                            kLaneHeight / 2 - 1,
+                            bars_[i]);
             }
-            g.endLines();
+            else
+            {
+                g.beginLines(kRadius16);
+                for (int b = 0; b < kBars; b++)
+                {
+                    const int half = bars_[i][b] > kRadius ? bars_[i][b] - kRadius : 0;
+                    const int cx = kWaveX + (b * kLaneWidth + kLaneWidth / 2) / kBars;
+                    g.segment(cx, middle - half, cx, middle + half);
+                }
+                g.endLines();
+            }
             if (state != TrackState::kRecording)
             {
                 const uint32_t head = view.position.load();
