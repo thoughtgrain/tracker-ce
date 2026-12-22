@@ -238,6 +238,35 @@ void Ring::process(float* left, float* right)
         odd[i] = even[i] = 0.0f;
     for (int k = 0; k < kBands; k++)
     {
+        // Two neighbours that are both simply ringing (the usual case) go through the block
+        // together: one pass over the input for the pair, half the loop's bookkeeping. One
+        // adds to the even sum and one to the odd, each in the order it always did, so the
+        // sound is the same to the last bit.
+        if ((k & 1) == 0 && !moving_ && k + 1 < limit_ && level_[k] == 1.0f &&
+            level_[k + 1] == 1.0f)
+        {
+            const float a1 = c1_[k], a2 = c2_[k], aDrive = drive_[k];
+            const float b1 = c1_[k + 1], b2 = c2_[k + 1], bDrive = drive_[k + 1];
+            float ay1 = y1_[k], ay2 = y2_[k], by1 = y1_[k + 1], by2 = y2_[k + 1];
+            for (int i = 0; i < kBlock; i++)
+            {
+                const float in = in_[i];
+                const float ya = in * aDrive + a1 * ay1 - a2 * ay2;
+                const float yb = in * bDrive + b1 * by1 - b2 * by2;
+                ay2 = ay1;
+                ay1 = ya;
+                by2 = by1;
+                by1 = yb;
+                even[i] += ya;
+                odd[i] += yb;
+            }
+            y1_[k] = clampf(ay1, -16.0f, 16.0f);
+            y2_[k] = clampf(ay2, -16.0f, 16.0f);
+            y1_[k + 1] = clampf(by1, -16.0f, 16.0f);
+            y2_[k + 1] = clampf(by2, -16.0f, 16.0f);
+            k++;
+            continue;
+        }
         // A resonator the engine has taken away is wanted at nothing: it fades there over
         // this block, and after that it's skipped.
         const bool taken = k >= limit_;

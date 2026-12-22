@@ -1359,6 +1359,45 @@ void testRing()
     CHECK(pass(at + 1).first == 0);
 }
 
+// The Grain page's Play grains: a pad holds a loop's cloud to an eighth of the loop.
+void testGrainPin()
+{
+    printf("grains: held to a place in the loop\n");
+    const std::vector<int16_t> source = lockSource();
+    const uint32_t L = kLockLoop;
+    auto render = [&](int pin, bool letGo)
+    {
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kTransport);
+        rig.press(Engine::kSetParam, 0, kGrainMix, 100);
+        rig.press(Engine::kSetParam, 0, kGrainSize, 20);
+        rig.press(Engine::kSetParam, 0, kGrainDensity, 100);
+        rig.press(Engine::kSetParam, 0, kGrainSpread, 0);
+        if (pin != -1)
+            rig.press(Engine::kGrainPin, 0, pin);
+        if (letGo)
+            rig.press(Engine::kGrainPin, 0, -1);
+        rig.keep = true;
+        rig.run((int)(2 * L / 128));
+        return rig.out;
+    };
+    auto differ = [](const std::vector<int16_t>& a, const std::vector<int16_t>& b)
+    {
+        int count = 0;
+        for (size_t i = 0; i < a.size() && i < b.size(); i++)
+            count += differs(a[i], b[i]) ? 1 : 0;
+        return count;
+    };
+    const std::vector<int16_t> free = render(-1, false);
+    const std::vector<int16_t> second = render(1, false), seventh = render(6, false);
+    CHECK(rmsOf(second) > 50.0);                // a held cloud still sounds
+    CHECK(differ(free, second) > 1000);         // held to the 2nd eighth isn't following the head
+    CHECK(differ(second, seventh) > 1000);      // the 2nd and 7th eighths are different sound
+    CHECK(differ(free, render(6, true)) == 0);  // let go, the grains follow the head as before
+    CHECK(differ(free, render(8, false)) == 0); // a place that isn't one of the eight is no hold
+}
+
 void testGrains()
 {
     printf("grains: one pool shared by the loops, and the grain controls\n");
@@ -1894,6 +1933,7 @@ int main()
     testMod();
     testRing();
     testGrains();
+    testGrainPin();
     testColor();
     testEchoAndMotion();
     testMidiClock();
