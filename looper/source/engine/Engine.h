@@ -168,6 +168,24 @@ class Engine
                             std::memory_order_relaxed);
     }
     int grainCeiling() const { return grainCeiling_.load(std::memory_order_relaxed); }
+    // The same for the Ring's resonators: how many each loop's bank may run, 4 to 8.
+    void setRingBands(int bands)
+    {
+        ringBands_.store((uint8_t)(bands < Ring::kFewest
+                                     ? Ring::kFewest
+                                     : (bands > Ring::kBands ? Ring::kBands : bands)),
+                         std::memory_order_relaxed);
+    }
+    int ringBands() const { return ringBands_.load(std::memory_order_relaxed); }
+    // The last resort when blocks still run over: whole devices switched off, a loop at a
+    // time from loop 4 down. 1..4 is Ring off on that many loops, 5..8 is Grain as well.
+    static constexpr int kLeanest = 2 * kTracks;
+    void setLean(int steps)
+    {
+        lean_.store((uint8_t)(steps < 0 ? 0 : (steps > kLeanest ? kLeanest : steps)),
+                    std::memory_order_relaxed);
+    }
+    int lean() const { return lean_.load(std::memory_order_relaxed); }
 
     // Main loop, read-only.
     const TrackView& track(int index) const { return views_[index]; }
@@ -371,6 +389,8 @@ class Engine
     Grain grains_[kGrainPool];
     int grainsActive_ = 0;
     std::atomic<uint8_t> grainCeiling_{ kGrainPool };
+    std::atomic<uint8_t> ringBands_{ Ring::kBands };
+    std::atomic<uint8_t> lean_{ 0 };
     TrackView views_[kTracks];
     EngineView view_;
     std::atomic<uint8_t> params_[kTracks][kParamCount];
@@ -391,6 +411,7 @@ class Engine
     uint32_t rescanCell_[kTracks] = {};
 
     Space space_;
+    float spaceFast_[Space::kFastFloats];
 
     int16_t* preview_ = nullptr;
     std::atomic<uint32_t> previewWrite_{ 0 }, previewRead_{ 0 };

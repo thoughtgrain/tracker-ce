@@ -1627,6 +1627,24 @@ void testEchoAndMotion()
            nearest,
            furthest);
     CHECK(marks >= 4 && others == 0 && furthest - nearest > 40);
+    // The load guard's last resort switches Grain off on a loop: the marks go, and come
+    // back when it lets go. (Steps 1 to 4 are Ring, 5 to 8 Grain, from loop 4 down.)
+    auto sounding = [&]()
+    {
+        int count = 0;
+        for (int n = 0; n < kGrainPool; n++)
+            count += rig.engine->view().grainMarks[n].load() >> 24 != 0xFF ? 1 : 0;
+        return count;
+    };
+    rig.engine->setLean(7);
+    rig.run(400);
+    CHECK(sounding() >= 4); // loop 1 is the last to go
+    rig.engine->setLean(8);
+    rig.run(400);
+    CHECK(sounding() == 0);
+    rig.engine->setLean(0);
+    rig.run(400);
+    CHECK(sounding() >= 4);
     rig.press(Engine::kSetParam, 0, kGrainMix, 0);
     rig.run(400);
     marks = 0;
@@ -1681,8 +1699,69 @@ void testMod()
     }
 }
 
+// The load guard takes resonators off the top of the bank. All eight must be what it always
+// was; with four the bank still rings, quieter at the top; and taking them and giving them
+// back never jumps: the change fades over a block.
+void testRingEases()
+{
+    printf("ring eases: resonators taken away under load fade out, and come back\n");
+    auto render = [](int from, int to, int at, std::vector<float>& out)
+    {
+        Ring whole, eased;
+        Rng rng;
+        rng.s = 1234567u;
+        float jump = 0.0f, differs = 0.0f, last = 0.0f;
+        for (int b = 0; b < 400; b++)
+        {
+            float l[kBlock], r[kBlock], l2[kBlock], r2[kBlock];
+            for (int i = 0; i < kBlock; i++)
+                l[i] = r[i] = l2[i] = r2[i] = (rng.unit() - 0.5f) * 0.5f;
+            eased.limit(b < at ? from : to);
+            for (Ring* ring : { &whole, &eased })
+            {
+                float* left = ring == &whole ? l : l2;
+                float* right = ring == &whole ? r : r2;
+                ring->feed(left, right);
+                ring->set(1.0f, 0.5f, 0, 0, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.3f);
+                ring->process(left, right);
+            }
+            for (int i = 0; i < kBlock; i++)
+            {
+                const float d = l2[i] - l[i];
+                differs = (d < 0.0f ? -d : d) > differs ? (d < 0.0f ? -d : d) : differs;
+                const float step = d - last;
+                if (b >= at)
+                    jump =
+                      (step < 0.0f ? -step : step) > jump ? (step < 0.0f ? -step : step) : jump;
+                last = d;
+                out.push_back(l2[i]);
+            }
+        }
+        printf("  %d to %d resonators: differs from all eight by up to %.4f, biggest step %.4f\n",
+               from,
+               to,
+               (double)differs,
+               (double)jump);
+        return std::pair<float, float>(differs, jump);
+    };
+    std::vector<float> out;
+    const auto same = render(8, 8, 0, out);
+    CHECK(same.first == 0.0f);
+    out.clear();
+    const auto fewer = render(8, 4, 200, out);
+    float loud = 0.0f;
+    for (size_t i = out.size() - 4096; i < out.size(); i++)
+        loud =
+          (out[i] < 0.0f ? -out[i] : out[i]) > loud ? (out[i] < 0.0f ? -out[i] : out[i]) : loud;
+    CHECK(fewer.first > 0.001f && fewer.second < 0.05f && loud > 0.01f);
+    out.clear();
+    const auto back = render(4, 8, 200, out);
+    CHECK(back.second < 0.05f);
+}
+
 int main()
 {
+    testRingEases();
     testFreeTakeLoopsWithoutAClick();
     testOverdubSumsAndUndoIsExact();
     testSecondTrackLocksToTheBar();

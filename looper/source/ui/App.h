@@ -74,6 +74,7 @@ class App
     SystemPage system_;
     StepsPage steps_;
     uint32_t audioSum_ = 0;
+    uint8_t shedHold_ = 0, easeHold_ = 0; // blocks counted by the load guard in render()
     ScenePage scenes_;
     PerformPage perform_;
     FocusPage focus_;

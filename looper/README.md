@@ -52,6 +52,7 @@ Once a second it writes one row:
 | `screen_words`, `drop_cmd`, `drop_frame` | The size of the last display list, and commands or frames that were dropped |
 | `card_ms`, `card_gaps`, `card_errors` | What the log's own last write to the card took, and the long-loop gaps and card errors so far |
 | `mod_type`, `marks`, `page` | Which Mod is selected, how many marks so far, and the page on screen |
+| `grain_ceiling`, `ring_bands`, `lean` | What the load guard is holding back: the most grains allowed (64 is no limit), resonators a bank (8 is all), and devices switched off (0 is none; 1 to 4 is Ring off on that many loops, 5 to 8 Grain as well) |
 | `t1_state` … `t4_away` | For each loop: what it's doing (empty, live, recording, playing, muted, overdubbing, stopped), which chain devices are on (`T-F-E-` is Tape, Filter and Echo), its length, its grain mix and its Mod and Space sends, the Perform effects held on it, and how much of it is on the card |
 
 **How it stays out of its own measurements.** Rows wait in memory and go to the card ten at a time, from the main loop, never from the audio interrupt, so the log can't add to `load_us`. The file is opened and closed for each write, so if the looper freezes or you pull the power, everything up to the last ten seconds is on the card: the log matters most exactly when things go wrong. The one place it can show up is a long loop streaming from the same card, and `card_ms` is there so that can be told apart.
@@ -216,6 +217,18 @@ How it works: a punch is one more layer in the same place the step locks are rea
 - The row shows the last four seconds of what the track put out, in amber, scrolling.
 
 The rolling store costs a bar of memory per live track (about 350 KB at 120 bpm, out of the same pool the loops record into; a bar longer than 5.9 s is halved until it fits). It's taken when the track goes live and handed back when Live goes off or a take starts. It only feeds the Perform pads: the Tape and Grain knobs, the direction and the step locks still wait for a real loop.
+
+**The load guard: what happens when it's all too much.** The original Tracker can't run every device on every loop at once (the table at the top and `tools/cost` have the numbers), and a block that isn't ready in time is a click. So the audio interrupt times every block and, when one runs close to its 2.9 ms, gives the engine less to do. It's ordered by what's missed least:
+
+1. **Fewer grains.** Over 85% of a block, the most grains the engine may sound drops by four. A cloud with fewer grains is still the same cloud.
+2. **Fewer resonators.** If that isn't enough, each Ring bank loses its top resonator, one every eighth tight block, down to four of the eight. One that's taken fades out over a block; it doesn't cut.
+3. **Whole devices, as the last resort.** Only when blocks are actually running over with the first two at their floor: Ring is switched off a loop at a time from loop 4 down, then Grain the same way. Each fades the way it does when its knob is turned to nothing.
+
+Everything comes back when blocks are under 65%, in the opposite order and slowly (one step every 64 easy blocks), so nothing comes and goes. While the guard is holding something back, the System page says what under **Eased to**, and the load log has it in three columns.
+
+By the estimate, the dearest case (everything on four loops, Ring and Grain too) is about 149% of a block untouched, 140% with grains and resonators eased, 119% with Ring off and 99% with Grain off as well. That floor is the chain, Wow and the Mod send on four loops, which the guard never touches. I haven't measured any of this on a Tracker; the log is how to.
+
+Part of the reverb's memory also moved for this: its two diffusers and two shorter delay lines are in the processor's own RAM now (28 KB), where a read costs a fraction of what it does in the loop memory. Same sound, about 3% of a block back whenever Space is on.
 
 **The rows are the audio, simplified.** On the Loops page a loop is drawn as 64 rounded bars, eight to a step, each as tall as that slice is loud: the pattern editor's sample strip turned on its side. It reads at a glance, lines up with the pads, and costs no bitmap upload. Red is a row that's recording (or overdubbing, or counting in), grey one that's stopped or muted. The head follows the tape, not the clock, so a loop going backwards runs right to left, a ping-pong one goes there and back, and a random one hops a step at a time. (I tried rows of eight blocks that fill up instead; the bars say more about what's in the loop, so they stayed.) The waveform proper lives on the one-loop page, where there's room for it. The System page's **Loop** key picks the style: bars, wave, or **line**, which draws the same heights as an outline above and below the middle, the way the Motion page draws a shape. Line applies to the Loops page and the one-loop page; wave only changes the one-loop page. A lane costs about the same to draw either way (130 display-list words).
 

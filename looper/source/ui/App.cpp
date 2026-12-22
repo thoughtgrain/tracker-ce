@@ -114,14 +114,52 @@ void App::render(const int16_t* input, int16_t* left, int16_t* right)
         // Only this interrupt writes these two, so a plain load and store is enough.
         ui_.audioBlocks.store(ui_.audioBlocks.load(std::memory_order_relaxed) + 1,
                               std::memory_order_relaxed);
-        // The grains are the one cost that can be shed a little at a time: when a block runs
-        // close to its time the engine is allowed fewer of them, and more again once there's
-        // room. A cloud thins out instead of the sound breaking up.
+        // The load guard. Two costs can be shed a little at a time, so when a block runs
+        // close to its time the engine is allowed less of them, and more again once there's
+        // room: the sound thins instead of breaking up. Grains go first, four at a time: a
+        // cloud with fewer grains is still the same cloud. If that isn't enough (few grains
+        // are left, or none were sounding) the Ring's resonators lose their top one, no
+        // faster than every eighth tight block, down to four of the eight. They come back
+        // first and slowly, one every 64 easy blocks, so the guard doesn't flutter.
         const int sounding = engine_.view().grains.load(std::memory_order_relaxed);
+        const int bands = engine_.ringBands();
         if (took > kBlockUs * 85 / 100)
+        {
             engine_.setGrainCeiling(sounding > 8 ? sounding - 4 : 4);
+            easeHold_ = 0;
+            if (sounding <= 16 && ++shedHold_ >= 8)
+            {
+                // With the bank at its fewest and blocks actually running over, whole
+                // devices go: Ring a loop at a time from loop 4, then Grain the same way.
+                if (bands > Ring::kFewest)
+                    engine_.setRingBands(bands - 1);
+                else if (took > kBlockUs)
+                    engine_.setLean(engine_.lean() + 1);
+                shedHold_ = 0;
+            }
+        }
         else if (took < kBlockUs * 65 / 100)
-            engine_.setGrainCeiling(engine_.grainCeiling() + 1);
+        {
+            shedHold_ = 0;
+            if (engine_.lean() > 0 || bands < Ring::kBands)
+            {
+                // Devices come back before resonators do, both of them slowly. Going takes
+                // a block over its time and coming back takes one well under it, so a
+                // device that only just doesn't fit stays off and doesn't come and go.
+                if (++easeHold_ >= 64)
+                {
+                    if (engine_.lean() > 0)
+                        engine_.setLean(engine_.lean() - 1);
+                    else
+                        engine_.setRingBands(bands + 1);
+                    easeHold_ = 0;
+                }
+            }
+            else
+            {
+                engine_.setGrainCeiling(engine_.grainCeiling() + 1);
+            }
+        }
         if (took > kBlockUs)
             ui_.audioOver.store(ui_.audioOver.load(std::memory_order_relaxed) + 1,
                                 std::memory_order_relaxed);

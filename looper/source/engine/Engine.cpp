@@ -65,6 +65,8 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
         grains_[g].owner = -1;
     grainsActive_ = 0;
     grainCeiling_.store(kGrainPool, std::memory_order_relaxed);
+    ringBands_.store(Ring::kBands, std::memory_order_relaxed);
+    lean_.store(0, std::memory_order_relaxed);
     uint8_t* next = memory;
     memset(next, 0, reservedBytes());
     for (int i = 0; i < kTracks; i++)
@@ -77,7 +79,9 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
         tracks_[i].echo.init(reinterpret_cast<int16_t*>(next));
         next += kEchoBytes;
     }
-    space_.init(reinterpret_cast<float*>(next));
+    for (uint32_t i = 0; i < Space::kFastFloats; i++)
+        spaceFast_[i] = 0.0f;
+    space_.init(spaceFast_, reinterpret_cast<float*>(next));
     next += kSpaceBytes;
     mod_.init(next, modBytes(), 0x4D4F4421u);
     next += modBytes();
@@ -2038,6 +2042,11 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         for (int n = 0; n < t.linkCount; n++)
             t.modOffset[t.links[n].param] += waves[t.links[n].slot] * t.links[n].depth;
 
+        // What the load guard has switched off on this loop: the knobs read as nothing, so
+        // the device fades out the way it does when its knob is turned down.
+        const int lean = lean_.load(std::memory_order_relaxed);
+        const bool ringLean = index >= kTracks - lean;
+        const bool grainLean = index >= 2 * kTracks - lean;
         float l[kBlock], r[kBlock];
         if (unrecorded)
         {
@@ -2078,7 +2087,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 readDirection(index);
                 readStep(index);
                 readTape(index, l, r);
-                addGrains(index, value(index, kGrainMix), l, r);
+                addGrains(index, grainLean ? 0.0f : value(index, kGrainMix), l, r);
                 t.ring = false;
                 t.length = t.position = 0;
                 t.playGain = 0.0f;
@@ -2107,7 +2116,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             readDirection(index);
             readStep(index);
             readTape(index, l, r);
-            addGrains(index, value(index, kGrainMix), l, r);
+            addGrains(index, grainLean ? 0.0f : value(index, kGrainMix), l, r);
         }
 
         if (t.tapeFollow)
@@ -2136,7 +2145,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                        (value(index, kFilterSlope) - 0.5f) * 2.0f,
                      0.0f,
                      1.0f);
-            t.resonators.set(value(index, kFilterRing),
+            t.resonators.limit(ringBands_.load(std::memory_order_relaxed));
+            t.resonators.set(ringLean ? 0.0f : value(index, kFilterRing),
                              value(index, kFilterDecay),
                              (int)params_[index][kFilterPitch].load(std::memory_order_relaxed) - 24,
                              params_[index][kFilterScale].load(std::memory_order_relaxed),

@@ -66,6 +66,14 @@ void cost_block()
 {
     gEngine.render(gIn, gLeft, gRight);
 }
+// What the load guard would do on a device, set by hand: the grain ceiling, how many
+// resonators each bank runs, and how many devices are switched off (Engine::setLean).
+void cost_ease(int grains, int bands, int lean)
+{
+    gEngine.setGrainCeiling(grains);
+    gEngine.setRingBands(bands);
+    gEngine.setLean(lean);
+}
 uint32_t cost_state(int track)
 {
     return (uint32_t)gEngine.track(track).state.load();

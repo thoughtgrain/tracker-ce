@@ -234,10 +234,19 @@ void Ring::process(float* left, float* right)
         odd[i] = even[i] = 0.0f;
     for (int k = 0; k < kBands; k++)
     {
+        // A resonator the engine has taken away is wanted at nothing: it fades there over
+        // this block, and after that it's skipped.
+        const bool taken = k >= limit_;
+        const float want = taken ? 0.0f : want_[k];
+        if (taken && level_[k] == 0.0f)
+        {
+            y1_[k] = y2_[k] = 0.0f;
+            continue;
+        }
         const float c1 = c1_[k], c2 = c2_[k], drive = drive_[k];
         float y1 = y1_[k], y2 = y2_[k];
         float* sum = (k & 1) != 0 ? odd : even;
-        if (!moving_ && level_[k] == 1.0f)
+        if (!moving_ && !taken && level_[k] == 1.0f)
         {
             for (int i = 0; i < kBlock; i++)
             {
@@ -251,7 +260,7 @@ void Ring::process(float* left, float* right)
         {
             // The loudness glides to where it's wanted across the block.
             float level = level_[k];
-            const float step = (want_[k] - level) * (1.0f / kBlock);
+            const float step = (want - level) * (1.0f / kBlock);
             for (int i = 0; i < kBlock; i++)
             {
                 const float y = in_[i] * drive + c1 * y1 - c2 * y2;
@@ -260,7 +269,7 @@ void Ring::process(float* left, float* right)
                 level += step;
                 sum[i] += y * level;
             }
-            level_[k] = want_[k];
+            level_[k] = want;
         }
         // Hot input on a long ring can build without limit in theory: keep the state sane.
         y1_[k] = clampf(y1, -16.0f, 16.0f);
@@ -584,21 +593,23 @@ float Motion::curve(float phase, int shape)
 }
 
 // -- Space -------------------------------------------------------------------------------------
-void Space::init(float* memory)
+void Space::init(float* fast, float* memory)
 {
     // Mutually prime lengths so the echoes don't line up; they add up to under kMemoryFloats.
     static constexpr uint32_t kLineLengths[4] = { 3041, 3539, 4127, 4759 };
     static constexpr uint32_t kDiffuserLengths[2] = { 211, 337 };
-    float* next = memory;
-    for (int i = 0; i < 4; i++)
-    {
-        lines_[i] = { next, kLineLengths[i], 0 };
-        next += kLineLengths[i];
-    }
+    float* next = fast;
     for (int i = 0; i < 2; i++)
     {
         diffusers_[i] = { next, kDiffuserLengths[i], 0 };
         next += kDiffuserLengths[i];
+    }
+    for (int i = 0; i < 4; i++)
+    {
+        if (i == 2)
+            next = memory;
+        lines_[i] = { next, kLineLengths[i], 0 };
+        next += kLineLengths[i];
     }
 }
 

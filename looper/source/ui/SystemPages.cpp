@@ -356,6 +356,23 @@ void SystemPage::draw(Ui& ui)
                  (unsigned)(ui.audioUs.load() * 100 / blockUs),
                  (unsigned)(peak * 100 / blockUs));
         row("Audio load", text);
+        // What the load guard is holding back right now, if anything.
+        const int ceiling = ui.engine->grainCeiling(), bands = ui.engine->ringBands();
+        const int lean = ui.engine->lean();
+        if (lean > 0)
+        {
+            // Ring off on the last `lean` loops; past four, Grain off on the rest of the count.
+            if (lean <= kTracks)
+                snprintf(text, sizeof(text), "Ring off on %d loop%s", lean, lean == 1 ? "" : "s");
+            else
+                snprintf(text, sizeof(text), "Ring off, Grain off on %d", lean - kTracks);
+            row("Eased to", text);
+        }
+        else if (ceiling < kGrainPool || bands < Ring::kBands)
+        {
+            snprintf(text, sizeof(text), "%d grains, %d resonators", ceiling, bands);
+            row("Eased to", text);
+        }
     }
     // Measuring walks the free RAM, so it's done every couple of seconds, not every frame.
     if (ui.ram != nullptr && (ramMs_ == 0 || ui.nowMs - ramMs_ > 2000))

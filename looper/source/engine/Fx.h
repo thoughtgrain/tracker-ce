@@ -93,8 +93,17 @@ class Ring
     // Call after the filter: crossfades the filtered block towards the bank.
     void process(float* left, float* right);
     bool on() const { return on_; }
+    // How many of the resonators run, from the root up: the engine takes the top ones away
+    // when a block is short of time. One that's taken fades out over a block and then
+    // costs nothing; given back, it fades in.
+    static constexpr int kFewest = 4;
+    void limit(int bands)
+    {
+        limit_ = bands < kFewest ? kFewest : (bands > kBands ? kBands : bands);
+    }
 
   private:
+    int limit_ = kBands;
     float in_[kBlock];
     float c1_[kBands] = {}, c2_[kBands] = {}, norm_[kBands] = {}, hz_[kBands] = {};
     float drive_[kBands] = {}, y1_[kBands] = {}, y2_[kBands] = {};
@@ -219,8 +228,13 @@ class Motion
 class Space
 {
   public:
+    // The two diffusers and the two shorter delay lines live in the processor's own RAM,
+    // the two longer lines in the loop memory, which costs several times as much to reach.
+    // Every line is read and written once a frame whatever its length, so this takes two
+    // thirds of the reverb's slow accesses away for 28 KB.
+    static constexpr uint32_t kFastFloats = 211 + 337 + 3041 + 3539;
     static constexpr uint32_t kMemoryFloats = 16384;
-    void init(float* memory); // kMemoryFloats floats, zeroed
+    void init(float* fast, float* memory); // kFastFloats and kMemoryFloats floats, zeroed
     void set(float size, float damp);
     // in: the summed sends; out: the wet signal, added to left and right
     void process(const float* inLeft, const float* inRight, float* left, float* right, float gain);

@@ -91,6 +91,17 @@ Likely share of a block, before and after (the range is for after). Over 100% is
 
 The second row is the modulators themselves and the sums the effects redo when a knob moves: 5 points for 96 links. The third and fourth are what the movement costs, and it would cost the same from a hand on the knob: grains off their own pitch are resampled, a loop off speed 1 is too, and the filter's Slope off its middle runs the morph. So a link is close to free, and what it's linked to is what to watch.
 
+**What the load guard buys.** `App::render` eases the engine when a block runs close to its time (the looper README has the order). `cost_ease` sets the same three things by hand so each stage can be priced:
+
+| Scenario | Likely (low to high) |
+| :--- | :--- |
+| Everything on with Ring | 149% (126 to 192) |
+| Eased: 16 grains, 4 resonators a bank | 140% (118 to 182) |
+| Eased: Ring off on all loops | 119% (99 to 155) |
+| Eased: Ring and Grain off | 99% (83 to 128) |
+
+The first row was 152% before the reverb's short lines moved into the processor's RAM: 1,024 fewer SDRAM accesses a block.
+
 **Is the sound the same?** I rendered one long session (four loops, every device, Wow, three tape speeds, ping-pong, slices, grains, an overdub, punches) through the engine before and after and compared all 3.35 million samples. The first 12,800 blocks are identical. After the reverb has rested and started again, 533 samples differ by one step of 16 bits: the old reverb kept working on a tail far below hearing, the new one stops, so what's left in its lines differs by less than a step. That's the one behaviour change.
 
 **Where that leaves it.** Four loops with the chain on fit. Everything on every loop at once still doesn't, by this estimate, and there's no single cause left: the cost is spread across Echo, Space, the tape read, Grain and Mod. The next gains are design choices (fewer grains, a cheaper reverb, Echo without interpolation when its time isn't moving), and they should wait for a real reading from the load log, because the model's SDRAM figure decides how much each is worth.

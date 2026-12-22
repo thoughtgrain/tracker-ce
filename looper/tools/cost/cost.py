@@ -317,6 +317,15 @@ def scenarios():
                 r.run(1)
             r.run(200)
         return go
+    # The load guard's two ends for the dearest case: as the guard leaves it with room to
+    # spare, and eased as far as it goes (16 grains between the loops, 4 resonators a bank).
+    # then with Ring switched off on all four loops, then Grain as well (the last resort).
+    def eased(grains, bands, lean):
+        def go(r):
+            unmoved(r)
+            r.m.call('cost_ease', grains, bands, lean)
+            r.run(200)
+        return go
     def overdub(r):
         four_all(r)
         r.post(RECORD, 0)
@@ -344,6 +353,9 @@ def scenarios():
         ('The same, overdubbing one', overdub), ('3 loops and a live track, chain on', live),
         ('Everything on, Grain too', everything),
         ('Everything on with Ring, no modulators', unmoved),
+        ('Everything on with Ring, eased: 16 grains, 4 resonators', eased(16, 4, 0)),
+        ('Everything on with Ring, eased: Ring off on all loops', eased(16, 4, 4)),
+        ('Everything on with Ring, eased: Ring and Grain off', eased(16, 4, 8)),
         ('Everything on with Ring, 4 modulators a loop on 24 plain knobs, depth 1', moved(1, PLAIN)),
         ('Everything on with Ring, 4 modulators a loop on 24 knobs, depth 1', moved(1)),
         ('Everything on with Ring, 4 modulators a loop on 24 knobs, depth 40', moved(40)),

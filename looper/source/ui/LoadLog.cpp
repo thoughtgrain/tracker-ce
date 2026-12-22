@@ -12,7 +12,8 @@ namespace
 {
 constexpr char kColumns[] =
   "ms,load_us,peak_us,over,blocks,free_frames,heap,ram_gap,ram_untouched,screen_words,"
-  "drop_cmd,drop_frame,card_ms,card_gaps,card_errors,mod_type,marks,page";
+  "drop_cmd,drop_frame,card_ms,card_gaps,card_errors,mod_type,grain_ceiling,ring_bands,lean,marks,"
+  "page";
 constexpr char kTrackColumns[] =
   ",t%d_state,t%d_chain,t%d_frames,t%d_grain,t%d_mod,t%d_space,t%d_punch,t%d_away";
 
@@ -193,7 +194,7 @@ void LoadLog::row(Ui& ui, const Pager* pager, const char* page)
     const size_t room = sizeof(buffer_) - used_;
     int n = snprintf(out,
                      room,
-                     "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%u,%s",
+                     "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d,%d,%d,%u,%s",
                      (unsigned)(ui.nowMs - startMs_),
                      (unsigned)ui.audioUs.load(std::memory_order_relaxed),
                      (unsigned)ui.audioLogPeakUs.exchange(0, std::memory_order_relaxed),
@@ -210,6 +211,9 @@ void LoadLog::row(Ui& ui, const Pager* pager, const char* page)
                      (unsigned)gaps,
                      (unsigned)(pager != nullptr ? pager->failures() : 0),
                      (int)ui.globals[kModType],
+                     ui.engine->grainCeiling(),
+                     ui.engine->ringBands(),
+                     ui.engine->lean(),
                      (unsigned)marks_,
                      page);
     lastOver_ = over;
