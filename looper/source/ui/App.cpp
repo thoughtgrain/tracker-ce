@@ -29,6 +29,8 @@ constexpr Global kSpaceSettings[] = { kSharedEchoTime, kSharedEchoFeedback, kSha
 constexpr Global kSyncSettings[] = { kMidiClockOut, kMidiTransportIn, kMidiNotesIn, kMidiChannel };
 constexpr Global kModSettings[] = { kModType, kModRate, kModDepth, kModReturn, kMasterLevel };
 constexpr int kTopBar = 28;
+// The power button changing, for the main loop: 1 went down, 2 came up, 0 nothing new.
+std::atomic<int> gPower{ 0 };
 constexpr int kLabelTop = 444;
 constexpr uint8_t kNoLed = 0xFF;
 } // namespace
@@ -65,6 +67,10 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     ui_.gfx = &gfx_;
     ui_.platform = platform;
     midi_.init(&ui_);
+    // The platform calls this whenever the power button changes, and calls it without
+    // checking that there is one. With none set, the first press of the button jumped to
+    // nothing: the Tracker locked up and could not be switched off.
+    platform->setPowerButtonCallback(powerButton);
     ui_.reset();
     pager_.init(&engine_, reels_.init(platform->getFileSystem()) ? &reels_ : nullptr);
     sampleCard_.init(platform->getFileSystem());
@@ -243,6 +249,11 @@ void App::show(Page* page)
     }
 }
 
+void App::powerButton(int down)
+{
+    gPower.store(down ? 1 : 2);
+}
+
 void App::update()
 {
     ui_.nowMs = ui_.platform->getTimer()->millis();
@@ -256,6 +267,23 @@ void App::update()
         ui_.pull();
     }
     midi_.update();
+    // Power: hold the button. A press that is let go again does nothing but say so, since
+    // loops that are not saved are gone once it is off.
+    const int power = gPower.exchange(0);
+    if (power == 1)
+    {
+        powerHeldMs_ = ui_.nowMs != 0 ? ui_.nowMs : 1;
+        ui_.say("Keep holding to switch off. Unsaved loops are lost");
+    }
+    else if (power == 2)
+    {
+        powerHeldMs_ = 0;
+    }
+    if (powerHeldMs_ != 0 && ui_.nowMs - powerHeldMs_ >= 1500)
+    {
+        powerHeldMs_ = 0;
+        ui_.platform->setPowerMode(false);
+    }
     pager_.update(ui_.nowMs);
     if (ui_.go != Ui::kGoNowhere)
     {
