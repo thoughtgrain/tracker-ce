@@ -562,16 +562,24 @@ float Motion::shape(int shape) const
 {
     switch (shape)
     {
-        case 1: return phase_ < 0.5f ? 4.0f * phase_ - 1.0f : 3.0f - 4.0f * phase_;
         case 2: return held_;
         case 3: {
             // Ease from the last random value to the next one: a slow wander.
             const float t = phase_ * phase_ * (3.0f - 2.0f * phase_);
             return from_ + (held_ - from_) * t;
         }
-        case 4: return phase_ < 0.5f ? 1.0f : -1.0f;
-        case 5: return 2.0f * phase_ - 1.0f;
-        default: return sinUnit(phase_);
+        default: return curve(phase_, shape);
+    }
+}
+
+float Motion::curve(float phase, int shape)
+{
+    switch (shape)
+    {
+        case 1: return phase < 0.5f ? 4.0f * phase - 1.0f : 3.0f - 4.0f * phase;
+        case 4: return phase < 0.5f ? 1.0f : -1.0f;
+        case 5: return 2.0f * phase - 1.0f;
+        default: return sinUnit(phase);
     }
 }
 

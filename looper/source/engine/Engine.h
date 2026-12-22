@@ -50,6 +50,10 @@ struct TrackView
     std::atomic<bool> live{ false };       // no loop: the input is playing through the chain
     std::atomic<bool> backward{ false };   // the head is moving towards the loop's start
     std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
+    // Motion as it is this block, for the page that draws it: the wave before Depth scales
+    // it (-127..127; Follow is 0..127) and how far round its cycle it is (0..255).
+    std::atomic<int8_t> motionWave{ 0 };
+    std::atomic<uint8_t> motionPhase{ 0 };
 };
 
 struct EngineView
@@ -285,6 +289,7 @@ class Engine
 
         // chain
         Param motionTarget2 = kParamCount; // Motion's second knob, this block
+        uint8_t tapeMeter = 0;             // the tape before the effects, for Follow
         float follow = 0.0f;               // Motion's Follow shape: the loop's loudness, smoothed
         uint8_t grainsActive = 0;
         uint8_t patternStep = 0;

@@ -16,7 +16,7 @@ namespace looper
 namespace
 {
 // FT81x display-list words.
-constexpr uint32_t kBitmaps = 1, kLines = 3, kRects = 9;
+constexpr uint32_t kBitmaps = 1, kLines = 3, kLineStrip = 4, kRects = 9;
 inline uint32_t clearColour(uint32_t rgb) { return (0x02u << 24) | (rgb & 0xFFFFFF); }
 inline uint32_t clearAll() { return (0x26u << 24) | 7; }
 inline uint32_t colourRgb(uint32_t rgb) { return (0x04u << 24) | (rgb & 0xFFFFFF); }
@@ -269,6 +269,17 @@ void Gfx::segment(int x0, int y0, int x1, int y1)
 {
     put(vertex2f(x0, y0));
     put(vertex2f(x1, y1));
+}
+
+void Gfx::beginStrip(int width16)
+{
+    put(lineWidth((uint32_t)width16));
+    put(beginPrim(kLineStrip));
+}
+
+void Gfx::point(int x, int y)
+{
+    put(vertex2f(x, y));
 }
 
 void Gfx::endLines()

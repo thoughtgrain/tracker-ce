@@ -1551,6 +1551,40 @@ void testEchoAndMotion()
         rig.run((int)(2 * L / 128));
         CHECK(bad(at + 1) == 0);
     }
+
+    // What Follow listens to: loop 1 is playing, loop 4 is empty and nothing comes in.
+    auto follows = [&](int source)
+    {
+        rig.press(Engine::kSetParam, 0, kMotionShape, 6);
+        rig.press(Engine::kSetParam, 0, kMotionSource, source);
+        rig.run(600);
+        return (int)rig.engine->track(0).motionWave.load();
+    };
+    const int itself = follows(0), empty = follows(4), input = follows(5), pre = follows(6),
+              mix = follows(7);
+    printf("  follow: itself %d, an empty loop %d, a silent input %d, its tape %d, the mix %d\n",
+           itself,
+           empty,
+           input,
+           pre,
+           mix);
+    CHECK(itself > 10 && pre > 10 && mix > 10 && empty == 0 && input == 0);
+    // Fall: after the loop stops, a slow one is still up when a quick one has let go.
+    auto left = [&](int fall)
+    {
+        rig.press(Engine::kSetParam, 0, kMotionFall, fall);
+        follows(0);
+        rig.press(Engine::kPlayStop, 0);
+        rig.run(150);
+        const int now = rig.engine->track(0).motionWave.load();
+        rig.press(Engine::kPlayStop, 0);
+        return now;
+    };
+    const int quick = left(0), slow = left(100);
+    printf("  follow, 0.4 s after the loop stops: %d with Fall at 0, %d with Fall at 100\n",
+           quick,
+           slow);
+    CHECK(quick < 3 && slow > 10);
 }
 
 void testMod()

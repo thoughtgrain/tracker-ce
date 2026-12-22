@@ -79,6 +79,11 @@ enum Param : uint8_t
     kEchoLowCut,      // takes the bottom off each repeat, so they thin as they go
     kMotionTarget2,   // a second knob for the same motion, from kMotionTargets[]
     kMotionSync,      // 0 free (Rate), then once a bar, 1/2, 1/4, 1/8, 1/16
+    // What the Follow shape listens to: 0 this loop after its effects, 1..4 a loop, 5 the
+    // input, 6 this loop's tape before its effects, 7 the whole mix.
+    kMotionSource,
+    kMotionRise, // Follow: how slowly it comes up
+    kMotionFall, // Follow: how slowly it lets go
     kParamCount
 };
 
@@ -132,7 +137,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Mix", kDevEcho, 0, 100 },        { "Time", kDevEcho, 3, 7 },
     { "Feedback", kDevEcho, 40, 100 },  { "Tone", kDevEcho, 60, 100 },
     { "Rate", kDevMotion, 30, 100 },    { "Depth", kDevMotion, 0, 100 },
-    { "Shape", kDevMotion, 0, 6 },      { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
+    { "Type", kDevMotion, 0, 6 },       { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
     { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
     { "Space", kDevMix, 0, 100 },       { "Direction", kDevTape, 0, 3 },
     { "Source", kDevTape, 0, 1 },       { "Mod", kDevMix, 0, 100 },
@@ -147,7 +152,8 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Noise", kDevColor, 0, 100 },     { "N decay", kDevColor, 40, 100 },
     { "N tone", kDevColor, 50, 100 },   { "Spread", kDevEcho, 0, 100 },
     { "Low cut", kDevEcho, 0, 100 },    { "Target 2", kDevMotion, 0, kMotionTargetCount - 1 },
-    { "Sync", kDevMotion, 0, 5 },
+    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
 };
 
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",    "Filter",

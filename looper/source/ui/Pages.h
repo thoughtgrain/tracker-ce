@@ -90,6 +90,13 @@ class ChainPage final : public Page
   private:
     int columns(Param out[8]) const;
     Param selected() const;
+    void drawMotion(Ui&, int top, int height);
+    // The Motion page's picture of the shapes that don't repeat: the wave, a sample a frame.
+    static constexpr int kTrace = 172;
+    int8_t trace_[kTrace] = {};
+    int traceAt_ = 0, traceTrack_ = -1, traceShape_ = -1;
+    // Whether the loop on show has Motion on Follow: its Follows knob is only there then.
+    bool follow_ = false;
     Device device_ = kDevTape;
     uint8_t column_[kDeviceCount] = {};
 };

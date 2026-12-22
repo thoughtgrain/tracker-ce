@@ -1967,12 +1967,38 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         }
         if (shape == 6)
         {
-            // Follow: the knob rises with the loop's own loudness, and Rate is how quickly
-            // it lets go. Twice the usual reach, since it only goes one way.
-            const float level = (float)t.meter * (1.0f / 255.0f);
-            const float let = 0.01f + rate * rate * 0.4f;
-            t.follow += (level > t.follow ? 0.5f : let) * (level - t.follow);
+            // Follow: the knob rises with a loudness. Twice the usual reach, since it only
+            // goes one way. What it listens to is chosen: this loop after its effects or
+            // before them, another loop (a kick ducking a pad), the input or the whole mix.
+            // All of them are meters, which are a block old at most. Rise and Fall slew it:
+            // nothing to a second on the way up, 20 ms to 4 s on the way down.
+            const int source = params_[index][kMotionSource].load(std::memory_order_relaxed);
+            uint8_t heard = t.meter;
+            if (source >= 1 && source <= kTracks)
+                heard = tracks_[source - 1].meter;
+            else if (source == 5)
+                heard = inputPeak_;
+            else if (source == 6)
+                heard = t.tapeMeter;
+            else if (source == 7)
+                heard = outputPeak_;
+            const float level = (float)heard * (1.0f / 255.0f);
+            const float rise =
+              (float)params_[index][kMotionRise].load(std::memory_order_relaxed) * 0.01f;
+            const float fall =
+              (float)params_[index][kMotionFall].load(std::memory_order_relaxed) * 0.01f;
+            const float slew = level > t.follow ? 1.0f / (1.0f + rise * rise * 345.0f)
+                                                : 1.0f / (7.0f + fall * fall * 1373.0f);
+            t.follow += slew * (level - t.follow);
             wave = t.follow * 2.0f;
+        }
+        {
+            const float shown = shape == 6 ? wave * 63.5f : wave * 127.0f;
+            views_[index].motionWave.store(
+              (int8_t)(shown > 127.0f ? 127.0f : (shown < -127.0f ? -127.0f : shown)),
+              std::memory_order_relaxed);
+            views_[index].motionPhase.store((uint8_t)(t.motion.phase() * 255.0f),
+                                            std::memory_order_relaxed);
         }
         if (depth > 0.0f)
         {
@@ -2053,6 +2079,21 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             readStep(index);
             readTape(index, l, r, motion, target);
             addGrains(index, value(index, kGrainMix, motion, target), l, r, motion, target);
+        }
+
+        if (shape == 6 && params_[index][kMotionSource].load(std::memory_order_relaxed) == 6)
+        {
+            // Follow is listening to the tape itself: its peak, before any effect.
+            float peak = 0.0f;
+            for (int i = 0; i < kBlock; i += 2)
+            {
+                const float m = l[i] < 0.0f ? -l[i] : l[i];
+                peak = m > peak ? m : peak;
+            }
+            const uint8_t now = (uint8_t)(peak >= 1.0f ? 255 : peak * 255.0f);
+            t.tapeMeter = now > t.tapeMeter
+                            ? now
+                            : (uint8_t)(t.tapeMeter - (t.tapeMeter >> 4) - (t.tapeMeter ? 1 : 0));
         }
 
         const float echoMix = value(index, kEchoMix, motion, target);

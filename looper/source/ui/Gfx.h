@@ -85,6 +85,10 @@ class Gfx
     void beginLines(int width16);
     void segment(int x0, int y0, int x1, int y1);
     void endLines();
+    // One line through a run of points: a word a point, where segments cost two.
+    void beginStrip(int width16);
+    void point(int x, int y);
+    void endStrip() { endLines(); }
     void text(Font font, int x, int y, const char* string, Align align = kLeft);
     int textWidth(Font font, const char* string) const;
     // Text turned a quarter turn, reading upwards from (x, bottom), the way the Tracker

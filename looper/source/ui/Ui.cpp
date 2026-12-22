@@ -137,6 +137,13 @@ void formatParam(Param id, int value, char* out, int size)
             snprintf(out, size, "%s", kSyncs[value % 6]);
             break;
         }
+        case kMotionSource:
+        {
+            static const char* const kSources[] = { "Itself", "Loop 1", "Loop 2", "Loop 3",
+                                                    "Loop 4", "Input",  "Tape",   "Mix" };
+            snprintf(out, size, "%s", kSources[value & 7]);
+            break;
+        }
         case kMotionTarget:
         case kMotionTarget2:
             snprintf(out,

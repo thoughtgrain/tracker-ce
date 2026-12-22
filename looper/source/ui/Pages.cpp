@@ -592,6 +592,21 @@ void HomePage::leds(Ui& ui, uint8_t level[kTracks][8])
 // -- Chain -------------------------------------------------------------------------------------
 int ChainPage::columns(Param out[8]) const
 {
+    if (device_ == kDevMotion)
+    {
+        // Motion's knobs depend on what kind of modulator it is. What every kind has comes
+        // first, so those keep their keys; after them a wave has its speed, and Follow has
+        // what it listens to and how it's smoothed.
+        static constexpr Param kWave[] = { kMotionShape,   kMotionDepth, kMotionTarget,
+                                           kMotionTarget2, kMotionRate,  kMotionSync };
+        static constexpr Param kFollow[] = { kMotionShape,   kMotionDepth,  kMotionTarget,
+                                             kMotionTarget2, kMotionSource, kMotionRise,
+                                             kMotionFall };
+        const int count = follow_ ? 7 : 6;
+        for (int c = 0; c < count; c++)
+            out[c] = follow_ ? kFollow[c] : kWave[c];
+        return count;
+    }
     int count = 0;
     for (int p = 0; p < kParamCount && count < 7; p++)
     {
@@ -719,9 +734,13 @@ void bar(Gfx& g, int x, int y, int height, int value, int max, int rest, uint32_
 void ChainPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
+    follow_ = ui.params[ui.track][kMotionShape] == 6;
     Param list[8];
     const int count = columns(list);
-    const int top = kBodyTop + 36, height = 356;
+    // Motion gives the top of its page to a picture of what it's doing.
+    constexpr int kScope = 96;
+    const int scope = device_ == kDevMotion ? kScope : 0;
+    const int top = kBodyTop + 36 + scope, height = 356 - scope;
     const bool off = ui.track >= ui.trackCount();
 
     // The chain along the top, in signal order. The device on show has the white frame the
@@ -777,7 +796,7 @@ void ChainPage::draw(Ui& ui)
                 colour::kWhite);
             continue;
         }
-        constexpr int kRows = 12;
+        const int kRows = (height - 30) / 27;
         int first = 0;
         if (max + 1 > kRows)
         {
@@ -799,6 +818,9 @@ void ChainPage::draw(Ui& ui)
         if (first + kRows <= max)
             g.rect(x + 44, top + 9 + kRows * 27, 10, 2);
     }
+
+    if (scope != 0 && !off)
+        drawMotion(ui, top - scope, scope - 6);
 
     // The loops: number, what each is doing, and a line for how loud it is right now, so the
     // page isn't deaf to what the knobs do.
@@ -838,6 +860,98 @@ void ChainPage::draw(Ui& ui)
         g.colour(colour::kFrame);
         g.outline(column_[device_] * 100, top, 98, height);
     }
+}
+
+// What Motion is doing to this loop, drawn across the top of its page. A shape that repeats
+// is drawn as it is: two turns of it when it runs free, or a bar's worth when it's synced,
+// with a line where it is now. The ones that don't repeat (Steps, Drift, Follow) are drawn
+// as what they just did, newest on the right. Grey is the shape at full reach, white is
+// what Depth lets through, which is what the target gets.
+void ChainPage::drawMotion(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    const uint8_t* p = ui.params[ui.track];
+    const TrackView& view = ui.engine->track(ui.track);
+    const int shape = p[kMotionShape], sync = p[kMotionSync];
+    const float depth = (float)p[kMotionDepth] * 0.01f;
+    const bool repeats = shape == 0 || shape == 1 || shape == 4 || shape == 5;
+    const bool oneWay = shape == 6;
+    constexpr int kLeft = 8, kWidth = 684, kStep = 4;
+    const int points = kWidth / kStep + 1;
+    // Follow only rises, so its zero is the floor; the rest swing about the middle.
+    const int reach = oneWay ? height - 12 : (height - 12) / 2;
+    const int zero = oneWay ? top + height - 6 : top + height / 2;
+
+    g.colour(colour::kPanel);
+    g.rect(kLeft, top, kWidth, height);
+    g.colour(colour::kDim);
+    g.rect(kLeft, zero, kWidth, 1);
+
+    // Keep the record going whatever is on show, so switching shape doesn't start blank.
+    if (traceTrack_ != ui.track || traceShape_ != shape)
+    {
+        memset(trace_, 0, sizeof(trace_));
+        traceTrack_ = ui.track;
+        traceShape_ = shape;
+    }
+    trace_[traceAt_] = view.motionWave.load();
+    traceAt_ = (traceAt_ + 1) % kTrace;
+
+    const uint32_t bar = ui.engine->view().barFrames.load();
+    const bool synced = sync > 0 && bar != 0;
+    const int turns = synced ? 1 << (sync - 1) : 2;
+    auto waveAt = [&](int i) -> float
+    {
+        if (repeats)
+        {
+            const float along = (float)i * (float)turns / (float)(points - 1);
+            return Motion::curve(along - (float)(int)along, shape);
+        }
+        return (float)trace_[(traceAt_ + i) % kTrace] * (1.0f / 127.0f);
+    };
+    for (int pass = 0; pass < 2; pass++)
+    {
+        const float scale = pass == 0 ? 1.0f : depth;
+        if (pass == 1 && depth <= 0.0f)
+            break;
+        g.colour(pass == 0 ? colour::kMid : colour::kWhite);
+        g.beginStrip(pass == 0 ? 10 : 16);
+        int lastY = zero - (int)(waveAt(0) * scale * (float)reach);
+        g.point(kLeft, lastY);
+        for (int i = 1; i < points; i++)
+        {
+            const int y = zero - (int)(waveAt(i) * scale * (float)reach);
+            const int x = kLeft + i * kStep;
+            // A square's edge is upright, not a slope across one step.
+            if (shape == 4 && y != lastY)
+                g.point(x, lastY);
+            g.point(x, y);
+            lastY = y;
+        }
+        g.endStrip();
+    }
+    char text[24];
+    if (repeats)
+    {
+        // Where it is now: along the bar when synced, in the first turn when free.
+        const float along = synced
+                              ? (float)(ui.engine->view().barPosition.load() % bar) / (float)bar
+                              : (float)view.motionPhase.load() * (1.0f / 255.0f) / (float)turns;
+        g.colour(colour::kWhite);
+        g.rect(kLeft + (int)(along * (float)(kWidth - 2)), top + 2, 2, height - 4);
+        snprintf(text, sizeof(text), "%s", synced ? "one bar" : "two turns");
+    }
+    else
+    {
+        snprintf(text, sizeof(text), "the last %d s", kTrace * 33 / 1000);
+    }
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kLeft + kWidth - 8, top + 4, text, kRight);
+    if (p[kMotionDepth] == 0 || (p[kMotionTarget] == 0 && p[kMotionTarget2] == 0))
+        g.text(kFontRegular12,
+               kLeft + 8,
+               top + height - 18,
+               p[kMotionDepth] == 0 ? "Depth is 0: nothing moves" : "No target: nothing moves");
 }
 
 void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
