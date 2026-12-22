@@ -362,6 +362,13 @@ void HomePage::refreshBars(Ui& ui)
     }
     // At most one row is measured again per frame, and a take in progress a few times a
     // second: measuring reads the samples.
+    const bool wave = ui.globals[kLaneStyle] == 1;
+    if (style_ != ui.globals[kLaneStyle])
+    {
+        style_ = (uint8_t)ui.globals[kLaneStyle];
+        for (int i = 0; i < kTracks; i++)
+            serial_[i] = ~0u;
+    }
     for (int n = 0; n < kTracks; n++)
     {
         const int i = (int)((ui.nowMs / 16 + (uint32_t)n) % kTracks);
@@ -370,8 +377,10 @@ void HomePage::refreshBars(Ui& ui)
         const uint32_t frames = span(ui, i);
         const bool recording = view.state.load() == TrackState::kRecording ||
                                view.state.load() == TrackState::kOverdubbing;
+        // The waveform costs more to measure and has to be sent to the display, so a take
+        // in progress refreshes it less often than the bars.
         if ((serial != serial_[i] || frames != span_[i]) &&
-            (!recording || ui.nowMs - builtMs_[i] > 120))
+            (!recording || ui.nowMs - builtMs_[i] > (wave ? 250u : 120u)))
         {
             serial_[i] = serial;
             span_[i] = frames;
@@ -379,7 +388,20 @@ void HomePage::refreshBars(Ui& ui)
             const uint32_t length = view.length.load();
             memset(bars_[i], 0, sizeof(bars_[i]));
             if (length > 0 && frames > 0)
-                measureBars(*ui.engine, i, 0, frames, length, bars_[i]);
+            {
+                if (wave)
+                {
+                    // Each loop keeps its own picture in the display's memory, after the
+                    // one the one-loop page uses.
+                    measureWave(*ui.engine, i, 0, frames, length, bits_);
+                    ui.gfx->upload(
+                      Gfx::kBitmapBase + (uint32_t)(1 + i) * kLaneBytes, bits_, kLaneBytes);
+                }
+                else
+                {
+                    measureBars(*ui.engine, i, 0, frames, length, bars_[i]);
+                }
+            }
             break;
         }
     }
@@ -461,6 +483,21 @@ void HomePage::draw(Ui& ui)
                    direction != kDirForward ? kWays[direction] : "rev");
         }
 
+        // The loop's level, as a number and as a bar up the lane's left edge, on every lane:
+        // a mix is four of these side by side, and the Level key only shows the selected one.
+        {
+            const int level = ui.params[i][kLevel];
+            char number[8];
+            snprintf(number, sizeof(number), "%d", level);
+            g.colour(selected ? colour::kWhite : colour::kMid);
+            g.text(kFontRegular12, 100, y + 40, number, kRight);
+            const int tall = kLaneHeight * level / kParams[kLevel].max;
+            g.colour(colour::kPanel);
+            g.rect(kWaveX - 8, y + 17, 3, kLaneHeight);
+            g.colour(muted ? colour::kMid : (selected ? colour::kWhite : colour::kText));
+            g.rect(kWaveX - 8, y + 17 + kLaneHeight - tall, 3, tall);
+        }
+
         // Which devices of the chain are doing something: T G F C E M.
         static const char kLetters[] = "TGFCEM";
         bool active[6];
@@ -521,7 +558,16 @@ void HomePage::draw(Ui& ui)
             constexpr int kSlot = kLaneWidth / kBars;
             constexpr int kRadius16 = kSlot * 16 * 3 / 10, kRadius = (kRadius16 + 8) / 16;
             const int middle = waveY + kLaneHeight / 2;
-            if (ui.globals[kLaneStyle] == 2)
+            if (ui.globals[kLaneStyle] == 1)
+            {
+                g.bitmap1(Gfx::kBitmapBase + (uint32_t)(1 + i) * kLaneBytes,
+                          kWaveX,
+                          waveY,
+                          kLaneWidth,
+                          kLaneHeight,
+                          kLaneStride);
+            }
+            else if (ui.globals[kLaneStyle] == 2)
             {
                 drawOutline(g,
                             kWaveX,

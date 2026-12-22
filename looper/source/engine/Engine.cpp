@@ -2386,9 +2386,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     int outputPeak = 0;
     for (int i = 0; i < kBlock; i++)
     {
-        // softClip is exact below about a third of full scale and rounds off above it.
-        left[i] = (int16_t)(softClip(outL[i] * master) * 32767.0f);
-        right[i] = (int16_t)(softClip(outR[i] * master) * 32767.0f);
+        left[i] = (int16_t)(outputClip(outL[i] * master) * 32767.0f);
+        right[i] = (int16_t)(outputClip(outR[i] * master) * 32767.0f);
         const int a = left[i] < 0 ? -left[i] : left[i];
         if (a > outputPeak)
             outputPeak = a;

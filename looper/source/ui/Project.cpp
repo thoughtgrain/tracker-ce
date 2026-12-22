@@ -805,6 +805,32 @@ bool Project::update()
                                                : fs_->readFile(memory, n * 4, file_);
                 const uint32_t have = got > 0 ? (uint32_t)got : 0;
                 memset((uint8_t*)memory + have, 0, kChunkBytes - have);
+                // A sample is cut wherever its file was cut, and a loop that jumps from its
+                // last frame to its first clicks every time round. So its edges are eased:
+                // 32 frames in (under a millisecond, which leaves a kick its attack) and 96
+                // out, at the end of the audio or of the loop, whichever comes first.
+                if (importing_)
+                {
+                    const uint32_t frames = have / 4;
+                    if (cursor_ == 0)
+                    {
+                        for (uint32_t f = 0; f < 32 && f < frames; f++)
+                        {
+                            memory[2 * f] = (int16_t)(memory[2 * f] * (int32_t)f / 32);
+                            memory[2 * f + 1] = (int16_t)(memory[2 * f + 1] * (int32_t)f / 32);
+                        }
+                    }
+                    if (frames < n || cursor_ + n >= total_)
+                    {
+                        const uint32_t ease = frames < 96 ? frames : 96;
+                        for (uint32_t f = 0; f < ease; f++)
+                        {
+                            int16_t* at = memory + 2 * (frames - 1 - f);
+                            at[0] = (int16_t)(at[0] * (int32_t)f / (int32_t)ease);
+                            at[1] = (int16_t)(at[1] * (int32_t)f / (int32_t)ease);
+                        }
+                    }
+                }
                 // The lane's picture, drawn from the audio while it's here.
                 for (uint32_t cell = 0; cell < kChunkFrames >> Engine::kPeakShift; cell++)
                 {

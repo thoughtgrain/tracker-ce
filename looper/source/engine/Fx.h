@@ -33,6 +33,20 @@ inline float softClip(float x)
     return x - (4.0f / 27.0f) * x * x * x;
 }
 
+// The last thing before the converter. Untouched up to 0.8 of full scale, so a loop comes
+// out as it went in; above that it bends towards full scale and never passes it. softClip
+// was here before and starts bending at once: a loud sample came out audibly squashed.
+inline float outputClip(float x)
+{
+    constexpr float kKnee = 0.8f, kRoom = 1.0f - kKnee;
+    const float size = x < 0.0f ? -x : x;
+    if (size <= kKnee)
+        return x;
+    const float over = (size - kKnee) * (1.0f / kRoom);
+    const float bent = kKnee + kRoom * over / (1.0f + over);
+    return x < 0.0f ? -bent : bent;
+}
+
 // 2^(semitones/12) without powf: good to a few cents over +-24 semitones.
 float pitchRatio(float semitones);
 

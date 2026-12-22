@@ -64,6 +64,7 @@ class HomePage final : public Page
     uint32_t serial_[kTracks] = { ~0u, ~0u, ~0u, ~0u };
     uint32_t span_[kTracks] = {};
     uint32_t builtMs_[kTracks] = {};
+    uint8_t style_ = 0xFF;              // the lane style the rows were last measured for
     uint8_t live_[kTracks][kBars] = {}; // a live track's last few seconds of level
     uint32_t liveMs_ = 0;
 
