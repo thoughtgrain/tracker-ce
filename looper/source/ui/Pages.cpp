@@ -639,15 +639,17 @@ int ChainPage::columns(Param out[8]) const
 {
     if (device_ == kDevMotion)
     {
-        // The knobs of the modulator on show, which depend on what kind it is: a wave has
-        // its speed, Follow has what it listens to and how it's smoothed. What it moves isn't
-        // here: that's set on the knobs themselves.
+        // First the list of the loop's four modulators, chosen like any other list on a
+        // page. Then the knobs of the one chosen, which depend on what kind it is: a wave
+        // has its speed, Follow has what it listens to and how it's smoothed. What it moves
+        // isn't here: that's set on the knobs themselves.
         static constexpr uint8_t kWave[] = { kLfoType, kLfoRate, kLfoSync };
         static constexpr uint8_t kFollow[] = { kLfoType, kLfoSource, kLfoRise, kLfoFall };
         const int count = follow_ ? 4 : 3;
+        out[0] = kSlotColumn;
         for (int c = 0; c < count; c++)
-            out[c] = modParam(slot_, follow_ ? kFollow[c] : kWave[c]);
-        return count;
+            out[c + 1] = modParam(slot_, follow_ ? kFollow[c] : kWave[c]);
+        return count + 1;
     }
     int count = 0;
     for (int p = 0; p < kParamCount && count < 7; p++)
@@ -679,13 +681,6 @@ bool ChainPage::key(Ui& ui, int index, bool down)
     {
         column_[device_] = (uint8_t)index;
         held_ = (int8_t)index;
-        return true;
-    }
-    if (device_ == kDevMotion && index == 6)
-    {
-        // The next of the loop's four modulators, or with Shift the one before.
-        slot_ = (uint8_t)((slot_ + (ui.shift ? kModSlots - 1 : 1)) % kModSlots);
-        follow_ = ui.params[ui.track][modParam(slot_, kLfoType)] == 6;
         return true;
     }
     if (index == 7)
@@ -754,6 +749,13 @@ bool ChainPage::encoder(Ui& ui, int delta)
         return true;
     }
     const Param id = selected();
+    if (id == kSlotColumn)
+    {
+        const int to = slot_ + delta;
+        slot_ = (uint8_t)(to < 0 ? 0 : (to >= kModSlots ? kModSlots - 1 : to));
+        follow_ = ui.params[ui.track][modParam(slot_, kLfoType)] == 6;
+        return true;
+    }
     // Shift turns the same knob on all four tracks, each from where it is.
     for (int t = 0; t < kTracks; t++)
     {
@@ -768,6 +770,12 @@ bool ChainPage::strip(Ui& ui, int track, int step, bool down)
     if (!down)
         return true;
     const Param id = selected();
+    if (id == kSlotColumn)
+    {
+        if (step < kModSlots)
+            slot_ = (uint8_t)step;
+        return true;
+    }
     const int max = kParams[id].max;
     // The eight pads are eight positions of the knob, low to high. A stepped parameter with
     // fewer values than pads uses the leftmost ones.
@@ -874,6 +882,23 @@ void ChainPage::draw(Ui& ui)
     for (int c = 0; c < count && !off; c++)
     {
         const Param id = list[c];
+        if (id == kSlotColumn)
+        {
+            // The loop's modulators as a list, the one on show framed. One with nothing
+            // linked to it is greyed, as a device doing nothing is in the chain above.
+            for (int m = 0; m < kModSlots; m++)
+            {
+                bool linked = false;
+                for (int k = 0; k < kParamCount; k++)
+                    linked = linked || ui.mods[ui.track][m][k] != 0;
+                snprintf(text, sizeof(text), "Mod %d", m + 1);
+                g.colour(m == slot_ ? colour::kWhite : (linked ? colour::kText : colour::kLabel));
+                g.text(kFontLight17, c * 100 + 13, top + 9 + m * 27, text);
+            }
+            g.colour(colour::kWhite);
+            g.outline(c * 100 + 4, top + 5 + slot_ * 27, 90, 27);
+            continue;
+        }
         const int x = c * 100, value = ui.params[ui.track][id], max = kParams[id].max;
         // A knob that picks from names is a list however many names there are; one too long
         // for the page scrolls to keep what's chosen in sight.
@@ -1075,24 +1100,12 @@ void ChainPage::drawMotion(Ui& ui, int top, int height)
 void ChainPage::drawLinks(Ui& ui, int top, int height)
 {
     Gfx& g = *ui.gfx;
-    constexpr int kX = 412, kEdge = 686;
-    const int rows = (height - 34) / 24;
+    constexpr int kX = 512, kEdge = 686;
+    const int rows = (height - 40) / 38;
     char text[24];
+    snprintf(text, sizeof(text), "Mod %d moves", slot_ + 1);
     g.colour(colour::kLabel);
-    g.text(kFontRegular12, kX, top + 8, "Modulator");
-    g.text(kFontRegular12, kX + 150, top + 8, "moves");
-    // The loop's four, the one on show in white, the ones with nothing linked dim.
-    for (int m = 0; m < kModSlots; m++)
-    {
-        bool linked = false;
-        for (int k = 0; k < kParamCount; k++)
-            linked = linked || ui.mods[ui.track][m][k] != 0;
-        snprintf(text, sizeof(text), "%d", m + 1);
-        g.colour(m == slot_ ? colour::kWhite : (linked ? colour::kText : colour::kLabel));
-        g.text(kFontRegular12, kX + 76 + m * 18, top + 8, text);
-        if (m == slot_)
-            g.rect(kX + 74 + m * 18, top + 23, 11, 2);
-    }
+    g.text(kFontRegular12, kX, top + 8, text);
     int count = 0;
     for (int p = 0; p < kParamCount; p++)
     {
@@ -1101,17 +1114,15 @@ void ChainPage::drawLinks(Ui& ui, int top, int height)
             continue;
         if (count < rows)
         {
-            const int y = top + 30 + count * 24;
-            snprintf(text,
-                     sizeof(text),
-                     "%s %s",
-                     kDeviceNames[chainGroup(kParams[p].device)],
-                     kParams[p].name);
+            const int y = top + 40 + count * 38;
+            // The device small above the knob's name: several devices have a Mix or a Tilt.
+            g.colour(colour::kLabel);
+            g.text(kFontRegular12, kX, y - 9, kDeviceNames[chainGroup(kParams[p].device)]);
             g.colour(colour::kText);
-            g.text(kFontLight17, kX, y, text);
+            g.text(kFontLight17, kX, y + 4, kParams[p].name);
             snprintf(text, sizeof(text), "%+d", depth);
             g.colour(colour::kWhite);
-            g.text(kFontLight17, kEdge, y, text, kRight);
+            g.text(kFontLight17, kEdge, y + 4, text, kRight);
         }
         count++;
     }
@@ -1119,9 +1130,9 @@ void ChainPage::drawLinks(Ui& ui, int top, int height)
     if (count == 0)
     {
         g.text(kFontLight17, kX, top + 30, "Nothing yet");
-        g.text(kFontRegular12, kX, top + 62, "On any effect page, hold the key");
-        g.text(kFontRegular12, kX, top + 80, "under a knob and turn the encoder.");
-        g.text(kFontRegular12, kX, top + 98, "Left and Right pick the modulator.");
+        g.text(kFontRegular12, kX, top + 62, "On an effect page, hold");
+        g.text(kFontRegular12, kX, top + 80, "the key under a knob");
+        g.text(kFontRegular12, kX, top + 98, "and turn the encoder.");
     }
     else if (count > rows)
     {
@@ -1191,10 +1202,8 @@ void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
     Param list[8];
     const int count = columns(list);
     for (int c = 0; c < count; c++)
-        copyLabel(text[c], kParams[list[c]].name);
-    if (device_ == kDevMotion)
-        copyLabel(text[6], "Modulator");
-    else if (held_ >= 0 && held_ < count && modulatable(list[held_]))
+        copyLabel(text[c], list[c] == kSlotColumn ? "Modulator" : kParams[list[c]].name);
+    if (device_ != kDevMotion && held_ >= 0 && held_ < count && modulatable(list[held_]))
         snprintf(text[held_], 14, "Mod %d on it", slot_ + 1);
     (void)lit; // the frame on the page says which is chosen, as on the Tracker
     copyLabel(text[7], "Reset");
@@ -1205,10 +1214,14 @@ bool ChainPage::values(Ui& ui, char text[8][14])
     Param list[8];
     const int count = columns(list);
     for (int c = 0; c < count && ui.track < ui.trackCount(); c++)
-        formatParam(list[c], ui.params[ui.track][list[c]], text[c], 14);
-    if (device_ == kDevMotion)
-        snprintf(text[6], 14, "%d of %d", slot_ + 1, kModSlots);
-    else if (held_ >= 0 && held_ < count && modulatable(list[held_]) && ui.track < ui.trackCount())
+    {
+        if (list[c] == kSlotColumn)
+            snprintf(text[c], 14, "Mod %d", slot_ + 1);
+        else
+            formatParam(list[c], ui.params[ui.track][list[c]], text[c], 14);
+    }
+    if (device_ != kDevMotion && held_ >= 0 && held_ < count && modulatable(list[held_]) &&
+        ui.track < ui.trackCount())
         snprintf(text[held_], 14, "%+d", ui.mods[ui.track][slot_][list[held_]]);
     return true;
 }
@@ -1216,6 +1229,16 @@ bool ChainPage::values(Ui& ui, char text[8][14])
 void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
 {
     const Param id = selected();
+    if (id == kSlotColumn)
+    {
+        // The first four pads of each row are the four modulators.
+        for (int t = 0; t < kTracks; t++)
+        {
+            for (int s = 0; s < 8; s++)
+                level[t][s] = s == slot_ ? led::kBright : (s < kModSlots ? led::kDim : led::kOff);
+        }
+        return;
+    }
     const int max = kParams[id].max;
     for (int t = 0; t < kTracks; t++)
     {

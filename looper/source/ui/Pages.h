@@ -107,6 +107,8 @@ class ChainPage final : public Page
     int traceAt_ = 0, traceTrack_ = -1, traceShape_ = -1;
     // Whether the loop on show has Motion on Follow: its Follows knob is only there then.
     bool follow_ = false;
+    // The Motion page's first column isn't a knob: it's the list of the loop's modulators.
+    static constexpr Param kSlotColumn = kParamCount;
     // The modulator on show on the Motion page, and the one a held knob's key links.
     uint8_t slot_ = 0;
     // The screen key being held, or -1: turning the encoder while one is held sets how far
