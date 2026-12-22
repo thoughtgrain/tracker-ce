@@ -104,6 +104,7 @@ class Project
     int settingsIndex_ = 0;
     uint32_t loadedBar_ = 0;
     uint8_t loadedParams_[kTracks][kParamCount];
+    int8_t loadedMods_[kTracks][kModSlots][kParamCount];
     uint16_t loadedSteps_[kTracks][kSteps][kLanes];
     int16_t loadedGlobals_[kGlobalCount];
     bool loadedTrack_[kTracks] = {};

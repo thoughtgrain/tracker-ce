@@ -31,6 +31,11 @@ void Ui::pull()
     {
         for (int p = 0; p < kParamCount; p++)
             params[t][p] = engine->param(t, (Param)p);
+        for (int m = 0; m < kModSlots; m++)
+        {
+            for (int p = 0; p < kParamCount; p++)
+                mods[t][m][p] = engine->mod(t, m, (Param)p);
+        }
         for (int n = 0; n < kSteps * kLanes; n++)
             steps[t][n / kLanes][n % kLanes] = engine->step(t, n / kLanes, n % kLanes);
     }
@@ -59,6 +64,31 @@ void Ui::setParam(int t, Param id, int value)
     engine->post(Engine::kSetParam, (uint8_t)t, id, value);
 }
 
+int Ui::modLinks(int t) const
+{
+    int count = 0;
+    for (int m = 0; m < kModSlots; m++)
+    {
+        for (int p = 0; p < kParamCount; p++)
+            count += mods[t][m][p] != 0 ? 1 : 0;
+    }
+    return count;
+}
+
+void Ui::setMod(int t, int slot, Param id, int depth)
+{
+    depth = depth < -100 ? -100 : (depth > 100 ? 100 : depth);
+    if (mods[t][slot][id] == depth)
+        return;
+    if (mods[t][slot][id] == 0 && modLinks(t) >= kModLinks)
+    {
+        say("A loop's modulators reach 24 knobs: free one first");
+        return;
+    }
+    mods[t][slot][id] = (int8_t)depth;
+    engine->post(Engine::kSetMod, (uint8_t)t, slot * kParamCount + id, depth);
+}
+
 void Ui::setGlobal(Global id, int value)
 {
     const GlobalInfo& info = kGlobals[id];
@@ -83,7 +113,7 @@ void formatParam(Param id, int value, char* out, int size)
     static const char* const kTimes[] = {
         "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 bar"
     };
-    switch (id)
+    switch (modBase(id))
     {
         case kTapeSpeed: {
             // 0..160 is -2.000..+2.000 in steps of 0.025: print without floats.
@@ -174,7 +204,7 @@ void chainActivity(const uint8_t* p, bool active[6])
     active[3] = p[kColorDrive] != 0 || p[kColorCrush] != 0 || p[kColorTilt] != 50 ||
                 p[kColorCompress] != 0 || p[kColorNoise] != 0;
     active[4] = p[kEchoMix] != 0;
-    active[5] = p[kMotionDepth] != 0 && (p[kMotionTarget] != 0 || p[kMotionTarget2] != 0);
+    active[5] = false; // the modulators' links aren't knobs: Ui::modLinks() knows
 }
 
 void formatStep(int lane, int word, char* out, int size)

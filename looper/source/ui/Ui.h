@@ -70,6 +70,8 @@ struct Ui
     uint32_t nowMs = 0;
 
     uint8_t params[kTracks][kParamCount];
+    // The modulators' links: how far modulator m of a loop moves each knob, -100..100.
+    int8_t mods[kTracks][kModSlots][kParamCount] = {};
     int16_t globals[kGlobalCount];
     uint16_t steps[kTracks][kSteps][kLanes]; // step locks, as words (Params.h)
     uint32_t settingsSerial = 0;
@@ -106,6 +108,8 @@ struct Ui
 
     void reset();
     void setParam(int track, Param id, int value);
+    void setMod(int track, int slot, Param id, int depth);
+    int modLinks(int track) const; // how many knobs of a loop have a modulator on them
     void setGlobal(Global id, int value);
     void setStep(int track, int step, int lane, int word);
     bool anyLock(int track, int step) const

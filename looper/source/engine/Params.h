@@ -46,7 +46,7 @@ enum Param : uint8_t
     kEchoFeedback,
     kEchoTone,
     kMotionRate,
-    kMotionDepth,
+    kMotionDepth,  // not read any more: a project from before the four modulators carries it
     kMotionShape,  // 0 sine, 1 triangle, 2 steps (random), 3 drift (smoothed random), 4 square,
                    // 5 ramp, 6 follow (the loop's own loudness)
     kMotionTarget, // 0 off, then kMotionTargets[]
@@ -84,8 +84,99 @@ enum Param : uint8_t
     kMotionSource,
     kMotionRise, // Follow: how slowly it comes up
     kMotionFall, // Follow: how slowly it lets go
+    // Modulators 2 to 4 of a loop: the same six knobs as the first (kMotionShape, kMotionRate,
+    // kMotionSync, kMotionSource, kMotionRise, kMotionFall), in ModField order. modParam()
+    // below finds any of them.
+    kMod2Type,
+    kMod2Rate,
+    kMod2Sync,
+    kMod2Source,
+    kMod2Rise,
+    kMod2Fall,
+    kMod3Type,
+    kMod3Rate,
+    kMod3Sync,
+    kMod3Source,
+    kMod3Rise,
+    kMod3Fall,
+    kMod4Type,
+    kMod4Rate,
+    kMod4Sync,
+    kMod4Source,
+    kMod4Rise,
+    kMod4Fall,
     kParamCount
 };
+
+// A loop has four modulators. Each is pointed at knobs one by one, with a depth of its own on
+// each (-100..100, saved as "m" lines): a loop can have kModLinks of those in all.
+constexpr int kModSlots = 4;
+constexpr int kModLinks = 24;
+enum ModField : uint8_t
+{
+    kLfoType,
+    kLfoRate,
+    kLfoSync,
+    kLfoSource,
+    kLfoRise,
+    kLfoFall,
+    kLfoFieldCount
+};
+inline Param modParam(int slot, int field)
+{
+    constexpr Param kFirst[kLfoFieldCount] = { kMotionShape,  kMotionRate, kMotionSync,
+                                               kMotionSource, kMotionRise, kMotionFall };
+    return slot == 0 ? kFirst[field] : (Param)(kMod2Type + (slot - 1) * kLfoFieldCount + field);
+}
+// A modulator's knob as the first modulator's, for whoever names or formats it.
+inline Param modBase(Param id)
+{
+    return id >= kMod2Type && id < kParamCount ? modParam(0, (id - kMod2Type) % kLfoFieldCount)
+                                               : id;
+}
+// The knobs a modulator can move: the ones the engine reads once a block as an amount.
+inline bool modulatable(Param id)
+{
+    switch (id)
+    {
+        case kTapeSpeed:
+        case kTapeWow:
+        case kGrainMix:
+        case kGrainSize:
+        case kGrainDensity:
+        case kGrainSpread:
+        case kGrainPitch:
+        case kGrainContour:
+        case kGrainWarp:
+        case kGrainDetune:
+        case kFilterCutoff:
+        case kFilterReso:
+        case kFilterRing:
+        case kFilterDecay:
+        case kFilterSlope:
+        case kFilterTilt:
+        case kFilterWaves:
+        case kFilterNoise:
+        case kFilterRate:
+        case kColorDrive:
+        case kColorCrush:
+        case kColorTilt:
+        case kColorCompress:
+        case kColorNoise:
+        case kColorNoiseDecay:
+        case kColorNoiseTone:
+        case kEchoMix:
+        case kEchoFeedback:
+        case kEchoTone:
+        case kEchoSpread:
+        case kEchoLowCut:
+        case kLevel:
+        case kPan:
+        case kSpaceSend:
+        case kModSend: return true;
+        default: return false;
+    }
+}
 
 struct ParamInfo
 {
@@ -152,6 +243,15 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Noise", kDevColor, 0, 100 },     { "N decay", kDevColor, 40, 100 },
     { "N tone", kDevColor, 50, 100 },   { "Spread", kDevEcho, 0, 100 },
     { "Low cut", kDevEcho, 0, 100 },    { "Target 2", kDevMotion, 0, kMotionTargetCount - 1 },
+    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
+    { "Type", kDevMotion, 0, 6 },       { "Rate", kDevMotion, 30, 100 },
+    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
+    { "Type", kDevMotion, 0, 6 },       { "Rate", kDevMotion, 30, 100 },
+    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
+    { "Type", kDevMotion, 0, 6 },       { "Rate", kDevMotion, 30, 100 },
     { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
     { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
 };

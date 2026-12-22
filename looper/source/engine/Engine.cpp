@@ -94,6 +94,13 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
         tracks_[i].rng.s = 0x9E3779B9u * (uint32_t)(i + 1);
         for (int p = 0; p < kParamCount; p++)
             params_[i][p].store(kParams[p].def);
+        for (int m = 0; m < kModSlots; m++)
+        {
+            // Each its own run of chance, so two on Drift don't drift together.
+            tracks_[i].motion[m].seed(0x85EBCA6Bu * (uint32_t)(i * kModSlots + m + 1));
+            for (int p = 0; p < kParamCount; p++)
+                mods_[i][m][p].store(0);
+        }
         rescan_[i].store(0);
         for (uint32_t c = 0; c < kMaxChunks; c++)
             dirty_[i][c].store(0);
@@ -479,6 +486,15 @@ void Engine::handle(const Message& m)
                 params_[m.track][m.a].store((uint8_t)(m.b < 0 ? 0 : (m.b > max ? max : m.b)));
             }
             break;
+        case kSetMod:
+            if (m.a >= 0 && m.a < kModSlots * kParamCount &&
+                modulatable((Param)(m.a % kParamCount)))
+            {
+                const int32_t depth = m.b < -100 ? -100 : (m.b > 100 ? 100 : m.b);
+                mods_[m.track][m.a / kParamCount][m.a % kParamCount].store((int8_t)depth);
+                linkMods(m.track);
+            }
+            break;
         case kSetStep:
             if (m.a >= 0 && m.a < kSteps * kLanes)
                 steps_[m.track][m.a / kLanes][m.a % kLanes].store((uint16_t)m.b);
@@ -855,7 +871,7 @@ void Engine::clear(int index)
 }
 
 // -- audio -------------------------------------------------------------------------------------
-float Engine::value(int track, Param id, float motion, Param target) const
+float Engine::value(int track, Param id) const
 {
     float v = (float)params_[track][id].load(std::memory_order_relaxed) / (float)kParams[id].max;
     // A step lock replaces the knob for the length of its step; the second effect lane wins.
@@ -879,9 +895,28 @@ float Engine::value(int track, Param id, float motion, Param target) const
                 v = info.values2[at - 1];
         }
     }
-    if (id == target || id == t.motionTarget2)
-        v = clampf(v + motion, 0.0f, 1.0f);
+    if (t.linkCount != 0)
+        v = clampf(v + t.modOffset[id], 0.0f, 1.0f);
     return v;
+}
+
+// The modulators' links on a loop, gathered into the short list the block walks. Run when a
+// link changes, which is a hand on a knob or a project loading: never per block.
+void Engine::linkMods(int index)
+{
+    Track& t = tracks_[index];
+    for (int p = 0; p < kParamCount; p++)
+        t.modOffset[p] = 0.0f;
+    t.linkCount = 0;
+    for (int m = 0; m < kModSlots; m++)
+    {
+        for (int p = 0; p < kParamCount && t.linkCount < kModLinks; p++)
+        {
+            const int8_t depth = mods_[index][m][p].load(std::memory_order_relaxed);
+            if (depth != 0)
+                t.links[t.linkCount++] = { (uint8_t)m, (uint8_t)p, (float)depth * 0.005f };
+        }
+    }
 }
 
 // Whether the tape is being read: a loop that's playing, or a live track's ring.
@@ -1264,7 +1299,7 @@ void Engine::sampleAt(const Track& t, int64_t at, float& left, float& right) con
 }
 
 // Reads the loop at the tape head into left/right and moves the head on by one block.
-void Engine::readTape(int index, float* left, float* right, float motion, Param target)
+void Engine::readTape(int index, float* left, float* right)
 {
     Track& t = tracks_[index];
     const bool playing = reading(t);
@@ -1278,7 +1313,7 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
 
     // Speed: 0..1 is -2x..+2x. Close enough to the recorded speed counts as exactly it,
     // and the head then follows the bar clock instead of running free.
-    float speed = t.ring ? 1.0f : (value(index, kTapeSpeed, motion, target) - 0.5f) * 4.0f;
+    float speed = t.ring ? 1.0f : (value(index, kTapeSpeed) - 0.5f) * 4.0f;
     const bool baseLocked = speed > 0.985f && speed < 1.015f;
     t.baseLocked = baseLocked;
     const int sign = t.playSign;
@@ -1391,7 +1426,7 @@ void Engine::readTape(int index, float* left, float* right, float motion, Param 
     const int64_t span = (int64_t)windowLength << 32;
     const int64_t high = low + span;
 
-    const float wow = value(index, kTapeWow, motion, target);
+    const float wow = value(index, kTapeWow);
     const float playTarget = playing ? 1.0f : 0.0f;
     const bool fading = t.playGain != playTarget;
 
@@ -1547,15 +1582,15 @@ const int8_t kPatternNotes[kTracks][8] = { { 12, 7, -12, 19, 12, 5, 24, -5 },
 const uint8_t kPatternGate[8] = { 45, 10, 80, 30, 60, 20, 90, 70 };
 } // namespace
 
-void Engine::addGrains(int index, float mix, float* left, float* right, float motion, Param target)
+void Engine::addGrains(int index, float mix, float* left, float* right)
 {
     Track& t = tracks_[index];
     const bool playing = t.length > 0 && reading(t);
     if (t.grainsActive == 0 && (mix <= 0.0f || !playing))
         return;
 
-    const float size = value(index, kGrainSize, motion, target);
-    const float density = value(index, kGrainDensity, motion, target);
+    const float size = value(index, kGrainSize);
+    const float density = value(index, kGrainDensity);
     const float lengthFrames = (0.020f + 0.380f * size * size) * kSampleRate;
     // This loop's share of the pool, and never more than the whole engine may sound just now.
     int share = params_[index][kGrainCount].load(std::memory_order_relaxed);
@@ -1566,7 +1601,7 @@ void Engine::addGrains(int index, float mix, float* left, float* right, float mo
 
     if (mix > 0.0f && playing)
     {
-        const float warp = value(index, kGrainWarp, motion, target);
+        const float warp = value(index, kGrainWarp);
         if (warp > 0.0f)
         {
             // Somewhere new to drift to a few times a second, and a slow glide towards it.
@@ -1588,8 +1623,8 @@ void Engine::addGrains(int index, float mix, float* left, float* right, float mo
                 Grain& grain = grains_[g];
                 if (grain.owner >= 0)
                     continue;
-                const float spread = value(index, kGrainSpread, motion, target);
-                float pitch = value(index, kGrainPitch, motion, target) * 48.0f - 24.0f;
+                const float spread = value(index, kGrainSpread);
+                float pitch = value(index, kGrainPitch) * 48.0f - 24.0f;
                 float reach = (float)(t.length / 2);
                 if (reach > kSampleRate)
                     reach = kSampleRate;
@@ -1611,7 +1646,7 @@ void Engine::addGrains(int index, float mix, float* left, float* right, float mo
                         pitch += (float)kPatternNotes[index][t.patternStep];
                     t.patternStep = (uint8_t)((t.patternStep + 1) & 7);
                 }
-                const float detune = value(index, kGrainDetune, motion, target);
+                const float detune = value(index, kGrainDetune);
                 if (detune > 0.0f)
                 {
                     // Up to half a semitone either way, and the same way across the stereo.
@@ -1619,13 +1654,13 @@ void Engine::addGrains(int index, float mix, float* left, float* right, float mo
                     pitch += off * 0.5f;
                     pan = clampf(pan + off * 0.35f, 0.0f, 1.0f);
                 }
-                const float speed = (value(index, kTapeSpeed, motion, target) - 0.5f) * 4.0f;
+                const float speed = (value(index, kTapeSpeed) - 0.5f) * 4.0f;
                 grain.step = fixed32(pitchRatio(pitch)) * (speed < 0.0f ? -1 : 1);
                 grain.age = 0;
                 grain.length = (uint32_t)lengthFrames;
                 grain.panL = 1.0f - pan;
                 grain.panR = pan;
-                const float contour = value(index, kGrainContour, motion, target);
+                const float contour = value(index, kGrainContour);
                 grain.round = contour > 0.495f && contour < 0.505f;
                 if (contour <= 0.495f)
                 {
@@ -1942,72 +1977,66 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         {
             t.liveGain = 0.0f;
         }
-        // Motion: one value per block, added to the one or two parameters it's pointed at.
-        const uint8_t targetIndex = params_[index][kMotionTarget].load(std::memory_order_relaxed);
-        const uint8_t targetIndex2 = params_[index][kMotionTarget2].load(std::memory_order_relaxed);
-        Param target = kParamCount;
-        t.motionTarget2 = kParamCount;
-        float motion = 0.0f;
-        const float depth = (float)params_[index][kMotionDepth].load(std::memory_order_relaxed) * 0.01f;
-        const float rate =
-          (float)params_[index][kMotionRate].load(std::memory_order_relaxed) * 0.01f;
-        const int shape = params_[index][kMotionShape].load(std::memory_order_relaxed);
-        const int sync = params_[index][kMotionSync].load(std::memory_order_relaxed);
-        float wave;
-        if (sync > 0 && barFrames_ != 0)
+        // The modulators: four to a loop, one value each a block, added to every knob one
+        // is linked to by that link's own depth. A full depth swings a knob half its travel
+        // either way.
+        float waves[kModSlots];
+        t.tapeFollow = false;
+        for (int m = 0; m < kModSlots; m++)
         {
-            // Read off the bar clock: once a bar, then twice, four, eight, sixteen times.
-            const uint32_t part = barFrames_ >> (sync > 5 ? 4 : sync - 1);
-            wave =
-              t.motion.at(part != 0 ? (float)(barPosition_ % part) / (float)part : 0.0f, shape);
-        }
-        else
-        {
-            wave = t.motion.next(rate, shape);
-        }
-        if (shape == 6)
-        {
-            // Follow: the knob rises with a loudness. Twice the usual reach, since it only
-            // goes one way. What it listens to is chosen: this loop after its effects or
-            // before them, another loop (a kick ducking a pad), the input or the whole mix.
-            // All of them are meters, which are a block old at most. Rise and Fall slew it:
-            // nothing to a second on the way up, 20 ms to 4 s on the way down.
-            const int source = params_[index][kMotionSource].load(std::memory_order_relaxed);
-            uint8_t heard = t.meter;
-            if (source >= 1 && source <= kTracks)
-                heard = tracks_[source - 1].meter;
-            else if (source == 5)
-                heard = inputPeak_;
-            else if (source == 6)
-                heard = t.tapeMeter;
-            else if (source == 7)
-                heard = outputPeak_;
-            const float level = (float)heard * (1.0f / 255.0f);
-            const float rise =
-              (float)params_[index][kMotionRise].load(std::memory_order_relaxed) * 0.01f;
-            const float fall =
-              (float)params_[index][kMotionFall].load(std::memory_order_relaxed) * 0.01f;
-            const float slew = level > t.follow ? 1.0f / (1.0f + rise * rise * 345.0f)
-                                                : 1.0f / (7.0f + fall * fall * 1373.0f);
-            t.follow += slew * (level - t.follow);
-            wave = t.follow * 2.0f;
-        }
-        {
+            const auto knob = [&](int field)
+            { return (int)params_[index][modParam(m, field)].load(std::memory_order_relaxed); };
+            const int shape = knob(kLfoType), sync = knob(kLfoSync);
+            float wave;
+            if (sync > 0 && barFrames_ != 0)
+            {
+                // Read off the bar clock: once a bar, then twice, four, eight, sixteen times.
+                const uint32_t part = barFrames_ >> (sync > 5 ? 4 : sync - 1);
+                wave = t.motion[m].at(part != 0 ? (float)(barPosition_ % part) / (float)part : 0.0f,
+                                      shape);
+            }
+            else
+            {
+                wave = t.motion[m].next((float)knob(kLfoRate) * 0.01f, shape);
+            }
+            if (shape == 6)
+            {
+                // Follow: the knob rises with a loudness. Twice the usual reach, since it
+                // only goes one way. What it listens to is chosen: this loop after its
+                // effects or before them, another loop (a kick ducking a pad), the input or
+                // the whole mix. All of them are meters, which are a block old at most. Rise
+                // and Fall slew it: nothing to a second on the way up, 20 ms to 4 s down.
+                const int source = knob(kLfoSource);
+                uint8_t heard = t.meter;
+                if (source >= 1 && source <= kTracks)
+                    heard = tracks_[source - 1].meter;
+                else if (source == 5)
+                    heard = inputPeak_;
+                else if (source == 6)
+                    heard = t.tapeMeter;
+                else if (source == 7)
+                    heard = outputPeak_;
+                t.tapeFollow = t.tapeFollow || source == 6;
+                const float level = (float)heard * (1.0f / 255.0f);
+                const float rise = (float)knob(kLfoRise) * 0.01f;
+                const float fall = (float)knob(kLfoFall) * 0.01f;
+                const float slew = level > t.follow[m] ? 1.0f / (1.0f + rise * rise * 345.0f)
+                                                       : 1.0f / (7.0f + fall * fall * 1373.0f);
+                t.follow[m] += slew * (level - t.follow[m]);
+                wave = t.follow[m] * 2.0f;
+            }
             const float shown = shape == 6 ? wave * 63.5f : wave * 127.0f;
-            views_[index].motionWave.store(
+            views_[index].motionWave[m].store(
               (int8_t)(shown > 127.0f ? 127.0f : (shown < -127.0f ? -127.0f : shown)),
               std::memory_order_relaxed);
-            views_[index].motionPhase.store((uint8_t)(t.motion.phase() * 255.0f),
-                                            std::memory_order_relaxed);
+            views_[index].motionPhase[m].store((uint8_t)(t.motion[m].phase() * 255.0f),
+                                               std::memory_order_relaxed);
+            waves[m] = wave;
         }
-        if (depth > 0.0f)
-        {
-            if (targetIndex > 0 && targetIndex < kMotionTargetCount)
-                target = kMotionTargets[targetIndex];
-            if (targetIndex2 > 0 && targetIndex2 < kMotionTargetCount)
-                t.motionTarget2 = kMotionTargets[targetIndex2];
-            motion = wave * depth * 0.5f;
-        }
+        for (int n = 0; n < t.linkCount; n++)
+            t.modOffset[t.links[n].param] = 0.0f;
+        for (int n = 0; n < t.linkCount; n++)
+            t.modOffset[t.links[n].param] += waves[t.links[n].slot] * t.links[n].depth;
 
         float l[kBlock], r[kBlock];
         if (unrecorded)
@@ -2048,8 +2077,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 t.playGain = 1.0f;
                 readDirection(index);
                 readStep(index);
-                readTape(index, l, r, motion, target);
-                addGrains(index, value(index, kGrainMix, motion, target), l, r, motion, target);
+                readTape(index, l, r);
+                addGrains(index, value(index, kGrainMix), l, r);
                 t.ring = false;
                 t.length = t.position = 0;
                 t.playGain = 0.0f;
@@ -2077,11 +2106,11 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         {
             readDirection(index);
             readStep(index);
-            readTape(index, l, r, motion, target);
-            addGrains(index, value(index, kGrainMix, motion, target), l, r, motion, target);
+            readTape(index, l, r);
+            addGrains(index, value(index, kGrainMix), l, r);
         }
 
-        if (shape == 6 && params_[index][kMotionSource].load(std::memory_order_relaxed) == 6)
+        if (t.tapeFollow)
         {
             // Follow is listening to the tape itself: its peak, before any effect.
             float peak = 0.0f;
@@ -2096,38 +2125,37 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                             : (uint8_t)(t.tapeMeter - (t.tapeMeter >> 4) - (t.tapeMeter ? 1 : 0));
         }
 
-        const float echoMix = value(index, kEchoMix, motion, target);
+        const float echoMix = value(index, kEchoMix);
         const bool silent = !unrecorded && t.playGain <= 0.0f && t.lastL == 0.0f && t.lastR == 0.0f;
         if (!silent || !t.echo.idle() || echoMix > 0.0f)
         {
-            const float cutoff = value(index, kFilterCutoff, motion, target);
+            const float cutoff = value(index, kFilterCutoff);
             // Mode picks low, band or high; Slope bends on from there, all the way either way.
             const float slope =
               clampf(0.5f * (float)params_[index][kFilterMode].load(std::memory_order_relaxed) +
-                       (value(index, kFilterSlope, motion, target) - 0.5f) * 2.0f,
+                       (value(index, kFilterSlope) - 0.5f) * 2.0f,
                      0.0f,
                      1.0f);
-            t.resonators.set(value(index, kFilterRing, motion, target),
-                             value(index, kFilterDecay, motion, target),
+            t.resonators.set(value(index, kFilterRing),
+                             value(index, kFilterDecay),
                              (int)params_[index][kFilterPitch].load(std::memory_order_relaxed) - 24,
                              params_[index][kFilterScale].load(std::memory_order_relaxed),
                              cutoff,
                              slope,
-                             value(index, kFilterTilt, motion, target) * 2.0f - 1.0f,
-                             value(index, kFilterWaves, motion, target),
-                             value(index, kFilterNoise, motion, target),
-                             value(index, kFilterRate, motion, target));
+                             value(index, kFilterTilt) * 2.0f - 1.0f,
+                             value(index, kFilterWaves),
+                             value(index, kFilterNoise),
+                             value(index, kFilterRate));
             t.resonators.feed(l, r);
-            t.filter.set(cutoff, value(index, kFilterReso, motion, target), slope);
+            t.filter.set(cutoff, value(index, kFilterReso), slope);
             t.filter.process(l, r);
             t.resonators.process(l, r);
-            t.color.set(value(index, kColorDrive, motion, target),
-                        value(index, kColorCrush, motion, target),
-                        value(index, kColorTilt, motion, target));
-            t.color.setMore(value(index, kColorCompress, motion, target),
-                            value(index, kColorNoise, motion, target),
-                            value(index, kColorNoiseDecay, motion, target),
-                            value(index, kColorNoiseTone, motion, target));
+            t.color.set(
+              value(index, kColorDrive), value(index, kColorCrush), value(index, kColorTilt));
+            t.color.setMore(value(index, kColorCompress),
+                            value(index, kColorNoise),
+                            value(index, kColorNoiseDecay),
+                            value(index, kColorNoiseTone));
             t.color.process(l, r);
 
             static constexpr float kEchoBars[8] = { 0.0625f, 0.125f, 0.1875f, 0.25f, 0.375f, 0.5f, 0.75f, 1.0f };
@@ -2136,23 +2164,23 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             t.echo.set(echoMix * echoMix,
                        bar *
                          kEchoBars[params_[index][kEchoTime].load(std::memory_order_relaxed) & 7],
-                       value(index, kEchoFeedback, motion, target),
-                       value(index, kEchoTone, motion, target),
-                       value(index, kEchoSpread, motion, target),
-                       value(index, kEchoLowCut, motion, target));
+                       value(index, kEchoFeedback),
+                       value(index, kEchoTone),
+                       value(index, kEchoSpread),
+                       value(index, kEchoLowCut));
             t.echo.process(l, r);
 
             // Level 80 is unity; the pan is a balance, so the centre loses nothing.
-            const float level = value(index, kLevel, motion, target);
-            const float pan = value(index, kPan, motion, target);
+            const float level = value(index, kLevel);
+            const float pan = value(index, kPan);
             const float gain = t.muted ? 0.0f : level * level * 1.5625f;
             const float wantL = gain * (pan <= 0.5f ? 1.0f : 2.0f - 2.0f * pan);
             const float wantR = gain * (pan >= 0.5f ? 1.0f : 2.0f * pan);
-            const float wantSend = value(index, kSpaceSend, motion, target);
+            const float wantSend = value(index, kSpaceSend);
             const float stepL = (wantL - t.gainL) * (1.0f / kBlock);
             const float stepR = (wantR - t.gainR) * (1.0f / kBlock);
             const float stepSend = (wantSend * wantSend - t.send) * (1.0f / kBlock);
-            const float wantMod = value(index, kModSend, motion, target);
+            const float wantMod = value(index, kModSend);
             const float stepMod = (wantMod * wantMod - t.modSend) * (1.0f / kBlock);
             float peak = 0.0f;
             for (int i = 0; i < kBlock; i++)

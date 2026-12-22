@@ -220,6 +220,7 @@ void LoadLog::row(Ui& ui, const Pager* pager, const char* page)
         const uint8_t* p = ui.params[t];
         bool active[6];
         chainActivity(p, active);
+        active[5] = ui.modLinks(t) != 0;
         char chain[7] = "TGFCEM";
         for (int d = 0; d < 6; d++)
             if (!active[d])

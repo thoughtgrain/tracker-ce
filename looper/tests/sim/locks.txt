@@ -1,4 +1,4 @@
-# Step locks and a scene, through a project: set them, save, clear everything, load, and save
+# Step locks, a scene and a modulator's link, through a project: set them, save, clear everything, load, and save
 # again to another slot. The two settings files must come out the same.
 wait 400
 input 220 0.4
@@ -7,6 +7,19 @@ wait 2000
 press pad0
 wait 300
 input 0
+# A modulator on the filter's Cutoff: hold the knob's key and turn.
+press instr
+wait 150
+press right
+wait 150
+press right
+wait 150
+hold s1
+wait 150
+turn 30
+wait 150
+release s1
+wait 150
 press note
 press pad6
 press s7
@@ -31,6 +44,19 @@ wait 100
 press s5
 release shift
 wait 1000
+# Unlink it, so the load has to bring it back.
+press instr
+wait 150
+press right
+wait 150
+press right
+wait 150
+hold s1
+wait 150
+turn -30
+wait 150
+release s1
+wait 150
 press note
 wait 200
 screenshot locks-1-cleared.png

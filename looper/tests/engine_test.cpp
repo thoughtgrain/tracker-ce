@@ -1540,16 +1540,33 @@ void testEchoAndMotion()
     {
         rig.press(Engine::kSetParam, 0, kMotionShape, shape);
         rig.press(Engine::kSetParam, 0, kMotionSync, 3);
-        rig.press(Engine::kSetParam, 0, kMotionTarget, 0);
-        rig.press(Engine::kSetParam, 0, kMotionTarget2, 5); // Pan, as the second knob only
-        rig.press(Engine::kSetParam, 0, kMotionDepth, 100);
+        rig.press(Engine::kSetMod, 0, kPan, 100);
         int at = (int)(rig.out.size() / 2 / L);
         rig.run((int)(2 * L / 128));
         CHECK(bad(at + 1) > 1000);
-        rig.press(Engine::kSetParam, 0, kMotionDepth, 0);
+        rig.press(Engine::kSetMod, 0, kPan, 0);
         at = (int)(rig.out.size() / 2 / L);
         rig.run((int)(2 * L / 128));
         CHECK(bad(at + 1) == 0);
+    }
+
+    // The second of the loop's four modulators, with its own knobs and a depth below zero,
+    // while the first is linked to nothing. It reads back; unlinked it's gone; and a knob
+    // that isn't an amount (the filter's Mode) can't be linked.
+    {
+        rig.press(Engine::kSetParam, 0, kMod2Type, 4);
+        rig.press(Engine::kSetParam, 0, kMod2Sync, 3);
+        rig.press(Engine::kSetMod, 0, 1 * kParamCount + kPan, -100);
+        int at = (int)(rig.out.size() / 2 / L);
+        rig.run((int)(2 * L / 128));
+        CHECK(bad(at + 1) > 1000);
+        CHECK(rig.engine->mod(0, 1, kPan) == -100 && rig.engine->mod(0, 0, kPan) == 0);
+        rig.press(Engine::kSetMod, 0, 1 * kParamCount + kPan, 0);
+        rig.press(Engine::kSetMod, 0, kFilterMode, 50);
+        at = (int)(rig.out.size() / 2 / L);
+        rig.run((int)(2 * L / 128));
+        CHECK(bad(at + 1) == 0);
+        CHECK(rig.engine->mod(0, 0, kFilterMode) == 0);
     }
 
     // What Follow listens to: loop 1 is playing, loop 4 is empty and nothing comes in.
@@ -1558,7 +1575,7 @@ void testEchoAndMotion()
         rig.press(Engine::kSetParam, 0, kMotionShape, 6);
         rig.press(Engine::kSetParam, 0, kMotionSource, source);
         rig.run(600);
-        return (int)rig.engine->track(0).motionWave.load();
+        return (int)rig.engine->track(0).motionWave[0].load();
     };
     const int itself = follows(0), empty = follows(4), input = follows(5), pre = follows(6),
               mix = follows(7);
@@ -1576,7 +1593,7 @@ void testEchoAndMotion()
         follows(0);
         rig.press(Engine::kPlayStop, 0);
         rig.run(150);
-        const int now = rig.engine->track(0).motionWave.load();
+        const int now = rig.engine->track(0).motionWave[0].load();
         rig.press(Engine::kPlayStop, 0);
         return now;
     };
@@ -1588,7 +1605,6 @@ void testEchoAndMotion()
 
     // The grain marks the Grain page draws: with grains on loop 1 there are marks, all
     // loop 1's, spread along the loop; with the mix back at nothing they go.
-    rig.press(Engine::kSetParam, 0, kMotionDepth, 0);
     rig.press(Engine::kSetParam, 0, kGrainMix, 80);
     rig.press(Engine::kSetParam, 0, kGrainDensity, 100);
     rig.press(Engine::kSetParam, 0, kGrainSpread, 80);

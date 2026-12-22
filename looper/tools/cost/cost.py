@@ -9,6 +9,7 @@ measurement: see README.md here for what the model knows and what it guesses.
     python3 tools/cost/cost.py build-cost/cost.elf [--blocks 48] [--csv out.csv]
 """
 import argparse
+import os
 import struct
 import sys
 
@@ -184,7 +185,8 @@ class Machine:
 
 # Engine::Command, Param and Global, as the engine numbers them (checked against the ELF's
 # behaviour below: a scenario that doesn't end up in the state it expects stops the run).
-RECORD, PLAYSTOP, SETPARAM, SETGLOBAL, SETPUNCH = 0, 1, 6, 7, 21
+RECORD, PLAYSTOP, SETPARAM, SETGLOBAL, SETPUNCH, SETMOD = 0, 1, 6, 7, 21, 22
+PARAMS = 72  # kParamCount: a modulator's link is posted as modulator * PARAMS + knob
 P = dict(speed=0, slice=1, wow=2, grain=3, cutoff=8, reso=9, drive=11, crush=12, echo=14, feedback=16,
          motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27, ring=29, ring_decay=30,
          density=5, size=4, grain_pitch=7, grains=38, compress=43, noise=44, echo_spread=47)
@@ -259,8 +261,7 @@ def chain(rig, tracks, *names):
             if name in values:
                 rig.param(track, *values[name])
         if 'motion' in names:
-            rig.param(track, 'motion_depth', 60)
-            rig.param(track, 'motion_target', 1)
+            rig.post(SETMOD, track, P['cutoff'], 60)
         rig.run(1)  # the command queue holds 64: let the engine take these before the next track's
 
 
@@ -290,6 +291,32 @@ def scenarios():
     def four_chain(r): r.loops(4); chain(r, 4, 'filter', 'reso', 'drive', 'crush', 'echo', 'motion', 'space')
     def four_all(r): r.loops(4); chain(r, 4, 'filter', 'reso', 'drive', 'crush', 'echo', 'motion', 'space', 'mod', 'wow')
     def everything(r): four_all(r); chain(r, 4, 'grain')
+    # The modulators' two ends. The dear case first without them, then with every loop's
+    # four modulators on six knobs each (the 24 a loop can have), picked to be the knobs
+    # whose effects redo their sums when they move: the filter, the resonators, the echo.
+    # Depth 1 barely moves anything, so it prices the modulators and the sums the effects
+    # redo; depth 40 adds what the movement itself costs (denser grains, the filter's morph).
+    def unmoved(r):
+        r.loops(4); chain(r, 4, 'filter', 'reso', 'drive', 'crush', 'echo', 'space', 'mod', 'wow', 'ring', 'grain')
+        r.run(200)  # the clouds full, so both ends are compared settled
+    WORST = [8, 9, 29, 30, 33, 34, 35, 36, 11, 12, 13, 14, 16, 17, 0, 2, 3, 4, 5, 6, 7, 22, 23, 24]
+    # Speed, grain Pitch and Slope have a cheap middle (no resampling, no morph) that any
+    # movement leaves, the same as a hand on the knob would. PLAIN swaps them for knobs
+    # without one, to show the modulators' own cost apart from that.
+    PLAIN = [45 if k == 0 else 39 if k == 7 else 37 if k == 33 else k for k in WORST]
+    def moved(depth, knobs=WORST):
+        def go(r):
+            unmoved(r)
+            for t in range(4):
+                for n, knob in enumerate(knobs):
+                    r.post(SETMOD, t, (n % 4) * PARAMS + knob, depth)
+                    if n % 8 == 7: r.run(1)
+                for m in range(1, 4):
+                    r.post(SETPARAM, t, 54 + (m - 1) * 6, m)       # each a different shape
+                    r.post(SETPARAM, t, 54 + (m - 1) * 6 + 1, 60 + 10 * m)
+                r.run(1)
+            r.run(200)
+        return go
     def overdub(r):
         four_all(r)
         r.post(RECORD, 0)
@@ -316,6 +343,10 @@ def scenarios():
         ('4 loops, Filter Color Echo Motion Space', four_chain), ('The same plus Wow and Mod', four_all),
         ('The same, overdubbing one', overdub), ('3 loops and a live track, chain on', live),
         ('Everything on, Grain too', everything),
+        ('Everything on with Ring, no modulators', unmoved),
+        ('Everything on with Ring, 4 modulators a loop on 24 plain knobs, depth 1', moved(1, PLAIN)),
+        ('Everything on with Ring, 4 modulators a loop on 24 knobs, depth 1', moved(1)),
+        ('Everything on with Ring, 4 modulators a loop on 24 knobs, depth 40', moved(40)),
     ]
 
 
@@ -365,8 +396,7 @@ def replay(args):
                           echo=('echo', 50), grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40))
             for name in names:
                 if name == 'motion':
-                    rig.param(t, 'motion_depth', 60)
-                    rig.param(t, 'motion_target', 1)
+                    rig.post(SETMOD, t, P['cutoff'], 60)
                 else:
                     rig.param(t, *values[name])
             rig.run(1)
@@ -434,7 +464,7 @@ def main():
         lines.append('"%s",%d,%d,%d,%.0f,%.0f,%.0f,%.0f,%.0f,%d' % (
             name, mean['instructions'], mean['sdram'], mean['taken'], mean['low'], mean['likely'], mean['high'], worst, BLOCK_US, peak))
         if args.profile:
-            rig.profile(args.blocks)
+            rig.profile(args.blocks, top=int(os.environ.get("COST_TOP", "8")))
         sys.stdout.flush()
     if args.csv:
         open(args.csv, 'w').write('\n'.join(lines) + '\n')

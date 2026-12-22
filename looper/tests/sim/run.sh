@@ -123,7 +123,8 @@ print('%s load log: %d columns, %d rows' % ('ok  ' if ok else 'FAIL', len(names)
 # The project written before the clear and the one written after the load.
 first = open(out + '/locks/card/Looper/03/project.txt').read()
 again = open(out + '/locks/card/Looper/04/project.txt').read()
-wanted = ['s 0 2 0 32', 's 0 4 1 256', 's 0 7 2 2048']  # +7 on step 3, Reverse on 5, Level 0 on 8
+# +7 on step 3, Reverse on 5, Level 0 on 8, and modulator 1 on loop 1's Cutoff by 30
+wanted = ['s 0 2 0 32', 's 0 4 1 256', 's 0 7 2 2048', 'm 0 0 8 30']
 lines = first.split('\n')
 ok = all(w in lines for w in wanted) and any(l.startswith('c 0 ') for l in lines) and first == again
 failed = failed or not ok

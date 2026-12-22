@@ -143,6 +143,15 @@ bool Project::writeSettings(int slot)
     {
         for (int p = 0; p < kParamCount; p++)
             add("p %d %d %d\n", t, p, ui_->params[t][p]);
+        // The modulators' links, only the ones that are set: loop, modulator, knob, depth.
+        for (int m = 0; m < kModSlots; m++)
+        {
+            for (int p = 0; p < kParamCount; p++)
+            {
+                if (ui_->mods[t][m][p] != 0)
+                    add("m %d %d %d %d\n", t, m, p, ui_->mods[t][m][p]);
+            }
+        }
     }
     for (int t = 0; t < kTracks; t++)
     {
@@ -218,6 +227,7 @@ bool Project::readSettings(int slot)
     for (int g = 0; g < kGlobalCount; g++)
         loadedGlobals_[g] = kGlobals[g].def;
     memset(loadedSteps_, 0, sizeof(loadedSteps_));
+    memset(loadedMods_, 0, sizeof(loadedMods_));
     Engine& engine = *ui_->engine;
     for (int k = 0; k < kScenes; k++)
     {
@@ -253,6 +263,9 @@ bool Project::readSettings(int slot)
         else if (line[0] == 'p' && a >= 0 && a < kTracks && b >= 0 && b < kParamCount && c >= 0 &&
                  c <= kParams[b].max)
             loadedParams_[a][b] = (uint8_t)c;
+        else if (line[0] == 'm' && a >= 0 && a < kTracks && b >= 0 && b < kModSlots && c >= 0 &&
+                 c < kParamCount && d >= -100 && d <= 100 && modulatable((Param)c))
+            loadedMods_[a][b][c] = (int8_t)d;
         else if (line[0] == 's' && a >= 0 && a < kTracks && b >= 0 && b < kSteps && c >= 0 &&
                  c < kLanes && d > 0 && d <= 0xFFFF)
             loadedSteps_[a][b][c] = (uint16_t)d;
@@ -280,6 +293,20 @@ bool Project::readSettings(int slot)
             }
         }
         line = end != nullptr ? end + 1 : nullptr;
+    }
+    // A project from before the four modulators: its one Motion had a Depth and two targets
+    // from a list. That's the first modulator with the same depth on each of them.
+    for (int t = 0; t < kTracks; t++)
+    {
+        const int depth = loadedParams_[t][kMotionDepth];
+        for (const Param from : { kMotionTarget, kMotionTarget2 })
+        {
+            const int target = loadedParams_[t][from];
+            if (depth != 0 && target > 0 && target < kMotionTargetCount)
+                loadedMods_[t][0][kMotionTargets[target]] = (int8_t)depth;
+            loadedParams_[t][from] = 0;
+        }
+        loadedParams_[t][kMotionDepth] = 0;
     }
     return true;
 }
@@ -662,11 +689,29 @@ bool Project::update()
         case kLoadSettings: {
             // A few a pass: the engine's queue holds 64 and empties once per audio block.
             const int knobs = kTracks * kParamCount + kGlobalCount;
-            const int count = knobs + kTracks * kSteps * kLanes;
+            const int locks = knobs + kTracks * kSteps * kLanes;
+            const int count = locks + kTracks * kModSlots * kParamCount;
             for (int n = 0; n < 8 && settingsIndex_ < count && engine.queueRoom() > 16; n++)
             {
                 const int i = settingsIndex_;
-                if (i >= knobs)
+                if (i >= locks)
+                {
+                    // The modulators' links: only the ones that differ from what's there.
+                    const int k = i - locks, t = k / (kModSlots * kParamCount),
+                              m = k / kParamCount % kModSlots, p = k % kParamCount;
+                    const int8_t depth = loadedMods_[t][m][p];
+                    if (depth != ui_->mods[t][m][p])
+                    {
+                        if (!engine.post(Engine::kSetMod, (uint8_t)t, m * kParamCount + p, depth))
+                            break;
+                        ui_->mods[t][m][p] = depth;
+                    }
+                    else
+                    {
+                        n--; // nothing sent: doesn't count against this pass
+                    }
+                }
+                else if (i >= knobs)
                 {
                     // The tracks were just cleared, so only the locks that are set need sending.
                     const int k = i - knobs, t = k / (kSteps * kLanes),

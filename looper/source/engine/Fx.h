@@ -202,6 +202,7 @@ class Motion
     // The same, with the phase (0..1) given by the bar clock instead of the rate.
     float at(float phase, int shape);
     float phase() const { return phase_; }
+    void seed(uint32_t s) { rng_.s = s; }
     // The shapes that are the same every time round (sine, triangle, square, ramp), for
     // whoever wants to draw one. -1..1.
     static float curve(float phase, int shape);

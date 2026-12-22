@@ -80,7 +80,11 @@ class ChainPage final : public Page
 {
   public:
     const char* title() const override { return kDeviceNames[device_]; }
-    void show(Device device) { device_ = device; }
+    void show(Device device)
+    {
+        device_ = device;
+        held_ = -1;
+    }
     Device device() const { return device_; }
     bool key(Ui&, int index, bool down) override;
     bool button(Ui&, Button, bool down) override;
@@ -95,6 +99,7 @@ class ChainPage final : public Page
     int columns(Param out[8]) const;
     Param selected() const;
     void drawMotion(Ui&, int top, int height);
+    void drawLinks(Ui&, int top, int height);
     void drawGrains(Ui&, int top, int height);
     // The Motion page's picture of the shapes that don't repeat: the wave, a sample a frame.
     static constexpr int kTrace = 172;
@@ -102,6 +107,11 @@ class ChainPage final : public Page
     int traceAt_ = 0, traceTrack_ = -1, traceShape_ = -1;
     // Whether the loop on show has Motion on Follow: its Follows knob is only there then.
     bool follow_ = false;
+    // The modulator on show on the Motion page, and the one a held knob's key links.
+    uint8_t slot_ = 0;
+    // The screen key being held, or -1: turning the encoder while one is held sets how far
+    // the modulator moves that knob instead of turning the knob.
+    int8_t held_ = -1;
     Device device_ = kDevTape;
     uint8_t column_[kDeviceCount] = {};
 };

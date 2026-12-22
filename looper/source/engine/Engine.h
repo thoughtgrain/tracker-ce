@@ -50,10 +50,11 @@ struct TrackView
     std::atomic<bool> live{ false };       // no loop: the input is playing through the chain
     std::atomic<bool> backward{ false };   // the head is moving towards the loop's start
     std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
-    // Motion as it is this block, for the page that draws it: the wave before Depth scales
-    // it (-127..127; Follow is 0..127) and how far round its cycle it is (0..255).
-    std::atomic<int8_t> motionWave{ 0 };
-    std::atomic<uint8_t> motionPhase{ 0 };
+    // The four modulators as they are this block, for the pages that draw them: the wave
+    // before any depth scales it (-127..127; Follow is 0..127) and how far round its cycle
+    // it is (0..255).
+    std::atomic<int8_t> motionWave[kModSlots]{};
+    std::atomic<uint8_t> motionPhase[kModSlots]{};
 };
 
 struct EngineView
@@ -117,6 +118,7 @@ class Engine
         kSceneLaunch, // a = scene: bring them back at the next bar line
         kSceneClear,  // a = scene
         kSetPunch,    // track, a = PunchKind, b = its value 1..kPunchValues, or 0 for off
+        kSetMod,      // track, a = modulator * kParamCount + Param, b = depth -100..100, 0 unlinks
     };
 
     // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
@@ -171,6 +173,10 @@ class Engine
     const TrackView& track(int index) const { return views_[index]; }
     const EngineView& view() const { return view_; }
     uint8_t param(int track, Param id) const { return params_[track][id].load(std::memory_order_relaxed); }
+    int8_t mod(int track, int slot, Param id) const
+    {
+        return mods_[track][slot][id].load(std::memory_order_relaxed);
+    }
     int16_t global(Global id) const { return globals_[id].load(std::memory_order_relaxed); }
     uint16_t step(int track, int step, int lane) const
     {
@@ -292,9 +298,19 @@ class Engine
         uint8_t meter = 0;
 
         // chain
-        Param motionTarget2 = kParamCount; // Motion's second knob, this block
-        uint8_t tapeMeter = 0;             // the tape before the effects, for Follow
-        float follow = 0.0f;               // Motion's Follow shape: the loop's loudness, smoothed
+        // The modulators' links as a short list, rebuilt when one changes, and what they
+        // add up to on each knob this block (0 for a knob nothing is linked to).
+        struct ModLink
+        {
+            uint8_t slot, param;
+            float depth;
+        };
+        ModLink links[kModLinks];
+        uint8_t linkCount = 0;
+        float modOffset[kParamCount] = {};
+        bool tapeFollow = false;      // a Follow modulator is listening to the tape
+        uint8_t tapeMeter = 0;        // the tape before the effects, for Follow
+        float follow[kModSlots] = {}; // Follow: the loudness it listens to, smoothed
         uint8_t grainsActive = 0;
         uint8_t patternStep = 0;
         float grainClock = 0.0f;
@@ -304,7 +320,7 @@ class Engine
         Ring resonators;
         Color color;
         Echo echo;
-        Motion motion;
+        Motion motion[kModSlots];
         Rng rng;
         float gainL = 0.0f, gainR = 0.0f, send = 0.0f, modSend = 0.0f;
         float liveGain = 0.0f; // fades the input in and out of a live track's chain
@@ -330,7 +346,8 @@ class Engine
     void setBar(uint32_t frames);
     bool anyLoop() const;
     bool anyOtherLoop(int index) const;
-    float value(int track, Param id, float motion, Param target) const;
+    float value(int track, Param id) const;
+    void linkMods(int track);
     void readDirection(int index);
     void dropRing(Track& t);
     void writeRing(Track& t, const float* inL, const float* inR);
@@ -341,8 +358,8 @@ class Engine
     // `back` is how many frames behind the track's position the audio belongs: 0 for the
     // input (the latency setting is used), a block for a resample written after the block.
     void writeInput(int index, const float* inL, const float* inR, uint32_t back = 0);
-    void readTape(int index, float* left, float* right, float motion, Param target);
-    void addGrains(int index, float mix, float* left, float* right, float motion, Param target);
+    void readTape(int index, float* left, float* right);
+    void addGrains(int index, float mix, float* left, float* right);
     void dropGrains(int index);
     void click(float* left, float* right);
     int16_t* frameAt(const Tape& tape, uint32_t frame) const;
@@ -357,6 +374,7 @@ class Engine
     TrackView views_[kTracks];
     EngineView view_;
     std::atomic<uint8_t> params_[kTracks][kParamCount];
+    std::atomic<int8_t> mods_[kTracks][kModSlots][kParamCount];
     std::atomic<int16_t> globals_[kGlobalCount];
     std::atomic<uint16_t> steps_[kTracks][kSteps][kLanes];
     Scene scenes_[kScenes];

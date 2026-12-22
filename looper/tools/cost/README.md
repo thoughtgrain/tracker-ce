@@ -80,6 +80,17 @@ Likely share of a block, before and after (the range is for after). Over 100% is
 | 3 loops and a live track, chain on | 78% | 68% (56 to 91) |
 | Everything on, Grain too | 193% | 138% (115 to 182) |
 
+**What the modulators cost.** Each loop has four modulators, and each can be linked to knobs with a depth of its own. I measured the dearest thing they can do: everything on with Ring, then the same with all four loops' modulators on 24 knobs each.
+
+| Scenario | Likely (low to high) |
+| :--- | :--- |
+| Everything on with Ring, no modulators | 152% (127 to 198) |
+| 4 modulators a loop on 24 knobs with no cheap middle, depth 1 | 157% (132 to 205) |
+| 4 modulators a loop on 24 knobs including Speed, grain Pitch and Slope, depth 1 | 174% (146 to 227) |
+| The same at depth 40 | 183% (153 to 238) |
+
+The second row is the modulators themselves and the sums the effects redo when a knob moves: 5 points for 96 links. The third and fourth are what the movement costs, and it would cost the same from a hand on the knob: grains off their own pitch are resampled, a loop off speed 1 is too, and the filter's Slope off its middle runs the morph. So a link is close to free, and what it's linked to is what to watch.
+
 **Is the sound the same?** I rendered one long session (four loops, every device, Wow, three tape speeds, ping-pong, slices, grains, an overdub, punches) through the engine before and after and compared all 3.35 million samples. The first 12,800 blocks are identical. After the reverb has rested and started again, 533 samples differ by one step of 16 bits: the old reverb kept working on a tail far below hearing, the new one stops, so what's left in its lines differs by less than a step. That's the one behaviour change.
 
 **Where that leaves it.** Four loops with the chain on fit. Everything on every loop at once still doesn't, by this estimate, and there's no single cause left: the cost is spread across Echo, Space, the tape read, Grain and Mod. The next gains are design choices (fewer grains, a cheaper reverb, Echo without interpolation when its time isn't moving), and they should wait for a real reading from the load log, because the model's SDRAM figure decides how much each is worth.

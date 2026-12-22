@@ -358,6 +358,7 @@ void FocusPage::draw(Ui& ui)
     // Its chain, spelled out: lit where a device is doing something.
     bool active[6];
     chainActivity(ui.params[t], active);
+    active[5] = ui.modLinks(t) != 0;
     int nameX = Gfx::kWidth - 16;
     for (int d = 5; d >= 0; d--)
     {

@@ -465,6 +465,7 @@ void HomePage::draw(Ui& ui)
         static const char kLetters[] = "TGFCEM";
         bool active[6];
         chainActivity(ui.params[i], active);
+        active[5] = ui.modLinks(i) != 0;
         for (int d = 0; d < 6; d++)
         {
             const char letter[2] = { kLetters[d], 0 };
@@ -638,17 +639,14 @@ int ChainPage::columns(Param out[8]) const
 {
     if (device_ == kDevMotion)
     {
-        // Motion's knobs depend on what kind of modulator it is. What every kind has comes
-        // first, so those keep their keys; after them a wave has its speed, and Follow has
-        // what it listens to and how it's smoothed.
-        static constexpr Param kWave[] = { kMotionShape,   kMotionDepth, kMotionTarget,
-                                           kMotionTarget2, kMotionRate,  kMotionSync };
-        static constexpr Param kFollow[] = { kMotionShape,   kMotionDepth,  kMotionTarget,
-                                             kMotionTarget2, kMotionSource, kMotionRise,
-                                             kMotionFall };
-        const int count = follow_ ? 7 : 6;
+        // The knobs of the modulator on show, which depend on what kind it is: a wave has
+        // its speed, Follow has what it listens to and how it's smoothed. What it moves isn't
+        // here: that's set on the knobs themselves.
+        static constexpr uint8_t kWave[] = { kLfoType, kLfoRate, kLfoSync };
+        static constexpr uint8_t kFollow[] = { kLfoType, kLfoSource, kLfoRise, kLfoFall };
+        const int count = follow_ ? 4 : 3;
         for (int c = 0; c < count; c++)
-            out[c] = follow_ ? kFollow[c] : kWave[c];
+            out[c] = modParam(slot_, follow_ ? kFollow[c] : kWave[c]);
         return count;
     }
     int count = 0;
@@ -670,12 +668,24 @@ Param ChainPage::selected() const
 bool ChainPage::key(Ui& ui, int index, bool down)
 {
     if (!down)
+    {
+        if (held_ == index)
+            held_ = -1;
         return true;
+    }
     Param list[8];
     const int count = columns(list);
     if (index < count)
     {
         column_[device_] = (uint8_t)index;
+        held_ = (int8_t)index;
+        return true;
+    }
+    if (device_ == kDevMotion && index == 6)
+    {
+        // The next of the loop's four modulators, or with Shift the one before.
+        slot_ = (uint8_t)((slot_ + (ui.shift ? kModSlots - 1 : 1)) % kModSlots);
+        follow_ = ui.params[ui.track][modParam(slot_, kLfoType)] == 6;
         return true;
     }
     if (index == 7)
@@ -685,8 +695,22 @@ bool ChainPage::key(Ui& ui, int index, bool down)
         {
             if (!ui.shift && t != ui.track)
                 continue;
+            if (device_ == kDevMotion)
+            {
+                // A modulator starts with nothing linked to it. All six of its knobs go
+                // back, whichever are on show.
+                for (int f = 0; f < kLfoFieldCount; f++)
+                    ui.setParam(t, modParam(slot_, f), kParams[modParam(slot_, f)].def);
+                for (int p = 0; p < kParamCount; p++)
+                    ui.setMod(t, slot_, (Param)p, 0);
+                continue;
+            }
             for (int c = 0; c < count; c++)
+            {
                 ui.setParam(t, list[c], kParams[list[c]].def);
+                for (int m = 0; m < kModSlots; m++)
+                    ui.setMod(t, m, list[c], 0);
+            }
         }
         ui.say(ui.shift ? "Device reset on all tracks" : "Device reset on this track");
         return true;
@@ -698,13 +722,37 @@ bool ChainPage::button(Ui&, Button button, bool down)
 {
     if (button != kBtnLeft && button != kBtnRight)
         return false;
-    if (down)
+    if (!down)
+        return true;
+    // With a knob's key held the arrows pick which modulator the encoder is linking.
+    if (held_ >= 0 && device_ != kDevMotion)
+        slot_ = (uint8_t)((slot_ + (button == kBtnRight ? 1 : kModSlots - 1)) % kModSlots);
+    else
         device_ = chainStep(device_, button == kBtnRight ? 1 : -1);
     return true;
 }
 
 bool ChainPage::encoder(Ui& ui, int delta)
 {
+    Param list[8];
+    const int count = columns(list);
+    if (held_ >= 0 && held_ < count && device_ != kDevMotion)
+    {
+        // The knob's key is held: the encoder sets how far the modulator moves this knob,
+        // either way from where the knob is. Zero unlinks it.
+        const Param knob = list[held_];
+        if (!modulatable(knob))
+        {
+            ui.say("A modulator can't move this one");
+            return true;
+        }
+        for (int t = 0; t < kTracks; t++)
+        {
+            if (ui.shift || t == ui.track)
+                ui.setMod(t, slot_, knob, ui.mods[t][slot_][knob] + delta);
+        }
+        return true;
+    }
     const Param id = selected();
     // Shift turns the same knob on all four tracks, each from where it is.
     for (int t = 0; t < kTracks; t++)
@@ -778,7 +826,7 @@ void bar(Gfx& g, int x, int y, int height, int value, int max, int rest, uint32_
 void ChainPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
-    follow_ = ui.params[ui.track][kMotionShape] == 6;
+    follow_ = ui.params[ui.track][modParam(slot_, kLfoType)] == 6;
     Param list[8];
     const int count = columns(list);
     // Motion gives the top of its page to a picture of what it's doing.
@@ -793,6 +841,7 @@ void ChainPage::draw(Ui& ui)
     // the Tracker greys a parameter that isn't in effect.
     bool active[6] = {};
     chainActivity(ui.params[ui.track], active);
+    active[5] = ui.modLinks(ui.track) != 0;
     const Device group = chainGroup(device_);
     for (int at = 0, stop = 0; at < kDeviceCount; at++)
     {
@@ -839,6 +888,31 @@ void ChainPage::draw(Ui& ui)
                 max,
                 bipolar(id) ? kParams[id].def : -1,
                 colour::kWhite);
+            // A knob with a modulator on it: beside the bar, how far it's being swung, and
+            // a mark that rides where the knob is right now.
+            int below = 0, above = 0, now = 0;
+            for (int m = 0; m < kModSlots; m++)
+            {
+                const int depth = ui.mods[ui.track][m][id];
+                if (depth == 0)
+                    continue;
+                const bool oneWay = ui.params[ui.track][modParam(m, kLfoType)] == 6;
+                const int reach = (depth < 0 ? -depth : depth) * (oneWay ? 2 : 1);
+                above += depth > 0 || !oneWay ? reach : 0;
+                below += depth < 0 || !oneWay ? reach : 0;
+                now += ui.engine->track(ui.track).motionWave[m].load() * depth * (oneWay ? 2 : 1);
+            }
+            if (above != 0 || below != 0)
+            {
+                // Depths are in half-percents of the knob's travel; the wave is in 127ths.
+                const int tall = height - 16, at = value * tall / max;
+                auto clip = [&](int v) { return v < 0 ? 0 : (v > tall ? tall : v); };
+                const int low = clip(at - below * tall / 200), high = clip(at + above * tall / 200);
+                const int live = clip(at + now * tall / (200 * 127));
+                g.colour(colour::kAmber);
+                g.rect(x + 4, top + 8 + tall - high, 3, high - low > 2 ? high - low : 2);
+                g.rect(x + 2, top + 8 + tall - live - 1, 13, 3);
+            }
             continue;
         }
         const int kRows = (height - 30) / 27;
@@ -871,6 +945,8 @@ void ChainPage::draw(Ui& ui)
         else
             drawMotion(ui, top - scope, scope - 6);
     }
+    if (device_ == kDevMotion && !off)
+        drawLinks(ui, top, height);
 
     // The loops: number, what each is doing, and a line for how loud it is right now, so the
     // page isn't deaf to what the knobs do.
@@ -922,8 +998,7 @@ void ChainPage::drawMotion(Ui& ui, int top, int height)
     Gfx& g = *ui.gfx;
     const uint8_t* p = ui.params[ui.track];
     const TrackView& view = ui.engine->track(ui.track);
-    const int shape = p[kMotionShape], sync = p[kMotionSync];
-    const float depth = (float)p[kMotionDepth] * 0.01f;
+    const int shape = p[modParam(slot_, kLfoType)], sync = p[modParam(slot_, kLfoSync)];
     const bool repeats = shape == 0 || shape == 1 || shape == 4 || shape == 5;
     const bool oneWay = shape == 6;
     constexpr int kLeft = 8, kWidth = 684, kStep = 4;
@@ -938,13 +1013,13 @@ void ChainPage::drawMotion(Ui& ui, int top, int height)
     g.rect(kLeft, zero, kWidth, 1);
 
     // Keep the record going whatever is on show, so switching shape doesn't start blank.
-    if (traceTrack_ != ui.track || traceShape_ != shape)
+    if (traceTrack_ != ui.track || traceShape_ != shape + slot_ * 16)
     {
         memset(trace_, 0, sizeof(trace_));
         traceTrack_ = ui.track;
-        traceShape_ = shape;
+        traceShape_ = shape + slot_ * 16;
     }
-    trace_[traceAt_] = view.motionWave.load();
+    trace_[traceAt_] = view.motionWave[slot_].load();
     traceAt_ = (traceAt_ + 1) % kTrace;
 
     const uint32_t bar = ui.engine->view().barFrames.load();
@@ -959,18 +1034,14 @@ void ChainPage::drawMotion(Ui& ui, int top, int height)
         }
         return (float)trace_[(traceAt_ + i) % kTrace] * (1.0f / 127.0f);
     };
-    for (int pass = 0; pass < 2; pass++)
     {
-        const float scale = pass == 0 ? 1.0f : depth;
-        if (pass == 1 && depth <= 0.0f)
-            break;
-        g.colour(pass == 0 ? colour::kMid : colour::kWhite);
-        g.beginStrip(pass == 0 ? 10 : 16);
-        int lastY = zero - (int)(waveAt(0) * scale * (float)reach);
+        g.colour(colour::kWhite);
+        g.beginStrip(16);
+        int lastY = zero - (int)(waveAt(0) * (float)reach);
         g.point(kLeft, lastY);
         for (int i = 1; i < points; i++)
         {
-            const int y = zero - (int)(waveAt(i) * scale * (float)reach);
+            const int y = zero - (int)(waveAt(i) * (float)reach);
             const int x = kLeft + i * kStep;
             // A square's edge is upright, not a slope across one step.
             if (shape == 4 && y != lastY)
@@ -984,10 +1055,10 @@ void ChainPage::drawMotion(Ui& ui, int top, int height)
     if (repeats)
     {
         // Where it is now: along the bar when synced, in the first turn when free.
-        const float along = synced
-                              ? (float)(ui.engine->view().barPosition.load() % bar) / (float)bar
-                              : (float)view.motionPhase.load() * (1.0f / 255.0f) / (float)turns;
-        g.colour(colour::kWhite);
+        const float along =
+          synced ? (float)(ui.engine->view().barPosition.load() % bar) / (float)bar
+                 : (float)view.motionPhase[slot_].load() * (1.0f / 255.0f) / (float)turns;
+        g.colour(colour::kAmber);
         g.rect(kLeft + (int)(along * (float)(kWidth - 2)), top + 2, 2, height - 4);
         snprintf(text, sizeof(text), "%s", synced ? "one bar" : "two turns");
     }
@@ -997,11 +1068,66 @@ void ChainPage::drawMotion(Ui& ui, int top, int height)
     }
     g.colour(colour::kLabel);
     g.text(kFontRegular12, kLeft + kWidth - 8, top + 4, text, kRight);
-    if (p[kMotionDepth] == 0 || (p[kMotionTarget] == 0 && p[kMotionTarget2] == 0))
-        g.text(kFontRegular12,
-               kLeft + 8,
-               top + height - 18,
-               p[kMotionDepth] == 0 ? "Depth is 0: nothing moves" : "No target: nothing moves");
+}
+
+// What the modulator on show moves, down the right of the Motion page: each knob it's linked
+// to and how far. The links are made on the knobs, so with none this says how.
+void ChainPage::drawLinks(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    constexpr int kX = 412, kEdge = 686;
+    const int rows = (height - 34) / 24;
+    char text[24];
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kX, top + 8, "Modulator");
+    g.text(kFontRegular12, kX + 150, top + 8, "moves");
+    // The loop's four, the one on show in white, the ones with nothing linked dim.
+    for (int m = 0; m < kModSlots; m++)
+    {
+        bool linked = false;
+        for (int k = 0; k < kParamCount; k++)
+            linked = linked || ui.mods[ui.track][m][k] != 0;
+        snprintf(text, sizeof(text), "%d", m + 1);
+        g.colour(m == slot_ ? colour::kWhite : (linked ? colour::kText : colour::kLabel));
+        g.text(kFontRegular12, kX + 76 + m * 18, top + 8, text);
+        if (m == slot_)
+            g.rect(kX + 74 + m * 18, top + 23, 11, 2);
+    }
+    int count = 0;
+    for (int p = 0; p < kParamCount; p++)
+    {
+        const int depth = ui.mods[ui.track][slot_][p];
+        if (depth == 0)
+            continue;
+        if (count < rows)
+        {
+            const int y = top + 30 + count * 24;
+            snprintf(text,
+                     sizeof(text),
+                     "%s %s",
+                     kDeviceNames[chainGroup(kParams[p].device)],
+                     kParams[p].name);
+            g.colour(colour::kText);
+            g.text(kFontLight17, kX, y, text);
+            snprintf(text, sizeof(text), "%+d", depth);
+            g.colour(colour::kWhite);
+            g.text(kFontLight17, kEdge, y, text, kRight);
+        }
+        count++;
+    }
+    g.colour(colour::kLabel);
+    if (count == 0)
+    {
+        g.text(kFontLight17, kX, top + 30, "Nothing yet");
+        g.text(kFontRegular12, kX, top + 62, "On any effect page, hold the key");
+        g.text(kFontRegular12, kX, top + 80, "under a knob and turn the encoder.");
+        g.text(kFontRegular12, kX, top + 98, "Left and Right pick the modulator.");
+    }
+    else if (count > rows)
+    {
+        snprintf(text, sizeof(text), "and %d more", count - rows);
+        g.text(kFontRegular12, kEdge, top + 8, text, kRight);
+    }
 }
 
 // Where the grains are, across the top of the Grain pages. The loop is laid out left to
@@ -1066,6 +1192,10 @@ void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
     const int count = columns(list);
     for (int c = 0; c < count; c++)
         copyLabel(text[c], kParams[list[c]].name);
+    if (device_ == kDevMotion)
+        copyLabel(text[6], "Modulator");
+    else if (held_ >= 0 && held_ < count && modulatable(list[held_]))
+        snprintf(text[held_], 14, "Mod %d on it", slot_ + 1);
     (void)lit; // the frame on the page says which is chosen, as on the Tracker
     copyLabel(text[7], "Reset");
 }
@@ -1076,6 +1206,10 @@ bool ChainPage::values(Ui& ui, char text[8][14])
     const int count = columns(list);
     for (int c = 0; c < count && ui.track < ui.trackCount(); c++)
         formatParam(list[c], ui.params[ui.track][list[c]], text[c], 14);
+    if (device_ == kDevMotion)
+        snprintf(text[6], 14, "%d of %d", slot_ + 1, kModSlots);
+    else if (held_ >= 0 && held_ < count && modulatable(list[held_]) && ui.track < ui.trackCount())
+        snprintf(text[held_], 14, "%+d", ui.mods[ui.track][slot_][list[held_]]);
     return true;
 }
 
