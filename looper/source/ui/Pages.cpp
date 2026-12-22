@@ -1,0 +1,1399 @@
+#include "Pages.h"
+
+#include "Platform.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace looper
+{
+namespace
+{
+constexpr int kBodyTop = 32;
+constexpr int kLaneStep = 102;
+constexpr int kWaveX = HomePage::kWaveX;
+
+void copyLabel(char dest[14], const char* text)
+{
+    strncpy(dest, text, 13);
+    dest[13] = 0;
+}
+
+const char* stateWord(TrackState state, bool closing, bool muted)
+{
+    switch (state)
+    {
+        case TrackState::kEmpty: return "Empty";
+        case TrackState::kCountIn: return "Count";
+        case TrackState::kRecording: return closing ? "To bar" : "Rec";
+        case TrackState::kOverdubbing: return "Dub";
+        case TrackState::kPlaying: return muted ? "Muted" : "Play";
+        case TrackState::kStopped: return "Stop";
+        case TrackState::kLoading: return "Load";
+    }
+    return "";
+}
+
+// A value bar the way the Tracker draws them: a dim track with a bright fill.
+} // namespace
+
+// -- Home --------------------------------------------------------------------------------------
+void HomePage::enter(Ui&)
+{
+    clearArmed_ = -1;
+}
+
+// How many frames the lane's width stands for. A loop fills its lane; a take in progress
+// grows into whole bars (or, before there is a bar, into a doubling window).
+uint32_t HomePage::span(Ui& ui, int track) const
+{
+    const TrackView& view = ui.engine->track(track);
+    const uint32_t length = view.length.load();
+    if (view.state.load() != TrackState::kRecording)
+        return length;
+    const uint32_t bar = ui.engine->view().barFrames.load();
+    if (bar > 0)
+        return (length / bar + 1) * bar;
+    uint32_t window = 4 * 44100;
+    while (window < length)
+        window *= 2;
+    return window;
+}
+
+// How tall a sample of a given size is drawn (index: its magnitude / 256). A gentle curve, so
+// quiet playing is visible without flattening loud playing into a block.
+static const uint8_t* heightCurve()
+{
+    static uint8_t curve[129];
+    if (curve[128] == 0)
+    {
+        for (int i = 0; i <= 128; i++)
+            curve[i] =
+              (uint8_t)(powf((float)i / 128.0f, 0.6f) * (float)(HomePage::kLaneHeight / 2 - 1) +
+                        0.5f);
+    }
+    return curve;
+}
+
+// The simplified picture: a stretch of a loop as kBars rounded bars, each as tall as that slice
+// is loud. Measured from the samples, so a zoomed view shows what it's zoomed on.
+void HomePage::measureBars(const Engine& engine,
+                           int track,
+                           uint32_t start,
+                           uint32_t frames,
+                           uint32_t length,
+                           uint8_t* out)
+{
+    const uint8_t* curve = heightCurve();
+    const uint8_t* peaks = engine.peaks(track);
+    const uint32_t stride = frames / kBars / 96 + 1; // at most 96 samples a bar
+    for (int b = 0; b < kBars; b++)
+    {
+        const uint32_t from = start + (uint32_t)((uint64_t)b * frames / kBars);
+        uint32_t to = start + (uint32_t)((uint64_t)(b + 1) * frames / kBars);
+        to = to > length ? length : to;
+        int loudest = 0;
+        bool sampled = from < to;
+        for (uint32_t f = from; f < to && sampled; f += stride)
+        {
+            const uint16_t chunk = engine.chunkOf(track, f >> kChunkShift);
+            if (chunk == kNoChunk)
+            {
+                sampled = false; // on the card: the peak table knows
+                break;
+            }
+            const int16_t* frame = engine.chunkMemory(chunk) + 2 * (f & kChunkMask);
+            const int v = (frame[0] + frame[1]) / 2;
+            loudest = (v < 0 ? -v : v) > loudest ? (v < 0 ? -v : v) : loudest;
+        }
+        if (!sampled && from < to)
+        {
+            loudest = 0;
+            for (uint32_t c = from >> Engine::kPeakShift; c <= (to - 1) >> Engine::kPeakShift; c++)
+                loudest = peaks[c] * 128 > loudest ? peaks[c] * 128 : loudest;
+        }
+        out[b] = curve[(loudest > 32767 ? 32767 : loudest) >> 8];
+    }
+}
+
+void HomePage::drawOutline(Gfx& g,
+                           int x,
+                           int middle,
+                           int width,
+                           int half,
+                           int full,
+                           const uint8_t* bars)
+{
+    for (int side = -1; side <= 1; side += 2)
+    {
+        g.beginStrip(14);
+        for (int b = 0; b < kBars; b++)
+            g.point(x + (b * width + width / 2) / kBars,
+                    middle + side * (1 + bars[b] * half / full));
+        g.endStrip();
+    }
+}
+
+// The waveform of a stretch of a loop: the lowest and highest sample of each column, the way a
+// sample editor draws it. Where the audio is on the card rather than in memory the peak table
+// stands in (one loudest value per 512 frames, no sign), so those columns are symmetric.
+void HomePage::measureWave(const Engine& engine,
+                           int track,
+                           uint32_t start,
+                           uint32_t frames,
+                           uint32_t length,
+                           uint8_t* bits)
+{
+    memset(bits, 0, kLaneBytes);
+    const uint8_t* curve = heightCurve();
+    const uint8_t* peaks = engine.peaks(track);
+    const int middle = kLaneHeight / 2;
+    // At most 48 samples a column: enough to catch the shape, cheap enough for one pass.
+    const uint32_t stride = frames / kLaneWidth / 48 + 1;
+    int prevTop = middle, prevBottom = middle;
+    for (int x = 0; x < kLaneWidth; x++)
+    {
+        const uint32_t from = start + (uint32_t)((uint64_t)x * frames / kLaneWidth);
+        uint32_t to = start + (uint32_t)((uint64_t)(x + 1) * frames / kLaneWidth);
+        if (from >= length)
+            break;
+        to = to <= from ? from + 1 : (to > length ? length : to);
+        int low = 32767, high = -32768;
+        bool sampled = true;
+        for (uint32_t f = from; f < to; f += stride)
+        {
+            const uint16_t chunk = engine.chunkOf(track, f >> kChunkShift);
+            if (chunk == kNoChunk)
+            {
+                sampled = false;
+                break;
+            }
+            const int16_t* frame = engine.chunkMemory(chunk) + 2 * (f & kChunkMask);
+            const int v = (frame[0] + frame[1]) / 2;
+            low = v < low ? v : low;
+            high = v > high ? v : high;
+        }
+        if (!sampled)
+        {
+            int loudest = 0;
+            for (uint32_t c = from >> Engine::kPeakShift; c <= (to - 1) >> Engine::kPeakShift; c++)
+                loudest = peaks[c] * 128 > loudest ? peaks[c] * 128 : loudest;
+            high = loudest > 32767 ? 32767 : loudest;
+            low = -high;
+        }
+        auto row = [&](int v)
+        {
+            const int h = curve[(v < 0 ? -v : v) >> 8];
+            return v < 0 ? middle + h : middle - h;
+        };
+        int top = row(high), bottom = row(low);
+        // Joined to the column before, so a slow wave is a line and not a row of dots.
+        if (x > 0)
+        {
+            top = top > prevBottom ? prevBottom : top;
+            bottom = bottom < prevTop ? prevTop : bottom;
+        }
+        prevTop = row(high);
+        prevBottom = row(low);
+        const uint8_t mask = (uint8_t)(0x80 >> (x & 7));
+        for (int y = top; y <= bottom; y++)
+            bits[y * kLaneStride + (x >> 3)] |= mask;
+    }
+}
+
+bool HomePage::clearPressed(Ui& ui, int track, bool all)
+{
+    const int want = all ? kTracks : track;
+    if (clearArmed_ == want && ui.nowMs - clearArmedMs_ < 2000)
+    {
+        clearArmed_ = -1;
+        if (all)
+            ui.engine->post(Engine::kClearAll);
+        else
+            ui.engine->post(Engine::kClear, (uint8_t)track);
+        ui.say(all ? "All tracks cleared" : "Track cleared");
+        return true;
+    }
+    if (!all && ui.engine->track(track).state.load() == TrackState::kEmpty)
+    {
+        ui.say("Nothing to clear");
+        return true;
+    }
+    clearArmed_ = want;
+    clearArmedMs_ = ui.nowMs;
+    ui.say(all ? "Press again to clear ALL tracks" : "Press again to clear this track");
+    return true;
+}
+
+void HomePage::directionPressed(Ui& ui, int track)
+{
+    static const char* const kSaid[kDirectionCount] = {
+        "Forwards", "Reverse", "Ping-pong: there and back", "Random: a step of the loop at a time"
+    };
+    const int next = (ui.params[track][kTapeDirection] + 1) % kDirectionCount;
+    ui.setParam(track, kTapeDirection, next);
+    ui.say(kSaid[next]);
+}
+
+// Rec, the first screen key and the first pad of a row all come here.
+void HomePage::livePressed(Ui& ui, int track)
+{
+    const bool on = ui.params[track][kTapeLive] == 0;
+    ui.setParam(track, kTapeLive, on ? 1 : 0);
+    ui.say(on ? "Live: the input plays through this track's chain" : "Live off");
+}
+
+void HomePage::recordPressed(Ui& ui, int track)
+{
+    const uint8_t* p = ui.params[track];
+    if (ui.engine->track(track).state.load() == TrackState::kPlaying &&
+        (p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0 ||
+         p[kTapeDirection] != kDirForward))
+        ui.say("Overdub needs the tape forwards at x1.00, Slice off");
+    else if (ui.engine->track(track).state.load() == TrackState::kEmpty && ui.engine->view().freeFrames.load() < 22050)
+        ui.say("Loop memory is full");
+    else
+        ui.engine->post(Engine::kRecord, (uint8_t)track);
+}
+
+bool HomePage::key(Ui& ui, int index, bool down)
+{
+    if (!down)
+        return true;
+    const uint8_t track = (uint8_t)ui.track;
+    const TrackView& view = ui.engine->track(ui.track);
+    if (ui.shift)
+    {
+        switch (index)
+        {
+            case 1: ui.engine->post(Engine::kTransport); return true;
+            case 4: return clearPressed(ui, ui.track, true);
+            default: return false;
+        }
+    }
+    switch (index)
+    {
+        case 0: recordPressed(ui, ui.track); return true;
+        case 1:
+            // A track with no loop has nothing to stop: the key makes it live instead.
+            if (view.state.load() == TrackState::kEmpty)
+                livePressed(ui, ui.track);
+            else
+                ui.engine->post(Engine::kPlayStop, track);
+            return true;
+        case 2: ui.engine->post(Engine::kMute, track); return true;
+        case 3:
+            if (view.undo.load() == 0)
+                ui.say("Nothing to undo yet");
+            else
+                ui.engine->post(Engine::kUndo, track);
+            return true;
+        case 4: return clearPressed(ui, ui.track, false);
+        case 5: {
+            tempoFocus_ = true;
+            if (ui.engine->view().barFrames.load() != 0)
+            {
+                ui.say("The loops set the tempo now");
+                return true;
+            }
+            // Three taps or more set the tempo from their spacing.
+            if (taps_ > 0 && ui.nowMs - tapMs_[(taps_ - 1) & 3] > 2000)
+                taps_ = 0;
+            tapMs_[taps_ & 3] = ui.nowMs;
+            taps_++;
+            if (taps_ >= 3)
+            {
+                const uint32_t first = tapMs_[(taps_ - 3) & 3];
+                const uint32_t gap = (ui.nowMs - first) / 2;
+                if (gap > 0)
+                    ui.setGlobal(kTempo, (int)(60000 / gap));
+            }
+            return true;
+        }
+        case 6: ui.setGlobal(kMetronome, ui.globals[kMetronome] ? 0 : 1); return true;
+        case 7: tempoFocus_ = false; return true;
+    }
+    return false;
+}
+
+bool HomePage::encoder(Ui& ui, int delta)
+{
+    if (tempoFocus_)
+    {
+        if (ui.engine->view().barFrames.load() != 0)
+        {
+            ui.say("The loops set the tempo now");
+            return true;
+        }
+        ui.setGlobal(kTempo, ui.globals[kTempo] + delta);
+        return true;
+    }
+    ui.setParam(ui.track, kLevel, ui.params[ui.track][kLevel] + delta);
+    return true;
+}
+
+bool HomePage::strip(Ui& ui, int track, int step, bool down)
+{
+    if (!down)
+        return true;
+    if (ui.engine->track(track).length.load() == 0)
+    {
+        ui.say("No loop on this track yet");
+        return true;
+    }
+    ui.engine->post(Engine::kJump, (uint8_t)track, step);
+    return true;
+}
+
+void HomePage::refreshBars(Ui& ui)
+{
+    // Live tracks scroll: a bar every 60 ms, so the row holds about four seconds.
+    if (ui.nowMs - liveMs_ >= 60)
+    {
+        liveMs_ = ui.nowMs;
+        for (int i = 0; i < kTracks; i++)
+        {
+            const TrackView& view = ui.engine->track(i);
+            memmove(live_[i], live_[i] + 1, kBars - 1);
+            live_[i][kBars - 1] =
+              view.live.load() ? (uint8_t)(view.level.load() * (kLaneHeight / 2 - 1) / 255) : 0;
+        }
+    }
+    // At most one row is measured again per frame, and a take in progress a few times a
+    // second: measuring reads the samples.
+    for (int n = 0; n < kTracks; n++)
+    {
+        const int i = (int)((ui.nowMs / 16 + (uint32_t)n) % kTracks);
+        const TrackView& view = ui.engine->track(i);
+        const uint32_t serial = view.peakSerial.load();
+        const uint32_t frames = span(ui, i);
+        const bool recording = view.state.load() == TrackState::kRecording ||
+                               view.state.load() == TrackState::kOverdubbing;
+        if ((serial != serial_[i] || frames != span_[i]) &&
+            (!recording || ui.nowMs - builtMs_[i] > 120))
+        {
+            serial_[i] = serial;
+            span_[i] = frames;
+            builtMs_[i] = ui.nowMs;
+            const uint32_t length = view.length.load();
+            memset(bars_[i], 0, sizeof(bars_[i]));
+            if (length > 0 && frames > 0)
+                measureBars(*ui.engine, i, 0, frames, length, bars_[i]);
+            break;
+        }
+    }
+}
+
+void HomePage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    const uint32_t bar = ui.engine->view().barFrames.load();
+    refreshBars(ui);
+
+    for (int i = 0; i < kTracks; i++)
+    {
+        const TrackView& view = ui.engine->track(i);
+        const TrackState state = view.state.load();
+        const bool muted = view.muted.load();
+        const uint32_t length = view.length.load();
+        const int y = kBodyTop + i * kLaneStep;
+        const bool red = state == TrackState::kRecording || state == TrackState::kOverdubbing ||
+                         state == TrackState::kCountIn;
+        const bool selected = i == ui.track;
+
+        if (i >= ui.trackCount())
+        {
+            // Switched off by the Loops setting on the System page.
+            char number[4];
+            snprintf(number, sizeof(number), "%d", i + 1);
+            g.colour(colour::kDim);
+            g.text(kFontBold17, 16, y + 10, number);
+            g.text(kFontRegular14, 40, y + 12, "Off");
+            continue;
+        }
+        if (selected)
+        {
+            g.colour(colour::kPanel);
+            g.rect(0, y, Gfx::kWidth, kLaneStep - 4);
+            g.colour(colour::kWhite);
+            g.rect(0, y, 4, kLaneStep - 4);
+        }
+
+        char text[24];
+        snprintf(text, sizeof(text), "%d", i + 1);
+        g.colour(selected ? colour::kWhite : colour::kMid);
+        g.text(kFontBold17, 16, y + 10, text);
+        g.colour(red ? colour::kRed : (state == TrackState::kPlaying && !muted ? colour::kText : colour::kMid));
+        const bool live = view.live.load() && state == TrackState::kEmpty;
+        if (live)
+            g.colour(muted ? colour::kMid : colour::kAmber);
+        g.text(kFontRegular14,
+               40,
+               y + 12,
+               live ? (muted ? "Muted" : "Live") : stateWord(state, view.closing.load(), muted));
+
+        if (state == TrackState::kCountIn && bar > 0)
+        {
+            const uint32_t beat = bar / 4;
+            snprintf(text, sizeof(text), "in %u", (unsigned)(view.countIn.load() / (beat ? beat : 1) + 1));
+        }
+        else if (live)
+            snprintf(text, sizeof(text), "input");
+        else if (length == 0)
+            text[0] = 0;
+        else if (bar > 0 && state != TrackState::kRecording)
+            snprintf(text, sizeof(text), "%u bar%s", (unsigned)(length / bar), length / bar == 1 ? "" : "s");
+        else
+            snprintf(text, sizeof(text), "%u.%u s", (unsigned)(length / 44100), (unsigned)(length % 44100 / 4410));
+        g.colour(colour::kMid);
+        g.text(kFontRegular12, 16, y + 40, text);
+        // A loop running backwards says so: tracks can each go their own way.
+        static const char* const kWays[kDirectionCount] = { "", "rev", "pong", "rnd" };
+        const uint8_t direction = ui.params[i][kTapeDirection] % kDirectionCount;
+        const bool backward = view.backward.load();
+        if (length > 0 && (direction != kDirForward || backward))
+        {
+            g.colour(colour::kAmber);
+            g.text(kFontRegular12,
+                   16 + g.textWidth(kFontRegular12, text) + 8,
+                   y + 40,
+                   direction != kDirForward ? kWays[direction] : "rev");
+        }
+
+        // Which devices of the chain are doing something: T G F C E M.
+        static const char kLetters[] = "TGFCEM";
+        bool active[6];
+        chainActivity(ui.params[i], active);
+        active[5] = ui.modLinks(i) != 0;
+        for (int d = 0; d < 6; d++)
+        {
+            const char letter[2] = { kLetters[d], 0 };
+            g.colour(active[d] ? colour::kAmber : colour::kDim);
+            g.text(kFontRegular12, 16 + d * 14, y + 64, letter);
+        }
+
+        // The loop as 64 rounded bars, eight to a step, each as tall as that slice is loud:
+        // the pattern editor's sample strip on its side. Red is recording, grey is a loop
+        // that's stopped or muted. The head follows the tape, so it shows the direction.
+        const int waveY = y + 17;
+        if (live)
+        {
+            // Nothing is kept, so there's no loop to draw: the last few seconds of what the
+            // track put out instead, newest on the right.
+            constexpr int kSlot = kLaneWidth / kBars;
+            constexpr int kRadius16 = kSlot * 16 * 3 / 10, kRadius = (kRadius16 + 8) / 16;
+            const int middle = waveY + kLaneHeight / 2;
+            g.colour(muted ? colour::kMid : colour::kAmber);
+            if (ui.globals[kLaneStyle] == 2)
+            {
+                drawOutline(g,
+                            kWaveX,
+                            middle,
+                            kLaneWidth,
+                            kLaneHeight / 2 - 1,
+                            kLaneHeight / 2 - 1,
+                            live_[i]);
+            }
+            else
+            {
+                g.beginLines(kRadius16);
+                for (int b = 0; b < kBars; b++)
+                {
+                    const int half = live_[i][b] > kRadius ? live_[i][b] - kRadius : 0;
+                    const int cx = kWaveX + (b * kLaneWidth + kLaneWidth / 2) / kBars;
+                    g.segment(cx, middle - half, cx, middle + half);
+                }
+                g.endLines();
+            }
+        }
+        else if (length == 0)
+        {
+            g.colour(colour::kDim);
+            g.rect(kWaveX, waveY + kLaneHeight / 2, kLaneWidth, 1);
+        }
+        else if (span_[i] > 0)
+        {
+            g.colour(red ? colour::kRed
+                         : (muted || state == TrackState::kStopped ? colour::kMid : colour::kText));
+            // Each bar is a line with round ends, a little over half its slot wide. The ends
+            // add the line's own half width, so the line itself stops that much short.
+            constexpr int kSlot = kLaneWidth / kBars;
+            constexpr int kRadius16 = kSlot * 16 * 3 / 10, kRadius = (kRadius16 + 8) / 16;
+            const int middle = waveY + kLaneHeight / 2;
+            if (ui.globals[kLaneStyle] == 2)
+            {
+                drawOutline(g,
+                            kWaveX,
+                            middle,
+                            kLaneWidth,
+                            kLaneHeight / 2 - 1,
+                            kLaneHeight / 2 - 1,
+                            bars_[i]);
+            }
+            else
+            {
+                g.beginLines(kRadius16);
+                for (int b = 0; b < kBars; b++)
+                {
+                    const int half = bars_[i][b] > kRadius ? bars_[i][b] - kRadius : 0;
+                    const int cx = kWaveX + (b * kLaneWidth + kLaneWidth / 2) / kBars;
+                    g.segment(cx, middle - half, cx, middle + half);
+                }
+                g.endLines();
+            }
+            if (state != TrackState::kRecording)
+            {
+                const uint32_t head = view.position.load();
+                const int x = kWaveX + (int)((uint64_t)(head < length ? head : length - 1) *
+                                             kLaneWidth / length);
+                g.colour(colour::kWhite);
+                g.rect(x, waveY - 4, 2, kLaneHeight + 8);
+            }
+        }
+        // Steps that hold a lock, marked under the lane where they act.
+        if (length > 0 && state != TrackState::kRecording)
+        {
+            g.colour(colour::kAmber);
+            for (int s = 0; s < kSteps; s++)
+            {
+                if (ui.anyLock(i, s))
+                    g.rect(kWaveX + s * kLaneWidth / kSteps + 2,
+                           waveY + kLaneHeight + 6,
+                           kLaneWidth / kSteps - 4,
+                           3);
+            }
+        }
+        // Output meter down the right edge.
+        const int meter = view.level.load() * (kLaneStep - 12) / 255;
+        if (meter > 0)
+        {
+            g.colour(colour::kMid);
+            g.rect(Gfx::kWidth - 5, y + kLaneStep - 8 - meter, 3, meter);
+        }
+    }
+}
+
+void HomePage::labels(Ui& ui, char text[8][14], bool lit[8])
+{
+    if (ui.shift)
+    {
+        copyLabel(text[1], ui.engine->view().running.load() ? "Stop all" : "Start all");
+        copyLabel(text[4], clearArmed_ == kTracks && ui.nowMs - clearArmedMs_ < 2000 ? "Sure?" : "Clear all");
+        return;
+    }
+    const TrackView& view = ui.engine->track(ui.track);
+    switch (view.state.load())
+    {
+        case TrackState::kEmpty: copyLabel(text[0], "Rec"); break;
+        case TrackState::kCountIn: copyLabel(text[0], "Cancel"); break;
+        case TrackState::kRecording: copyLabel(text[0], "Close"); break;
+        case TrackState::kOverdubbing: copyLabel(text[0], "End dub"); break;
+        default: copyLabel(text[0], "Overdub"); break;
+    }
+    lit[0] = view.state.load() == TrackState::kRecording || view.state.load() == TrackState::kOverdubbing;
+    if (view.state.load() == TrackState::kEmpty)
+    {
+        copyLabel(text[1], "Live");
+        lit[1] = ui.params[ui.track][kTapeLive] != 0;
+    }
+    else
+        copyLabel(text[1], view.state.load() == TrackState::kStopped ? "Play" : "Stop");
+    copyLabel(text[2], "Mute");
+    lit[2] = view.muted.load();
+    copyLabel(text[3], view.undo.load() == 2 ? "Redo" : "Undo");
+    copyLabel(text[4], clearArmed_ == ui.track && ui.nowMs - clearArmedMs_ < 2000 ? "Sure?" : "Clear");
+    const unsigned tempo = ui.engine->view().tempoTenths.load();
+    snprintf(text[5], 14, "%u.%u bpm", tempo / 10, tempo % 10);
+    lit[5] = tempoFocus_;
+    copyLabel(text[6], "Click");
+    lit[6] = ui.globals[kMetronome] != 0;
+    snprintf(text[7], 14, "Level %d", ui.params[ui.track][kLevel]);
+    lit[7] = !tempoFocus_;
+}
+
+// Where each loop is, an eighth at a time. Every page that has no better use for the strips
+// shows this, and App makes the pads jump there, so the pads read the same almost everywhere.
+void loopLeds(Ui& ui, uint8_t level[kTracks][8])
+{
+    for (int i = 0; i < kTracks; i++)
+    {
+        const TrackView& view = ui.engine->track(i);
+        const uint32_t length = view.length.load();
+        if (length == 0 || view.state.load() == TrackState::kRecording)
+            continue;
+        const uint32_t eighth = (uint32_t)((uint64_t)view.position.load() * 8 / length);
+        const bool playing = view.state.load() != TrackState::kStopped;
+        for (int s = 0; s < 8; s++)
+            level[i][s] = (uint32_t)s == eighth && playing ? led::kBright : led::kDim;
+    }
+}
+
+void HomePage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    loopLeds(ui, level);
+}
+
+// -- Chain -------------------------------------------------------------------------------------
+int ChainPage::columns(Param out[8]) const
+{
+    if (device_ == kDevMotion)
+    {
+        // First the list of the loop's four modulators, chosen like any other list on a
+        // page. Then the knobs of the one chosen, which depend on what kind it is: a wave
+        // has its speed, Follow has what it listens to and how it's smoothed. What it moves
+        // isn't here: that's set on the knobs themselves.
+        static constexpr uint8_t kWave[] = { kLfoType, kLfoRate, kLfoSync };
+        static constexpr uint8_t kFollow[] = { kLfoType, kLfoSource, kLfoRise, kLfoFall };
+        const int count = follow_ ? 4 : 3;
+        out[0] = kSlotColumn;
+        for (int c = 0; c < count; c++)
+            out[c + 1] = modParam(slot_, follow_ ? kFollow[c] : kWave[c]);
+        return count + 1;
+    }
+    if (device_ == kDevMix)
+    {
+        // The loop's place in the mix, then its three sends to the shared effects.
+        static constexpr Param kMix[] = { kLevel, kPan, kEchoMix, kSpaceSend, kModSend };
+        for (int c = 0; c < 5; c++)
+            out[c] = kMix[c];
+        return 5;
+    }
+    int count = 0;
+    for (int p = 0; p < kParamCount && count < 7; p++)
+    {
+        if (kParams[p].device == device_)
+            out[count++] = (Param)p;
+    }
+    return count;
+}
+
+Param ChainPage::selected() const
+{
+    Param list[8];
+    const int count = columns(list);
+    return list[column_[device_] < count ? column_[device_] : 0];
+}
+
+bool ChainPage::key(Ui& ui, int index, bool down)
+{
+    if (!down)
+    {
+        if (held_ == index)
+            held_ = -1;
+        return true;
+    }
+    Param list[8];
+    const int count = columns(list);
+    if (index < count)
+    {
+        column_[device_] = (uint8_t)index;
+        held_ = (int8_t)index;
+        return true;
+    }
+    if (index == 7)
+    {
+        // Back to how the device starts: on this track, or with Shift on all four.
+        for (int t = 0; t < kTracks; t++)
+        {
+            if (!ui.shift && t != ui.track)
+                continue;
+            if (device_ == kDevMotion)
+            {
+                // A modulator starts with nothing linked to it. All six of its knobs go
+                // back, whichever are on show.
+                for (int f = 0; f < kLfoFieldCount; f++)
+                    ui.setParam(t, modParam(slot_, f), kParams[modParam(slot_, f)].def);
+                for (int p = 0; p < kParamCount; p++)
+                    ui.setMod(t, slot_, (Param)p, 0);
+                continue;
+            }
+            for (int c = 0; c < count; c++)
+            {
+                ui.setParam(t, list[c], kParams[list[c]].def);
+                for (int m = 0; m < kModSlots; m++)
+                    ui.setMod(t, m, list[c], 0);
+            }
+        }
+        ui.say(ui.shift ? "Device reset on all tracks" : "Device reset on this track");
+        return true;
+    }
+    return false;
+}
+
+bool ChainPage::button(Ui&, Button button, bool down)
+{
+    if (button != kBtnLeft && button != kBtnRight)
+        return false;
+    if (!down)
+        return true;
+    // With a knob's key held the arrows pick which modulator the encoder is linking.
+    if (held_ >= 0 && device_ != kDevMotion)
+        slot_ = (uint8_t)((slot_ + (button == kBtnRight ? 1 : kModSlots - 1)) % kModSlots);
+    else
+        device_ = chainStep(device_, button == kBtnRight ? 1 : -1);
+    return true;
+}
+
+bool ChainPage::encoder(Ui& ui, int delta)
+{
+    Param list[8];
+    const int count = columns(list);
+    if (held_ >= 0 && held_ < count && device_ != kDevMotion)
+    {
+        // The knob's key is held: the encoder sets how far the modulator moves this knob,
+        // either way from where the knob is. Zero unlinks it.
+        const Param knob = list[held_];
+        if (!modulatable(knob))
+        {
+            ui.say("A modulator can't move this one");
+            return true;
+        }
+        for (int t = 0; t < kTracks; t++)
+        {
+            if (ui.shift || t == ui.track)
+                ui.setMod(t, slot_, knob, ui.mods[t][slot_][knob] + delta);
+        }
+        return true;
+    }
+    const Param id = selected();
+    if (id == kSlotColumn)
+    {
+        const int to = slot_ + delta;
+        slot_ = (uint8_t)(to < 0 ? 0 : (to >= kModSlots ? kModSlots - 1 : to));
+        follow_ = ui.params[ui.track][modParam(slot_, kLfoType)] == 6;
+        return true;
+    }
+    // Shift turns the same knob on all four tracks, each from where it is.
+    for (int t = 0; t < kTracks; t++)
+    {
+        if (ui.shift || t == ui.track)
+            ui.setParam(t, id, ui.params[t][id] + delta);
+    }
+    return true;
+}
+
+bool ChainPage::strip(Ui& ui, int track, int step, bool down)
+{
+    if (!down)
+        return true;
+    const Param id = selected();
+    if (id == kSlotColumn)
+    {
+        if (step < kModSlots)
+            slot_ = (uint8_t)step;
+        return true;
+    }
+    const int max = kParams[id].max;
+    // The eight pads are eight positions of the knob, low to high. A stepped parameter with
+    // fewer values than pads uses the leftmost ones.
+    int value = max < 7 ? (step > max ? max : step) : (step * max + 3) / 7;
+    if (id == kTapeSpeed)
+    {
+        // Speeds worth landing on: -2, -1, -1/2, stop, 1/2, 1, 1.5, 2.
+        static const uint8_t kSpeeds[8] = { 0, 40, 60, 80, 100, 120, 140, 160 };
+        value = kSpeeds[step];
+    }
+    ui.setParam(track, id, value);
+    return true;
+}
+
+namespace
+{
+// Knobs that rest in the middle and go both ways from it.
+bool bipolar(Param id)
+{
+    return id == kTapeSpeed || id == kGrainPitch || id == kFilterPitch || id == kGrainContour ||
+           id == kFilterSlope || id == kFilterTilt || id == kColorTilt || id == kPan;
+}
+
+// The Tracker's own parameter bar: a dark track with a white block rising from the bottom,
+// and a thin line where the block would have no height. `rest` >= 0 is a knob that rests
+// part of the way up and fills away from there, the way Panning and Tune do.
+constexpr int kBarInset = 11, kBarWidth = 78;
+void bar(Gfx& g, int x, int y, int height, int value, int max, int rest, uint32_t on)
+{
+    g.colour(colour::kPanel);
+    g.rect(x + kBarInset, y, kBarWidth, height);
+    int from = 0, to = value * height / max;
+    if (rest >= 0)
+    {
+        from = rest * height / max;
+        if (to < from)
+        {
+            const int swap = from;
+            from = to;
+            to = swap;
+        }
+    }
+    if (to - from < 2)
+        to = from + 2 > height ? (from = height - 2, height) : from + 2;
+    g.colour(on);
+    g.rect(x + kBarInset, y + height - to, kBarWidth, to - from);
+}
+} // namespace
+
+// The chain pages: one device on one loop, as a whole Tracker parameter page. A column is a
+// knob and sits over its screen key: a full-height bar for an amount, a list for a choice, its
+// name and value in the footer, the red frame on the one the encoder turns. The last column
+// is the four loops as a list with the white frame on the one this page is showing; Up and
+// Down move between them. While Shift is held the knob turns on every loop, so every loop
+// in the list gets the frame.
+void ChainPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    follow_ = ui.params[ui.track][modParam(slot_, kLfoType)] == 6;
+    Param list[8];
+    const int count = columns(list);
+    // Motion gives the top of its page to a picture of what it's doing.
+    constexpr int kScope = 96;
+    const bool grainPage = device_ == kDevGrain || device_ == kDevGrain2;
+    const int scope = device_ == kDevMotion || grainPage ? kScope : 0;
+    const int top = kBodyTop + 36 + scope, height = 356 - scope;
+    const bool off = ui.track >= ui.trackCount();
+
+    // The chain along the top, in signal order. The device on show has the white frame the
+    // Tracker puts on a chosen list item; a device doing nothing to this loop is greyed, as
+    // the Tracker greys a parameter that isn't in effect.
+    bool active[6] = {};
+    chainActivity(ui.params[ui.track], active);
+    active[5] = ui.modLinks(ui.track) != 0;
+    const Device group = chainGroup(device_);
+    for (int at = 0, stop = 0; at < kChainCount; at++)
+    {
+        const Device d = kChainOrder[at];
+        if (chainGroup(d) != d)
+            continue; // a second page is part of its first page's stop
+        const bool shown = d == group;
+        const int x = 12 + stop * 112, width = g.textWidth(kFontLight17, kDeviceNames[d]);
+        g.colour(shown ? colour::kWhite : (d < 6 && active[d] ? colour::kText : colour::kLabel));
+        g.text(kFontLight17, x, kBodyTop + 5, kDeviceNames[d]);
+        const bool pages = d == kDevGrain || d == kDevFilter;
+        if (pages)
+        {
+            // Two pages, shown the way the Tracker shows them: two dots, this page's lit.
+            for (int n = 0; n < 2; n++)
+            {
+                g.colour(shown && (device_ != d) == (n == 1) ? colour::kWhite : colour::kMid);
+                g.rect(x + width + 7 + n * 9, kBodyTop + 14, 5, 5);
+            }
+        }
+        if (shown)
+        {
+            g.colour(colour::kWhite);
+            g.outline(x - 9, kBodyTop + 2, width + (pages ? 36 : 18), 28);
+        }
+        stop++;
+    }
+
+    char text[16];
+    for (int c = 0; c < count && !off; c++)
+    {
+        const Param id = list[c];
+        if (id == kSlotColumn)
+        {
+            // The loop's modulators as a list, the one on show framed. One with nothing
+            // linked to it is greyed, as a device doing nothing is in the chain above.
+            for (int m = 0; m < kModSlots; m++)
+            {
+                bool linked = false;
+                for (int k = 0; k < kParamCount; k++)
+                    linked = linked || ui.mods[ui.track][m][k] != 0;
+                snprintf(text, sizeof(text), "Mod %d", m + 1);
+                g.colour(m == slot_ ? colour::kWhite : (linked ? colour::kText : colour::kLabel));
+                g.text(kFontLight17, c * 100 + 13, top + 9 + m * 27, text);
+            }
+            g.colour(colour::kWhite);
+            g.outline(c * 100 + 4, top + 5 + slot_ * 27, 90, 27);
+            continue;
+        }
+        const int x = c * 100, value = ui.params[ui.track][id], max = kParams[id].max;
+        // A knob that picks from names is a list however many names there are; one too long
+        // for the page scrolls to keep what's chosen in sight.
+        const bool choice = max <= 8 || id == kMotionTarget || id == kMotionTarget2;
+        if (!choice)
+        {
+            bar(g,
+                x,
+                top + 8,
+                height - 16,
+                value,
+                max,
+                bipolar(id) ? kParams[id].def : -1,
+                colour::kWhite);
+            // A knob with a modulator on it: beside the bar, how far it's being swung, and
+            // a mark that rides where the knob is right now.
+            int below = 0, above = 0, now = 0;
+            for (int m = 0; m < kModSlots; m++)
+            {
+                const int depth = ui.mods[ui.track][m][id];
+                if (depth == 0)
+                    continue;
+                const bool oneWay = ui.params[ui.track][modParam(m, kLfoType)] == 6;
+                const int reach = (depth < 0 ? -depth : depth) * (oneWay ? 2 : 1);
+                above += depth > 0 || !oneWay ? reach : 0;
+                below += depth < 0 || !oneWay ? reach : 0;
+                now += ui.engine->track(ui.track).motionWave[m].load() * depth * (oneWay ? 2 : 1);
+            }
+            if (above != 0 || below != 0)
+            {
+                // Depths are in half-percents of the knob's travel; the wave is in 127ths.
+                const int tall = height - 16, at = value * tall / max;
+                auto clip = [&](int v) { return v < 0 ? 0 : (v > tall ? tall : v); };
+                const int low = clip(at - below * tall / 200), high = clip(at + above * tall / 200);
+                const int live = clip(at + now * tall / (200 * 127));
+                g.colour(colour::kAmber);
+                g.rect(x + 4, top + 8 + tall - high, 3, high - low > 2 ? high - low : 2);
+                g.rect(x + 2, top + 8 + tall - live - 1, 13, 3);
+                // Which of the four are on it: their numbers on a dark chip at the top of
+                // the bar, so they read whether the bar behind is filled or not.
+                char who[2 * kModSlots] = "";
+                int n = 0;
+                for (int m = 0; m < kModSlots; m++)
+                {
+                    if (ui.mods[ui.track][m][id] == 0)
+                        continue;
+                    if (n > 0)
+                        who[n++] = ' ';
+                    who[n++] = (char)('1' + m);
+                }
+                who[n] = 0;
+                const int wide = g.textWidth(kFontRegular12, who) + 26;
+                g.colour(colour::kBlack);
+                g.rect(x + kBarInset, top + 8, wide, 18);
+                g.colour(colour::kAmber);
+                g.text(kFontRegular12, x + kBarInset + 4, top + 10, "M");
+                g.text(kFontRegular12, x + kBarInset + 18, top + 10, who);
+            }
+            if (held_ == c && modulatable(id))
+            {
+                // Its key is held: the encoder is setting this modulator's depth on it. Said
+                // on the bar in white, over the numbers, linked yet or not.
+                snprintf(text, sizeof(text), "Mod %d %+d", slot_ + 1, ui.mods[ui.track][slot_][id]);
+                g.colour(colour::kBlack);
+                g.rect(x + kBarInset, top + 8, kBarWidth, 18);
+                g.colour(colour::kWhite);
+                g.text(kFontRegular12, x + kBarInset + 4, top + 10, text);
+            }
+            continue;
+        }
+        const int kRows = (height - 30) / 27;
+        int first = 0;
+        if (max + 1 > kRows)
+        {
+            first = value - kRows / 2;
+            first = first < 0 ? 0 : (first > max + 1 - kRows ? max + 1 - kRows : first);
+        }
+        for (int i = first; i <= max && i < first + kRows; i++)
+        {
+            formatParam(id, i, text, sizeof(text));
+            g.colour(i == value ? colour::kWhite : colour::kText);
+            g.text(kFontLight17, x + 13, top + 9 + (i - first) * 27, text);
+        }
+        g.colour(colour::kWhite);
+        g.outline(x + 4, top + 5 + (value - first) * 27, 90, 27);
+        // More above or below: a mark at that edge.
+        g.colour(colour::kMid);
+        if (first > 0)
+            g.rect(x + 44, top, 10, 2);
+        if (first + kRows <= max)
+            g.rect(x + 44, top + 9 + kRows * 27, 10, 2);
+    }
+
+    if (scope != 0 && !off)
+    {
+        if (grainPage)
+            drawGrains(ui, top - scope, scope - 6);
+        else
+            drawMotion(ui, top - scope, scope - 6);
+    }
+    if (device_ == kDevMotion && !off)
+        drawLinks(ui, top, height);
+
+    // The loops: number, what each is doing, and a line for how loud it is right now, so the
+    // page isn't deaf to what the knobs do.
+    for (int t = 0; t < kTracks; t++)
+    {
+        const int y = top + 5 + t * 34;
+        const bool gone = t >= ui.trackCount();
+        const TrackView& view = ui.engine->track(t);
+        const TrackState state = view.state.load();
+        const bool red = state == TrackState::kRecording || state == TrackState::kOverdubbing ||
+                         state == TrackState::kCountIn;
+        const bool live = view.live.load() && state == TrackState::kEmpty;
+        snprintf(text,
+                 sizeof(text),
+                 "%d %s",
+                 t + 1,
+                 gone ? "Off"
+                      : (live ? "Live" : stateWord(state, view.closing.load(), view.muted.load())));
+        g.colour(gone ? colour::kDim
+                      : (red ? colour::kRed : (t == ui.track ? colour::kWhite : colour::kText)));
+        g.text(kFontLight17, 713, y + 3, text);
+        const int level = gone ? 0 : view.level.load() * 72 / 255;
+        if (level > 2)
+        {
+            g.colour(view.muted.load() ? colour::kMid : colour::kWhite);
+            g.rect(713, y + 28, level, 2);
+        }
+        if (t == ui.track || (ui.shift && !gone))
+        {
+            g.colour(colour::kWhite);
+            g.outline(704, y, 90, 32);
+        }
+    }
+
+    if (!off && column_[device_] < count)
+    {
+        g.colour(colour::kFrame);
+        g.outline(column_[device_] * 100, top, 98, height);
+    }
+}
+
+// What Motion is doing to this loop, drawn across the top of its page. A shape that repeats
+// is drawn as it is: two turns of it when it runs free, or a bar's worth when it's synced,
+// with a line where it is now. The ones that don't repeat (Steps, Drift, Follow) are drawn
+// as what they just did, newest on the right. Grey is the shape at full reach, white is
+// what Depth lets through, which is what the target gets.
+void ChainPage::drawMotion(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    const uint8_t* p = ui.params[ui.track];
+    const TrackView& view = ui.engine->track(ui.track);
+    const int shape = p[modParam(slot_, kLfoType)], sync = p[modParam(slot_, kLfoSync)];
+    const bool repeats = shape == 0 || shape == 1 || shape == 4 || shape == 5;
+    const bool oneWay = shape == 6;
+    constexpr int kLeft = 8, kWidth = 684, kStep = 4;
+    const int points = kWidth / kStep + 1;
+    // Follow only rises, so its zero is the floor; the rest swing about the middle.
+    const int reach = oneWay ? height - 12 : (height - 12) / 2;
+    const int zero = oneWay ? top + height - 6 : top + height / 2;
+
+    g.colour(colour::kPanel);
+    g.rect(kLeft, top, kWidth, height);
+    g.colour(colour::kDim);
+    g.rect(kLeft, zero, kWidth, 1);
+
+    // Keep the record going whatever is on show, so switching shape doesn't start blank.
+    if (traceTrack_ != ui.track || traceShape_ != shape + slot_ * 16)
+    {
+        memset(trace_, 0, sizeof(trace_));
+        traceTrack_ = ui.track;
+        traceShape_ = shape + slot_ * 16;
+    }
+    trace_[traceAt_] = view.motionWave[slot_].load();
+    traceAt_ = (traceAt_ + 1) % kTrace;
+
+    const uint32_t bar = ui.engine->view().barFrames.load();
+    const bool synced = sync > 0 && bar != 0;
+    const int turns = synced ? 1 << (sync - 1) : 2;
+    auto waveAt = [&](int i) -> float
+    {
+        if (repeats)
+        {
+            const float along = (float)i * (float)turns / (float)(points - 1);
+            return Motion::curve(along - (float)(int)along, shape);
+        }
+        return (float)trace_[(traceAt_ + i) % kTrace] * (1.0f / 127.0f);
+    };
+    {
+        g.colour(colour::kWhite);
+        g.beginStrip(16);
+        int lastY = zero - (int)(waveAt(0) * (float)reach);
+        g.point(kLeft, lastY);
+        for (int i = 1; i < points; i++)
+        {
+            const int y = zero - (int)(waveAt(i) * (float)reach);
+            const int x = kLeft + i * kStep;
+            // A square's edge is upright, not a slope across one step.
+            if (shape == 4 && y != lastY)
+                g.point(x, lastY);
+            g.point(x, y);
+            lastY = y;
+        }
+        g.endStrip();
+    }
+    char text[24];
+    if (repeats)
+    {
+        // Where it is now: along the bar when synced, in the first turn when free.
+        const float along =
+          synced ? (float)(ui.engine->view().barPosition.load() % bar) / (float)bar
+                 : (float)view.motionPhase[slot_].load() * (1.0f / 255.0f) / (float)turns;
+        g.colour(colour::kAmber);
+        g.rect(kLeft + (int)(along * (float)(kWidth - 2)), top + 2, 2, height - 4);
+        snprintf(text, sizeof(text), "%s", synced ? "one bar" : "two turns");
+    }
+    else
+    {
+        snprintf(text, sizeof(text), "the last %d s", kTrace * 33 / 1000);
+    }
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kLeft + kWidth - 8, top + 4, text, kRight);
+}
+
+// What the modulator on show moves, down the right of the Motion page: each knob it's linked
+// to and how far. The links are made on the knobs, so with none this says how.
+void ChainPage::drawLinks(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    constexpr int kX = 512, kEdge = 686;
+    const int rows = (height - 40) / 38;
+    char text[24];
+    snprintf(text, sizeof(text), "Mod %d moves", slot_ + 1);
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kX, top + 8, text);
+    int count = 0;
+    for (int p = 0; p < kParamCount; p++)
+    {
+        const int depth = ui.mods[ui.track][slot_][p];
+        if (depth == 0)
+            continue;
+        if (count < rows)
+        {
+            const int y = top + 40 + count * 38;
+            // The device small above the knob's name: several devices have a Mix or a Tilt.
+            g.colour(colour::kLabel);
+            g.text(kFontRegular12, kX, y - 9, kDeviceNames[chainGroup(kParams[p].device)]);
+            g.colour(colour::kText);
+            g.text(kFontLight17, kX, y + 4, kParams[p].name);
+            snprintf(text, sizeof(text), "%+d", depth);
+            g.colour(colour::kWhite);
+            g.text(kFontLight17, kEdge, y + 4, text, kRight);
+        }
+        count++;
+    }
+    g.colour(colour::kLabel);
+    if (count == 0)
+    {
+        g.text(kFontLight17, kX, top + 30, "Nothing yet");
+        g.text(kFontRegular12, kX, top + 62, "On an effect page, hold");
+        g.text(kFontRegular12, kX, top + 80, "the key under a knob");
+        g.text(kFontRegular12, kX, top + 98, "and turn the encoder.");
+    }
+    else if (count > rows)
+    {
+        snprintf(text, sizeof(text), "and %d more", count - rows);
+        g.text(kFontRegular12, kEdge, top + 8, text, kRight);
+    }
+}
+
+// Where the grains are, across the top of the Grain pages. The loop is laid out left to
+// right as a faint outline of its loudness, with the tape head as a line. Every grain this
+// loop has sounding is a mark where it's reading from: up the strip is the right-hand side
+// of the stereo, down is the left, and the mark is tall in the middle of the grain's life
+// and short at its ends, so a cloud flickers the way it sounds.
+void ChainPage::drawGrains(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    const Engine& engine = *ui.engine;
+    const TrackView& view = engine.track(ui.track);
+    constexpr int kLeft = 8, kWidth = 684, kBars = 114;
+    const int middle = top + height / 2;
+
+    g.colour(colour::kPanel);
+    g.rect(kLeft, top, kWidth, height);
+
+    const uint32_t length = view.length.load();
+    const uint32_t cells = length >> Engine::kPeakShift;
+    if (cells != 0)
+    {
+        const uint8_t* peaks = engine.peaks(ui.track);
+        g.colour(colour::kDim);
+        for (int i = 0; i < kBars; i++)
+        {
+            const int tall = 2 + peaks[(uint32_t)i * cells / kBars] * (height - 16) / 255;
+            g.rect(kLeft + i * 6 + 1, middle - tall / 2, 4, tall);
+        }
+        g.colour(colour::kMid);
+        g.rect(kLeft + (int)((uint64_t)(view.position.load() % length) * (kWidth - 1) / length),
+               top + 2,
+               1,
+               height - 4);
+    }
+
+    int mine = 0;
+    g.colour(colour::kWhite);
+    for (int n = 0; n < kGrainPool; n++)
+    {
+        const uint32_t mark = engine.view().grainMarks[n].load(std::memory_order_relaxed);
+        if ((int)(mark >> 24) != ui.track)
+            continue;
+        mine++;
+        const int x = kLeft + (int)((mark >> 16) & 255u) * (kWidth - 4) / 255;
+        const int life = (int)((mark >> 8) & 255u);
+        const int tall = 3 + (life < 128 ? life : 255 - life) * 12 / 128;
+        const int y = top + height - 9 - (int)(mark & 255u) * (height - 18) / 255;
+        g.rect(x, y - tall / 2, 3, tall);
+    }
+    char text[24];
+    snprintf(text, sizeof(text), "%d of %d grains", mine, (int)ui.params[ui.track][kGrainCount]);
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kLeft + kWidth - 8, top + 4, text, kRight);
+    if (ui.params[ui.track][kGrainMix] == 0)
+        g.text(kFontRegular12, kLeft + 8, top + 4, "Mix is 0: no grains");
+}
+
+void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
+{
+    Param list[8];
+    const int count = columns(list);
+    for (int c = 0; c < count; c++)
+        copyLabel(text[c], list[c] == kSlotColumn ? "Modulator" : kParams[list[c]].name);
+    if (device_ != kDevMotion && held_ >= 0 && held_ < count && modulatable(list[held_]))
+        snprintf(text[held_], 14, "Mod %d on it", slot_ + 1);
+    (void)lit; // the frame on the page says which is chosen, as on the Tracker
+    copyLabel(text[7], "Reset");
+}
+
+bool ChainPage::values(Ui& ui, char text[8][14])
+{
+    Param list[8];
+    const int count = columns(list);
+    for (int c = 0; c < count && ui.track < ui.trackCount(); c++)
+    {
+        if (list[c] == kSlotColumn)
+            snprintf(text[c], 14, "Mod %d", slot_ + 1);
+        else
+            formatParam(list[c], ui.params[ui.track][list[c]], text[c], 14);
+    }
+    if (device_ != kDevMotion && held_ >= 0 && held_ < count && modulatable(list[held_]) &&
+        ui.track < ui.trackCount())
+        snprintf(text[held_], 14, "%+d", ui.mods[ui.track][slot_][list[held_]]);
+    return true;
+}
+
+void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    const Param id = selected();
+    if (id == kSlotColumn)
+    {
+        // The first four pads of each row are the four modulators.
+        for (int t = 0; t < kTracks; t++)
+        {
+            for (int s = 0; s < 8; s++)
+                level[t][s] = s == slot_ ? led::kBright : (s < kModSlots ? led::kDim : led::kOff);
+        }
+        return;
+    }
+    const int max = kParams[id].max;
+    for (int t = 0; t < kTracks; t++)
+    {
+        const int value = ui.params[t][id];
+        const int at = max < 7 ? value : (value * 7 + max / 2) / max;
+        for (int s = 0; s < 8; s++)
+        {
+            if (max < 7 && s > max)
+                level[t][s] = led::kOff;
+            else
+                level[t][s] = s == at ? led::kBright : (s < at ? led::kLit : led::kDim);
+        }
+    }
+}
+
+// -- Settings ----------------------------------------------------------------------------------
+bool SettingsPage::key(Ui& ui, int index, bool down)
+{
+    if (!down)
+        return true;
+    if (index >= count_)
+        return false;
+    const Global id = ids_[index];
+    // An on/off setting flips on its key; the rest are picked, then turned.
+    if (kGlobals[id].max - kGlobals[id].min == 1)
+        ui.setGlobal(id, ui.globals[id] ? 0 : 1);
+    column_ = index;
+    return true;
+}
+
+bool SettingsPage::encoder(Ui& ui, int delta)
+{
+    const Global id = ids_[column_];
+    if (id == kTempo && ui.engine->view().barFrames.load() != 0)
+    {
+        ui.say("The loops set the tempo now");
+        return true;
+    }
+    if (id == kRadioFreq)
+    {
+        // A station at a time; with Shift, on to the next one the radio can hear.
+        Radio* radio = ui.platform->getRadio();
+        if (ui.shift && radio != nullptr && ui.globals[kInputSource] != 0)
+        {
+            if (!radio->isinitialized())
+            {
+                ui.say("The radio isn't answering");
+                return true;
+            }
+            radio->seek(delta > 0 ? Radio::kUp : Radio::kDown);
+            ui.say(delta > 0 ? "Seeking up" : "Seeking down");
+            return true;
+        }
+        const int spacing = radio != nullptr ? (int)(radio->getSpacing() * 100.0f + 0.5f) : 0;
+        ui.setGlobal(id, ui.globals[id] + delta * (spacing > 0 ? spacing : 10));
+        return true;
+    }
+    ui.setGlobal(id, ui.globals[id] + delta * (id == kLatency && !ui.shift ? 8 : 1));
+    return true;
+}
+
+// The pages of settings shared by all loops (Input, Space), laid out as a Tracker parameter
+// page: a column per screen key with its name and value in the footer, a bar for an amount, a
+// list with the chosen item framed in white for a choice, and the red frame on the column
+// the encoder turns.
+void SettingsPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    const int top = kBodyTop + 2, height = 390;
+    char text[16];
+    for (int c = 0; c < count_; c++)
+    {
+        const Global id = ids_[c];
+        const int x = c * 100;
+        const int range = kGlobals[id].max - kGlobals[id].min,
+                  value = ui.globals[id] - kGlobals[id].min;
+        if (range > 8)
+        {
+            bar(g, x, top + 8, height - 16, value, range, -1, colour::kWhite);
+            continue;
+        }
+        for (int i = 0; i <= range; i++)
+        {
+            formatGlobal(id, kGlobals[id].min + i, text, sizeof(text));
+            g.colour(i == value ? colour::kWhite : colour::kText);
+            g.text(kFontLight17, x + 13, top + 9 + i * 27, text);
+        }
+        g.colour(colour::kWhite);
+        g.outline(x + 4, top + 5 + value * 27, 90, 27);
+    }
+    g.colour(colour::kFrame);
+    g.outline(column_ * 100, top, 98, height);
+
+    // The input meter, where the eye already is when setting the gain.
+    const int meter = ui.engine->view().inputLevel.load() * 310 / 255;
+    if (meter > 0)
+    {
+        g.colour(meter > 290 ? colour::kRed : colour::kText);
+        g.rect(Gfx::kWidth - 2, kBodyTop + 380 - meter, 2, meter);
+    }
+}
+
+void SettingsPage::labels(Ui&, char text[8][14], bool[8])
+{
+    for (int c = 0; c < count_; c++)
+        copyLabel(text[c], kGlobals[ids_[c]].name);
+}
+
+bool SettingsPage::values(Ui& ui, char text[8][14])
+{
+    for (int c = 0; c < count_; c++)
+        formatGlobal(ids_[c], ui.globals[ids_[c]], text[c], 14);
+    return true;
+}
+
+void SettingsPage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    loopLeds(ui, level);
+}
+
+} // namespace looper

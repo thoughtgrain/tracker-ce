@@ -1,4 +1,5 @@
 #include "HostDisk.h"
+#include "HostRuntime.h"
 
 extern "C"
 {
@@ -25,10 +26,34 @@ bool gInserted = true;
 // a test run starts from the same card every time and leaves the file as it was.
 std::vector<uint8_t> gScratch;
 
+uint32_t gReadKbs = 0, gWriteKbs = 0, gCommandUs = 0, gStallMs = 0, gStallEveryKb = 2048;
+uint64_t gWrittenSinceStall = 0;
+
+// Lets the simulated clock run for as long as the card would have taken.
+void spend(uint32_t count, bool writing)
+{
+    const uint32_t kbs = writing ? gWriteKbs : gReadKbs;
+    if (kbs == 0 || hostRuntime::mode() != hostRuntime::Mode::kSimulated)
+        return;
+    const uint64_t bytes = (uint64_t)count * kSectorSize;
+    uint64_t us = gCommandUs + bytes * 1000000ull / ((uint64_t)kbs * 1024);
+    if (writing && gStallMs > 0)
+    {
+        gWrittenSinceStall += bytes;
+        if (gWrittenSinceStall >= (uint64_t)gStallEveryKb * 1024)
+        {
+            gWrittenSinceStall = 0;
+            us += (uint64_t)gStallMs * 1000;
+        }
+    }
+    hostRuntime::advance(us);
+}
+
 bool readSectors(uint8_t* buffer, uint64_t sector, uint32_t count)
 {
     if (!gImage || sector + count > gSectors)
         return false;
+    spend(count, false);
     if (!gScratch.empty())
     {
         memcpy(buffer, &gScratch[sector * kSectorSize], (size_t)count * kSectorSize);
@@ -43,6 +68,7 @@ bool writeSectors(const uint8_t* buffer, uint64_t sector, uint32_t count)
 {
     if (!gImage || sector + count > gSectors)
         return false;
+    spend(count, true);
     if (!gScratch.empty())
     {
         memcpy(&gScratch[sector * kSectorSize], buffer, (size_t)count * kSectorSize);
@@ -140,6 +166,20 @@ extern "C" DRESULT disk_ioctl(BYTE, BYTE cmd, void* buff)
 
 namespace hostDisk
 {
+void setSpeed(uint32_t readKbs,
+              uint32_t writeKbs,
+              uint32_t commandUs,
+              uint32_t stallMs,
+              uint32_t stallEveryKb)
+{
+    gReadKbs = readKbs;
+    gWriteKbs = writeKbs;
+    gCommandUs = commandUs;
+    gStallMs = stallMs;
+    gStallEveryKb = stallEveryKb ? stallEveryKb : 2048;
+    gWrittenSinceStall = 0;
+}
+
 bool open(const std::string& imagePath, bool scratch)
 {
     close();

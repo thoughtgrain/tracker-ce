@@ -33,18 +33,24 @@ constexpr uint64_t kLoopStepUs = 100;
 
 void usage()
 {
-    printf(
-      "usage:\n"
-      "  tracker-sim --card <image> [--scratch] [--headless] [--script <file>] [--out <dir>] [--seconds <n>]\n"
-      "  tracker-sim --make-card <image> --from <folder> [--size <MB>]\n"
-      "  tracker-sim --extract-card <image> --to <folder>\n"
-      "\n"
-      "  --card       a FAT image to use as the SD card (make one with --make-card)\n"
-      "  --scratch    keep the firmware's writes in memory; the image file isn't changed\n"
-      "  --headless   no window: simulated time, deterministic, driven by --script\n"
-      "  --script     commands to run (see platforms/host/README.md)\n"
-      "  --out        where the script's screenshots and recordings go (default: .)\n"
-      "  --seconds    how long to run: headless without a script (default 5), or the window (default: until closed)\n");
+    printf("usage:\n"
+           "  tracker-sim --card <image> [--scratch] [--headless] [--script <file>] [--out <dir>] "
+           "[--seconds <n>]\n"
+           "  tracker-sim --make-card <image> --from <folder> [--size <MB>]\n"
+           "  tracker-sim --extract-card <image> --to <folder>\n"
+           "\n"
+           "  --card       a FAT image to use as the SD card (make one with --make-card)\n"
+           "  --scratch    keep the firmware's writes in memory; the image file isn't changed\n"
+           "  --card-speed <read>[,<write>[,<us>[,<stall>]]]  headless: how fast the card is, in "
+           "KB/s, with an\n"
+           "               optional cost per command in microseconds and a pause in ms after every "
+           "2 MB written\n"
+           "               (default: instant)\n"
+           "  --headless   no window: simulated time, deterministic, driven by --script\n"
+           "  --script     commands to run (see platforms/host/README.md)\n"
+           "  --out        where the script's screenshots and recordings go (default: .)\n"
+           "  --seconds    how long to run: headless without a script (default 5), or the window "
+           "(default: until closed)\n");
 }
 
 int runHeadless(Tracker* tracker, Script* script, double seconds)
@@ -132,6 +138,20 @@ int main(int argc, char** argv)
             headless = true;
         else if (a == "--scratch")
             scratch = true;
+        else if (a == "--card-speed")
+        {
+            // read[,write[,command-us[,stall-ms]]]
+            unsigned read = 0, write = 0, command = 0, stall = 0;
+            const int n = sscanf(value().c_str(), "%u,%u,%u,%u", &read, &write, &command, &stall);
+            if (n < 1 || read == 0)
+            {
+                fprintf(stderr,
+                        "tracker-sim: --card-speed wants <read KB/s>[,<write KB/s>[,<us per "
+                        "command>[,<stall ms>]]]\n");
+                return 2;
+            }
+            hostDisk::setSpeed(read, n >= 2 ? write : read, command, stall);
+        }
         else if (a == "--help" || a == "-h")
         {
             usage();

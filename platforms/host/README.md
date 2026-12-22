@@ -38,6 +38,7 @@ tracker-sim --card card.img --headless --script run.txt --out shots/ --seconds 1
 | `--card <image>` | The SD card. Without one the firmware boots as if the slot were empty. |
 | `--scratch` | Loads the image into memory, so the firmware's writes (config saves, autosave, imports) stay there. Every run starts from the same card. |
 | `--headless` | No window and no audio device. Time is simulated, so ten seconds of firmware runs in well under a second and every run is identical. |
+| `--card-speed <read>[,<write>[,<us>[,<stall>]]]` | Headless only: how fast the card is, in KB/s, with an optional fixed cost per command in microseconds and a pause in milliseconds after every 2 MB written. Without it a read or write takes no simulated time, which flatters anything that streams or saves. Audio blocks fall due during the wait, as they do on a device. `--card-speed 4000,2000,300,120` is a modest card. |
 | `--script <file>` | Drive the buttons, take screenshots, record audio (format below). |
 | `--out <dir>` | Where screenshots, display lists and recordings go. |
 | `--seconds <n>` | Stop after this long. Headless defaults to 5 s; the window runs until closed. |

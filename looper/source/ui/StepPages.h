@@ -1,0 +1,120 @@
+// The two pages that treat a loop the way a tracker treats a pattern.
+//
+// StepsPage is the Note, FX 1 and FX 2 keys: a loop is eight steps, and a step holds a note
+// and two effects that act only while the loop is passing through it. ScenePage is the Song
+// key: eight snapshots of everything but the audio, launched on the bar line.
+#ifndef LOOPER_STEP_PAGES_H_
+#define LOOPER_STEP_PAGES_H_
+
+#include "Pages.h"
+
+namespace looper
+{
+class StepsPage final : public Page
+{
+  public:
+    void init(HomePage* home) { home_ = home; }
+    const char* title() const override;
+    void show(Lane lane) { lane_ = lane; }
+    bool key(Ui&, int index, bool down) override;
+    bool button(Ui&, Button, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    bool strip(Ui&, int track, int step, bool down) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+  private:
+    bool hasLoop(Ui&) const;
+    HomePage* home_ = nullptr;
+    Lane lane_ = kLaneNote;
+    int step_ = 0;
+};
+
+// One loop, large: the selected track on its own, with its steps written out underneath and a
+// zoom that measures the audio it shows. Selecting another track (a pad, Up / Down) moves the
+// focus with it.
+class FocusPage final : public Page
+{
+  public:
+    void init(HomePage* home) { home_ = home; }
+    const char* title() const override { return "Loop"; }
+    bool key(Ui&, int index, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+  private:
+    HomePage* home_ = nullptr;
+    bool speedFocus_ = false;
+    int zoom_ = 0; // the window is 1 / (1 << zoom_) of the loop
+    uint8_t bars_[HomePage::kBars] = {};
+    uint32_t builtSerial_ = ~0u, builtStart_ = ~0u, builtFrames_ = 0, builtMs_ = 0;
+    int builtTrack_ = -1;
+    bool builtWave_ = false;
+};
+
+class ScenePage final : public Page
+{
+  public:
+    const char* title() const override { return "Scenes"; }
+    bool key(Ui&, int index, bool down) override;
+    bool button(Ui&, Button, bool down) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+  private:
+    int cursor_ = 0; // the scene last touched: what Delete clears
+};
+
+// Perform, laid out like the Tracker's own: a column of pads is an effect, its four pads are
+// four values of it, and each column is pointed at the loops it acts on. Twelve columns, so
+// twelve effects under the hands at once.
+class PerformPage final : public Page
+{
+  public:
+    const char* title() const override { return "Perform"; }
+    void leave(Ui&) override;
+    bool key(Ui&, int index, bool down) override;
+    bool button(Ui&, Button, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    bool pad(Ui&, int row, int column, bool down) override;
+    bool padLeds(Ui&, uint8_t level[kTracks][12]) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    void leds(Ui&, uint8_t[kTracks][8]) override {}
+
+  private:
+    static constexpr int kColumns = 12, kCells = 4;
+    // What a column is: an effect and which half of its eight values, as one number.
+    static constexpr int kChoices = kPunchKindCount * 2;
+    int kind(int column) const { return choice_[column] / 2; }
+    int half(int column) const { return choice_[column] % 2; }
+    uint8_t active(int column) const
+    {
+        return held_[column] != 0 ? held_[column] : latched_[column];
+    }
+    void sync(Ui&);
+    void setChoice(Ui&, int column, int choice);
+    void letGo(Ui&, bool latchedToo);
+
+    int column_ = 0;
+    uint8_t choice_[kColumns] = {
+        kPunchRepeat * 2,    kPunchRepeat * 2 + 1, kPunchPitch * 2,   kPunchPitch * 2 + 1,
+        kPunchFilter * 2,    kPunchFilter * 2 + 1, kPunchEcho * 2,    kPunchEcho * 2 + 1,
+        kPunchSpace * 2 + 1, kPunchGrain * 2 + 1,  kPunchMod * 2 + 1, kPunchLevel * 2,
+    };
+    uint8_t loops_[kColumns] = { 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF };
+    uint8_t held_[kColumns] = {};    // the value under a finger, 1..8, or 0
+    uint8_t latched_[kColumns] = {}; // the value left on
+    uint32_t order_[kColumns] = {};  // when the column's value was last set: the latest wins
+    uint32_t clock_ = 0;
+    bool latch_ = false; // pads stay on until pressed again, as on the Tracker
+    uint8_t sent_[kTracks][kPunchKindCount] = {};
+};
+
+} // namespace looper
+
+#endif

@@ -9,6 +9,7 @@
 //   screenshot boot.png    the screen as it is now (PNG; needs the renderer)
 //   dumplist boot.dl       the display list on screen, one word per line
 //   record 4000 take.wav   4 s of the audio output
+//   input 220 0.5        a 220 Hz tone on the line input at half scale (input 0: silence)
 //   card out | card in     pull the SD card or put it back
 //   echo some text         print to stdout
 //   # comment

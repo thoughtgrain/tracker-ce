@@ -1,0 +1,608 @@
+#include "App.h"
+
+#include "Platform.h"
+
+#include <cstdio>
+#include <cstring>
+
+#ifndef LOOPER_VERSION
+#define LOOPER_VERSION "0.1-dev"
+#endif
+
+namespace looper
+{
+namespace
+{
+constexpr Global kInputSettings[] = { kInputSource, kRadioFreq,  kInputGain, kMonitor,
+                                      kMetronome,   kClickLevel, kTempo,     kLatency };
+
+// The radio's driver reports a finished seek through a plain function.
+std::atomic<bool> gSeekDone{ false };
+void seekDone()
+{
+    gSeekDone.store(true, std::memory_order_relaxed);
+}
+// The shared echo and reverb are one effect and one page: the echo's four, then the reverb's.
+constexpr Global kSpaceSettings[] = { kSharedEchoTime, kSharedEchoFeedback, kSharedEchoTone,
+                                      kEchoWash,       kSpaceSize,          kSpaceDamp,
+                                      kSpaceShimmer,   kSpaceReturn };
+constexpr Global kModSettings[] = { kModType, kModRate, kModDepth, kModReturn, kMasterLevel };
+constexpr int kTopBar = 28;
+constexpr int kLabelTop = 444;
+constexpr uint8_t kNoLed = 0xFF;
+} // namespace
+
+App::App()
+  : input_("Input", kInputSettings, sizeof(kInputSettings) / sizeof(kInputSettings[0]))
+  , space_("Space", kSpaceSettings, sizeof(kSpaceSettings) / sizeof(kSpaceSettings[0]))
+  , mod_("Mod", kModSettings, sizeof(kModSettings) / sizeof(kModSettings[0]))
+{
+    for (auto& e : events_)
+        e.store(0);
+    memset(ledShadow_, kNoLed, sizeof(ledShadow_));
+}
+
+void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
+{
+    // The first slice of the loop memory is working room for the screen: decompressing the
+    // fonts once, then one lane's waveform picture.
+    uint8_t* scratch = memory;
+    static_assert(Gfx::kScratchBytes >= HomePage::kScratchBytes + SystemPage::kTestBlock, "scratch too small");
+    // Then the sample browser's: one slice of a file being decoded, and the folder list.
+    uint8_t* browse = memory + ((Gfx::kScratchBytes + 3) & ~3u);
+    const uint32_t scratchBytes = ((Gfx::kScratchBytes + 3) & ~3u) +
+                                  ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u);
+    engine_.init(memory + scratchBytes, bytes - scratchBytes);
+
+    gfx_.init(platform->getDisplayDriver(), platform->getTimer(), scratch);
+    home_.init(scratch);
+    steps_.init(&home_);
+    focus_.init(&home_);
+
+    ui_.engine = &engine_;
+    ui_.gfx = &gfx_;
+    ui_.platform = platform;
+    ui_.reset();
+    pager_.init(&engine_, reels_.init(platform->getFileSystem()) ? &reels_ : nullptr);
+    sampleCard_.init(platform->getFileSystem());
+    sample_.init(&sampleCard_, browse);
+    browser_.init(&project_, &sample_, browse + SampleFile::kWorkBytes);
+    project_.init(&ui_, platform->getFileSystem(), &pager_, &sample_);
+    system_.setPager(&pager_);
+    log_.init("Tracker Looper " LOOPER_VERSION,
+              (bytes - scratchBytes - Engine::reservedBytes()) / 4);
+    system_.setLog(&log_);
+    file_.init(&project_);
+    system_.init("Tracker Looper " LOOPER_VERSION, bytes - scratchBytes, scratch + ((HomePage::kScratchBytes + 3) & ~3u));
+
+    Sgtl5000* codec = platform->getCodecAudio();
+    codec->setInputType(Sgtl5000::kLineIn);
+    // The jack, said out loud: the board's input switch is shared with the radio, and the
+    // looper shouldn't depend on where start-up happened to leave it.
+    if (Radio* radio = platform->getRadio())
+        radio->enableLineInput(false);
+    codec->setLineInLevel(0);
+    codec->setHeadphoneSource(Sgtl5000::kAudioOutput);
+    codec->setMasterVolume(0.8f);
+    codec->setHeadphoneMuted(false);
+
+    show(&home_);
+}
+
+void App::event(EventKind kind, uint8_t index)
+{
+    const uint32_t w = eventWrite_.load(std::memory_order_relaxed);
+    events_[w % kEvents].store((uint16_t)(0x8000 | (kind << 8) | index), std::memory_order_relaxed);
+    eventWrite_.store(w + 1, std::memory_order_release);
+}
+
+namespace
+{
+constexpr uint32_t kBlockUs = (uint32_t)((float)kBlock * 1000000.0f / kSampleRate);
+}
+
+void App::render(const int16_t* input, int16_t* left, int16_t* right)
+{
+    Timer* timer = ui_.platform != nullptr ? ui_.platform->getTimer() : nullptr;
+    const uint32_t before = timer != nullptr ? timer->micros() : 0;
+    engine_.render(input, left, right);
+    if (timer != nullptr)
+    {
+        const uint32_t took = timer->micros() - before;
+        audioSum_ += took - (audioSum_ >> 6); // a running average over 64 blocks, times 64
+        ui_.audioUs.store(audioSum_ >> 6, std::memory_order_relaxed);
+        if (took > ui_.audioPeakUs.load(std::memory_order_relaxed))
+            ui_.audioPeakUs.store(took, std::memory_order_relaxed);
+        if (took > ui_.audioLogPeakUs.load(std::memory_order_relaxed))
+            ui_.audioLogPeakUs.store(took, std::memory_order_relaxed);
+        // Only this interrupt writes these two, so a plain load and store is enough.
+        ui_.audioBlocks.store(ui_.audioBlocks.load(std::memory_order_relaxed) + 1,
+                              std::memory_order_relaxed);
+        // The load guard. Two costs can be shed a little at a time, so when a block runs
+        // close to its time the engine is allowed less of them, and more again once there's
+        // room: the sound thins instead of breaking up. Grains go first, four at a time: a
+        // cloud with fewer grains is still the same cloud. If that isn't enough (few grains
+        // are left, or none were sounding) the Ring's resonators lose their top one, no
+        // faster than every eighth tight block, down to four of the eight. They come back
+        // first and slowly, one every 64 easy blocks, so the guard doesn't flutter.
+        const int sounding = engine_.view().grains.load(std::memory_order_relaxed);
+        const int bands = engine_.ringBands();
+        if (took > kBlockUs * 85 / 100)
+        {
+            engine_.setGrainCeiling(sounding > 8 ? sounding - 4 : 4);
+            easeHold_ = 0;
+            if (sounding <= 16 && ++shedHold_ >= 8)
+            {
+                // With the bank at its fewest and blocks actually running over, whole
+                // devices go: Ring a loop at a time from loop 4, then Grain the same way.
+                if (bands > Ring::kFewest)
+                    engine_.setRingBands(bands - 1);
+                else if (took > kBlockUs)
+                    engine_.setLean(engine_.lean() + 1);
+                shedHold_ = 0;
+            }
+        }
+        else if (took < kBlockUs * 65 / 100)
+        {
+            shedHold_ = 0;
+            if (engine_.lean() > 0 || bands < Ring::kBands)
+            {
+                // Devices come back before resonators do, both of them slowly. Going takes
+                // a block over its time and coming back takes one well under it, so a
+                // device that only just doesn't fit stays off and doesn't come and go.
+                if (++easeHold_ >= 64)
+                {
+                    if (engine_.lean() > 0)
+                        engine_.setLean(engine_.lean() - 1);
+                    else
+                        engine_.setRingBands(bands + 1);
+                    easeHold_ = 0;
+                }
+            }
+            else
+            {
+                engine_.setGrainCeiling(engine_.grainCeiling() + 1);
+            }
+        }
+        if (took > kBlockUs)
+            ui_.audioOver.store(ui_.audioOver.load(std::memory_order_relaxed) + 1,
+                                std::memory_order_relaxed);
+    }
+}
+
+// The input switch and the radio follow two settings. Tuning waits for the knob to rest, so
+// turning through the band doesn't send the radio a command for every station on the way.
+void App::updateInput()
+{
+    Radio* radio = ui_.platform->getRadio();
+    if (radio == nullptr)
+        return;
+    const bool wantRadio = ui_.globals[kInputSource] != 0;
+    if (wantRadio != radioOn_)
+    {
+        radioOn_ = wantRadio;
+        if (wantRadio)
+        {
+            radio->enable(true);
+            radio->setSeekCallback(seekDone);
+            radio->enableLineInput(true);
+            tuned_ = -1;
+        }
+        else
+        {
+            radio->setSeekCallback(nullptr);
+            radio->enableLineInput(false);
+            radio->enable(false);
+        }
+    }
+    if (!radioOn_)
+        return;
+    radio->updateSeek();
+    if (gSeekDone.exchange(false, std::memory_order_relaxed))
+    {
+        // The radio stopped on a station: that's the setting now.
+        const int found = (int)(radio->getFrequency() * 100.0f + 0.5f);
+        ui_.setGlobal(kRadioFreq, found);
+        tuned_ = ui_.globals[kRadioFreq];
+    }
+    const int want = ui_.globals[kRadioFreq];
+    if (want != wanted_)
+    {
+        wanted_ = want;
+        wantedMs_ = ui_.nowMs;
+    }
+    if (want != tuned_ && ui_.nowMs - wantedMs_ >= 150)
+    {
+        tuned_ = want;
+        radio->setFrequency((float)want * 0.01f);
+    }
+}
+
+void App::show(Page* page)
+{
+    if (page_ != page)
+    {
+        if (page_ != nullptr)
+            page_->leave(ui_);
+        page_ = page;
+        page_->enter(ui_);
+    }
+}
+
+void App::later(const char* what)
+{
+    char text[64];
+    snprintf(text, sizeof(text), "%s comes in a later version", what);
+    ui_.say(text);
+}
+
+void App::update()
+{
+    ui_.nowMs = ui_.platform->getTimer()->millis();
+    engine_.service();
+    // Before anything edits them this pass: a scene launch or a cleared track changed the
+    // knobs and locks on the audio side.
+    const uint32_t serial = engine_.view().settingsSerial.load();
+    if (serial != ui_.settingsSerial)
+    {
+        ui_.settingsSerial = serial;
+        ui_.pull();
+    }
+    pager_.update(ui_.nowMs);
+    const bool busy = project_.update();
+    if (page_ == &browser_ && !busy)
+        browser_.update(ui_);
+    updateInput();
+    log_.update(ui_, &pager_, page_->title());
+
+    // While a save, load or copy runs the panel is locked: the engine only promises a loop
+    // stays where it is in memory while nobody records or undoes on it.
+    const uint32_t write = eventWrite_.load(std::memory_order_acquire);
+    if (write - eventRead_ > kEvents)
+        eventRead_ = write - kEvents;
+    while (eventRead_ != write)
+    {
+        const uint16_t e = events_[eventRead_ % kEvents].load(std::memory_order_relaxed);
+        eventRead_++;
+        const EventKind kind = (EventKind)((e >> 8) & 3);
+        const uint8_t index = (uint8_t)e;
+        const bool down = kind == kButtonDown || kind == kPadDown;
+        if (kind == kButtonDown || kind == kButtonUp)
+        {
+            if (index == kBtnShift)
+                ui_.shift = down;
+            else if (busy)
+                ;
+            else if (index < kButtonCount)
+                handleButton((Button)index, down);
+        }
+        else if (!busy && index < kPads)
+        {
+            handlePad(index, down);
+        }
+    }
+    const int turned = encoder_.exchange(0, std::memory_order_relaxed);
+    if (turned != 0 && !busy && !page_->encoder(ui_, turned))
+        ui_.say("The knob has nothing to turn here");
+
+    if (ui_.nowMs - ledsAtMs_ >= 20)
+    {
+        ledsAtMs_ = ui_.nowMs;
+        updateLeds();
+    }
+    if (ui_.nowMs - frameAtMs_ >= 33 && gfx_.ready())
+    {
+        frameAtMs_ = ui_.nowMs;
+        drawFrame();
+    }
+}
+
+// -- the panel ---------------------------------------------------------------------------------
+void App::handleButton(Button button, bool down)
+{
+    if (button <= kKey8)
+    {
+        if (!page_->key(ui_, button, down) && down)
+            ui_.say("That key has no job on this page");
+        return;
+    }
+    // The arrows belong to the page first; what it leaves is track up/down.
+    if (button == kBtnUp || button == kBtnDown || button == kBtnLeft || button == kBtnRight)
+    {
+        if (page_->button(ui_, button, down))
+            return;
+        if (!down)
+            return;
+        const int count = ui_.trackCount();
+        if (button == kBtnUp)
+            ui_.track = (ui_.track + count - 1) % count;
+        else if (button == kBtnDown)
+            ui_.track = (ui_.track + 1) % count;
+        else
+            ui_.say("Left and Right have nothing to move here");
+        return;
+    }
+    // Delete is the page's first too: on a page with a cursor it deletes what's under it.
+    if (button == kBtnDelete && page_->button(ui_, button, down))
+        return;
+    if (!down)
+        return;
+
+    switch (button)
+    {
+        // Pattern is the loops; pressed again it's the selected loop on its own, and back.
+        case kBtnPattern: show(page_ == &home_ ? static_cast<Page*>(&focus_) : &home_); break;
+        case kBtnSampleEdit: show(&focus_); break;
+        case kBtnParams:
+            // Walks the chain, device by device.
+            if (page_ == &chain_)
+                chain_.show(chainStep(chain_.device(), 1));
+            show(&chain_);
+            break;
+        // The three keys a tracker writes a row with write on the loop's steps here.
+        case kBtnNote:
+            steps_.show(kLaneNote);
+            show(&steps_);
+            break;
+        case kBtnInstr:
+            chain_.show(kDevGrain);
+            show(&chain_);
+            break;
+        case kBtnFx1:
+            steps_.show(kLaneFx1);
+            show(&steps_);
+            break;
+        case kBtnFx2:
+            steps_.show(kLaneFx2);
+            show(&steps_);
+            break;
+        case kBtnSong: show(&scenes_); break;
+        case kBtnMaster:
+            // Master steps through the mix and the two shared effects' pages.
+            if (page_ == &chain_ && chain_.device() == kDevMix)
+            {
+                show(&space_);
+            }
+            else if (page_ == &space_)
+            {
+                show(&mod_);
+            }
+            else
+            {
+                chain_.show(kDevMix);
+                show(&chain_);
+            }
+            break;
+        case kBtnSampleRec: show(&input_); break;
+        case kBtnFile: show(&file_); break;
+        case kBtnConfig: show(&system_); break;
+
+        case kBtnRec: home_.recordPressed(ui_, ui_.track); break;
+        case kBtnPlay:
+            if (ui_.shift)
+                ui_.setGlobal(kMetronome, ui_.globals[kMetronome] ? 0 : 1);
+            else
+                engine_.post(Engine::kTransport);
+            break;
+        case kBtnDelete: home_.clearPressed(ui_, ui_.track, ui_.shift); break;
+        case kBtnCopy: project_.copyTrack(ui_.track); break;
+
+        case kBtnInsert: later("Inserting into a loop"); break;
+        case kBtnPerform: show(&perform_); break;
+        case kBtnSampleLoad: show(&browser_); break;
+        case kBtnSamplePlay: later("One-shot samples"); break;
+        default: break;
+    }
+}
+
+void App::handlePad(int pad, bool down)
+{
+    const int track = pad / kPadColumns, column = pad % kPadColumns;
+    if (page_->pad(ui_, track, column, down))
+        return;
+    if (track >= ui_.trackCount())
+    {
+        if (down)
+        {
+            char text[48];
+            snprintf(text, sizeof(text), "Loop %d is off: System, Loops", track + 1);
+            ui_.say(text);
+        }
+        return;
+    }
+    if (down)
+        ui_.track = track;
+    if (column >= 4)
+    {
+        // A page with no use of its own for the strips leaves them as the loop's eighths.
+        if (!page_->strip(ui_, track, column - 4, down))
+            home_.strip(ui_, track, column - 4, down);
+        return;
+    }
+    if (!down)
+        return;
+    const TrackView& view = engine_.track(track);
+    switch (column)
+    {
+        case 0: home_.recordPressed(ui_, track); break;
+        case 1:
+            if (view.length.load() == 0)
+                ui_.say("No loop on this track yet");
+            else
+                engine_.post(Engine::kPlayStop, (uint8_t)track);
+            break;
+        case 2: engine_.post(Engine::kMute, (uint8_t)track); break;
+        case 3:
+            if (view.undo.load() == 0)
+                ui_.say("Nothing to undo yet");
+            else
+                engine_.post(Engine::kUndo, (uint8_t)track);
+            break;
+    }
+}
+
+// The left four pads of a row, the same on every page. Off: nothing there. Dim: there, idle.
+// Lit: on. Bright: happening now. Blinking: waiting for the bar.
+void App::updateLeds()
+{
+    uint8_t want[kPads];
+    memset(want, led::kOff, sizeof(want));
+    uint8_t strips[kTracks][8];
+    memset(strips, led::kOff, sizeof(strips));
+    page_->leds(ui_, strips);
+    uint8_t grid[kTracks][12];
+    memset(grid, led::kOff, sizeof(grid));
+    const bool whole = page_->padLeds(ui_, grid);
+
+    for (int t = 0; t < kTracks; t++)
+    {
+        const TrackView& view = engine_.track(t);
+        const TrackState state = view.state.load();
+        uint8_t* row = want + t * kPadColumns;
+        const bool loop = view.length.load() > 0 && state != TrackState::kRecording;
+
+        if (state == TrackState::kRecording || state == TrackState::kOverdubbing)
+            row[0] = view.closing.load() && ui_.blink(160) ? led::kLit : led::kBright;
+        else if (state == TrackState::kCountIn)
+            row[0] = ui_.blink(160) ? led::kBright : led::kOff;
+        else
+            row[0] = led::kDim;
+        if (loop)
+        {
+            row[1] = state == TrackState::kStopped ? led::kDim : led::kLit;
+            row[2] = view.muted.load() ? led::kLit : led::kDim;
+        }
+        const uint8_t undo = view.undo.load();
+        row[3] = undo == 2 ? led::kLit : (undo == 1 ? led::kDim : led::kOff);
+        memcpy(row + 4, strips[t], 8);
+        if (whole)
+            memcpy(row, grid[t], 12);
+    }
+
+    Leds* leds = ui_.platform->getLeds();
+    for (int i = 0; i < kPads; i++)
+    {
+        if (want[i] != ledShadow_[i])
+        {
+            ledShadow_[i] = want[i];
+            leds->setLed(i, want[i] != led::kOff, want[i]);
+        }
+    }
+}
+
+// -- the screen --------------------------------------------------------------------------------
+void App::drawTopBar()
+{
+    const EngineView& view = engine_.view();
+    char text[32];
+    gfx_.colour(colour::kWhite);
+    gfx_.text(kFontBold17, 16, 3, page_->title());
+
+    if (ui_.nowMs < ui_.hintUntilMs && ui_.hint[0] != 0)
+    {
+        // What a key just did, or why it did nothing. It takes the bar for a moment.
+        gfx_.colour(colour::kAmber);
+        gfx_.text(kFontRegular14, Gfx::kWidth - 16, 6, ui_.hint, kRight);
+    }
+    else
+    {
+        // The bar, a beat at a time.
+        const uint32_t bar = view.barFrames.load();
+        const bool running = view.running.load();
+        if (bar > 0)
+        {
+            const uint32_t beat = (uint32_t)((uint64_t)view.barPosition.load() * 4 / bar);
+            for (uint32_t b = 0; b < 4; b++)
+            {
+                gfx_.colour(running && b == beat ? colour::kWhite : colour::kDim);
+                gfx_.rect(360 + (int)b * 22, 9, 14, 10);
+            }
+        }
+        if (!running)
+        {
+            gfx_.colour(colour::kAmber);
+            gfx_.text(kFontRegular14, 470, 6, "Stopped");
+        }
+        const unsigned tempo = view.tempoTenths.load();
+        snprintf(text, sizeof(text), "%u.%u", tempo / 10, tempo % 10);
+        gfx_.colour(colour::kText);
+        gfx_.text(kFontRegular14, 640, 6, text, kRight);
+        const uint32_t seconds = view.freeFrames.load() / 44100;
+        // With a card behind it memory isn't the limit, so it isn't shown as one.
+        snprintf(text, sizeof(text), pager_.enabled() ? "%u:%02u mem" : "%u:%02u left", (unsigned)(seconds / 60),
+                 (unsigned)(seconds % 60));
+        gfx_.colour(seconds < 10 && !pager_.enabled() ? colour::kRed : colour::kMid);
+        gfx_.text(kFontRegular14, Gfx::kWidth - 16, 6, text, kRight);
+    }
+    gfx_.colour(colour::kDim);
+    gfx_.rect(0, kTopBar - 1, Gfx::kWidth, 1);
+}
+
+void App::drawLabels()
+{
+    char text[8][14], value[8][14];
+    bool lit[8] = {};
+    memset(text, 0, sizeof(text));
+    memset(value, 0, sizeof(value));
+    page_->labels(ui_, text, lit);
+    // With values the footer is the Tracker's: taller, each key's name in grey over what it's
+    // set to in white.
+    const bool tall = page_->values(ui_, value);
+    const int top = tall ? kLabelTop - 16 : kLabelTop;
+
+    gfx_.colour(colour::kDim);
+    gfx_.rect(0, top - 1, Gfx::kWidth, 1);
+    gfx_.colour(colour::kDivider);
+    for (int k = 1; k < 8; k++)
+        gfx_.rect(k * 100 - 1, top + 9, 2, Gfx::kHeight - top - 14);
+    for (int k = 0; k < 8; k++)
+    {
+        if (text[k][0] == 0)
+            continue;
+        const int x = k * 100;
+        if (tall && value[k][0] != 0)
+        {
+            gfx_.colour(colour::kLabel);
+            gfx_.text(kFontRegular14, x + 50, top + 5, text[k], kCentre);
+            gfx_.colour(colour::kWhite);
+            gfx_.text(kFontLight17, x + 50, top + 24, value[k], kCentre);
+            continue;
+        }
+        if (lit[k])
+        {
+            gfx_.colour(colour::kWhite);
+            gfx_.rect(x + 4, kLabelTop + 3, 92, 30);
+            gfx_.colour(colour::kBlack);
+        }
+        else
+        {
+            gfx_.colour(colour::kText);
+        }
+        gfx_.text(kFontRegular14, x + 50, tall ? top + 17 : kLabelTop + 9, text[k], kCentre);
+    }
+}
+
+void App::drawFrame()
+{
+    gfx_.begin();
+    drawTopBar();
+    if (project_.busy())
+    {
+        gfx_.colour(colour::kWhite);
+        gfx_.text(kFontBold17, 400, 190, project_.status(), kCentre);
+        gfx_.colour(colour::kDim);
+        gfx_.rect(200, 236, 400, 8);
+        gfx_.colour(colour::kWhite);
+        gfx_.rect(200, 236, project_.percent() * 4, 8);
+        gfx_.colour(colour::kMid);
+        gfx_.text(kFontRegular14, 400, 262, "The loops keep playing", kCentre);
+    }
+    else
+    {
+        page_->draw(ui_);
+        drawLabels();
+    }
+    gfx_.end();
+}
+
+} // namespace looper

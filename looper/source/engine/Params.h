@@ -1,0 +1,551 @@
+// Every knob a track has, in one table. The engine reads the values, the pages draw the
+// names and the pads step through them, so a parameter is added here and nowhere else.
+//
+// Values are 0..max integers (mostly 0..100, the way the Tracker shows them). The ids are
+// stored in project files: add new ones at the end of their group's range, never reorder.
+#ifndef LOOPER_PARAMS_H_
+#define LOOPER_PARAMS_H_
+
+#include <cstdint>
+
+namespace looper
+{
+// A track's chain, in signal order. Mix comes last and Motion modulates the others.
+enum Device : uint8_t
+{
+    kDevTape,
+    kDevGrain,
+    kDevFilter,
+    kDevColor,
+    kDevEcho,
+    kDevMotion,
+    kDevMix,
+    kDevFilter2, // the filter's second page; added last so the numbers above stay put
+    kDevGrain2,
+    kDeviceCount
+};
+
+enum Param : uint8_t
+{
+    kTapeSpeed, // 0..160: -2x .. +2x in steps of 0.025; 80 = stopped, 120 = as recorded
+    kTapeSlice, // 0 off, 1..5: repeat 1/2, 1/4, 1/8, 1/16, 1/32 of the loop
+    kTapeWow,   // tape wobble depth
+    kGrainMix,  // 0 = the tape alone, 100 = grains alone
+    kGrainSize, // 20..400 ms
+    kGrainDensity,
+    kGrainSpread, // how far from the playhead grains start
+    kGrainPitch,  // 0..48: -24..+24 semitones
+    kFilterCutoff,
+    kFilterReso,
+    kFilterMode, // 0 low-pass, 1 band-pass, 2 high-pass
+    kColorDrive,
+    kColorCrush,
+    kColorTilt, // 50 = flat; below darker, above brighter
+    kEchoMix,   // the loop's send to the shared echo (it was a mix when each loop had its own)
+    kEchoTime,  // 0..7: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4, 1 bar
+    kEchoFeedback,
+    kEchoTone,
+    kMotionRate,
+    kMotionDepth,  // not read any more: a project from before the four modulators carries it
+    kMotionShape,  // 0 sine, 1 triangle, 2 steps (random), 3 drift (smoothed random), 4 square,
+                   // 5 ramp, 6 follow (the loop's own loudness)
+    kMotionTarget, // 0 off, then kMotionTargets[]
+    kLevel,
+    kPan, // 50 = centre
+    kSpaceSend,
+    kTapeDirection, // Direction below: which way the loop runs against the bar clock
+    kTapeLive,      // 1 = with no loop on it, the track plays the input through its chain
+    kModSend,       // into the shared modulation effect (chorus, flanger, phaser...)
+    kRecordFrom,    // RecordFrom below: what a take or an overdub on this track records
+    kFilterRing,    // 0 = the filter alone, 100 = the bank of tuned resonators alone
+    kFilterDecay,   // how long the resonators ring: 30 ms .. 4 s
+    kFilterPitch,   // 0..48: the bank's root, -24..+24 semitones from C2
+    kFilterScale,   // RingScale below: how the eight resonators are tuned above the root
+    kFilterSlope, // 50 = the Mode as it is; below morphs towards low-pass, above towards high-pass
+    kFilterTilt,  // 50 = even; below the low resonators ring louder and longer, above the high ones
+    kFilterWaves, // a wave of loudness travelling up through the resonators
+    kFilterNoise, // each resonator's loudness wandering at random
+    kFilterRate,  // how fast Waves and Noise move: 0.25 .. 16 Hz
+    kGrainCount,  // how many of the engine's kGrainPool grains this loop may have at once
+    kGrainContour,    // 50 = a round grain; below it strikes and decays, above it's flat-topped
+    kGrainWarp,       // the place grains are taken from drifts, smoothly and at random
+    kGrainPattern,    // a fixed run of octaves and fifths the grains step through
+    kGrainDetune,     // each grain a little off pitch, flat to the left and sharp to the right
+    kColorCompress,   // one knob: the threshold comes down and the ratio goes up together
+    kColorNoise,      // noise that follows how loud the loop is, added before the drive
+    kColorNoiseDecay, // how long the noise hangs on after the sound: 20 ms .. 4 s
+    kColorNoiseTone,  // where the noise's band sits, dark to bright
+    kEchoSpread,      // the right side's echo comes early, and the repeats cross sides: ping-pong
+    kEchoLowCut,      // takes the bottom off each repeat, so they thin as they go
+    kMotionTarget2,   // a second knob for the same motion, from kMotionTargets[]
+    kMotionSync,      // 0 free (Rate), then once a bar, 1/2, 1/4, 1/8, 1/16
+    // What the Follow shape listens to: 0 this loop after its effects, 1..4 a loop, 5 the
+    // input, 6 this loop's tape before its effects, 7 the whole mix.
+    kMotionSource,
+    kMotionRise, // Follow: how slowly it comes up
+    kMotionFall, // Follow: how slowly it lets go
+    // Modulators 2 to 4 of a loop: the same six knobs as the first (kMotionShape, kMotionRate,
+    // kMotionSync, kMotionSource, kMotionRise, kMotionFall), in ModField order. modParam()
+    // below finds any of them.
+    kMod2Type,
+    kMod2Rate,
+    kMod2Sync,
+    kMod2Source,
+    kMod2Rise,
+    kMod2Fall,
+    kMod3Type,
+    kMod3Rate,
+    kMod3Sync,
+    kMod3Source,
+    kMod3Rise,
+    kMod3Fall,
+    kMod4Type,
+    kMod4Rate,
+    kMod4Sync,
+    kMod4Source,
+    kMod4Rise,
+    kMod4Fall,
+    kParamCount
+};
+
+// A loop has four modulators. Each is pointed at knobs one by one, with a depth of its own on
+// each (-100..100, saved as "m" lines): a loop can have kModLinks of those in all.
+constexpr int kModSlots = 4;
+constexpr int kModLinks = 24;
+enum ModField : uint8_t
+{
+    kLfoType,
+    kLfoRate,
+    kLfoSync,
+    kLfoSource,
+    kLfoRise,
+    kLfoFall,
+    kLfoFieldCount
+};
+inline Param modParam(int slot, int field)
+{
+    constexpr Param kFirst[kLfoFieldCount] = { kMotionShape,  kMotionRate, kMotionSync,
+                                               kMotionSource, kMotionRise, kMotionFall };
+    return slot == 0 ? kFirst[field] : (Param)(kMod2Type + (slot - 1) * kLfoFieldCount + field);
+}
+// A modulator's knob as the first modulator's, for whoever names or formats it.
+inline Param modBase(Param id)
+{
+    return id >= kMod2Type && id < kParamCount ? modParam(0, (id - kMod2Type) % kLfoFieldCount)
+                                               : id;
+}
+// The knobs a modulator can move: the ones the engine reads once a block as an amount.
+inline bool modulatable(Param id)
+{
+    switch (id)
+    {
+        case kTapeSpeed:
+        case kTapeWow:
+        case kGrainMix:
+        case kGrainSize:
+        case kGrainDensity:
+        case kGrainSpread:
+        case kGrainPitch:
+        case kGrainContour:
+        case kGrainWarp:
+        case kGrainDetune:
+        case kFilterCutoff:
+        case kFilterReso:
+        case kFilterRing:
+        case kFilterDecay:
+        case kFilterSlope:
+        case kFilterTilt:
+        case kFilterWaves:
+        case kFilterNoise:
+        case kFilterRate:
+        case kColorDrive:
+        case kColorCrush:
+        case kColorTilt:
+        case kColorCompress:
+        case kColorNoise:
+        case kColorNoiseDecay:
+        case kColorNoiseTone:
+        case kEchoMix:
+        case kLevel:
+        case kPan:
+        case kSpaceSend:
+        case kModSend: return true;
+        default: return false;
+    }
+}
+
+struct ParamInfo
+{
+    const char* name;
+    Device device;
+    uint8_t def;
+    uint8_t max;
+};
+
+// What a track records. Stored in project files: add at the end.
+enum RecordFrom : uint8_t
+{
+    kFromInput, // the line input
+    kFromLoops, // the other loops as they sound: through their chains, with Space and Mod
+    kFromBoth,  // the input and the other loops together
+    kRecordFromCount
+};
+
+// Which way a loop runs. Stored in project files: add at the end.
+enum Direction : uint8_t
+{
+    kDirForward,
+    kDirReverse,
+    kDirPingPong, // forwards, then back the way it came
+    kDirRandom,   // every step of the bar plays a step of the loop picked at random
+    kDirectionCount
+};
+
+// What Motion can move. Index 0 is "off".
+constexpr Param kMotionTargets[] = { kParamCount, kFilterCutoff, kTapeSpeed,  kGrainSpread,
+                                     kGrainPitch, kPan,          kEchoMix,    kLevel,
+                                     kColorCrush, kGrainSize,    kFilterRing, kFilterSlope,
+                                     kColorDrive, kSpaceSend,    kModSend,    kGrainMix };
+// Their names in the list: several devices have a Mix, a Pitch and a Spread.
+constexpr const char* kMotionTargetNames[] = { "Off",      "Cutoff",  "Speed", "Spread",
+                                               "Gr pitch", "Pan",     "Echo",  "Level",
+                                               "Crush",    "Gr size", "Ring",  "Slope",
+                                               "Drive",    "Space",   "Mod",   "Grain" };
+constexpr int kMotionTargetCount = sizeof(kMotionTargets) / sizeof(kMotionTargets[0]);
+
+constexpr ParamInfo kParams[kParamCount] = {
+    { "Speed", kDevTape, 120, 160 },    { "Slice", kDevTape, 0, 5 },
+    { "Wow", kDevTape, 0, 100 },        { "Mix", kDevGrain, 0, 100 },
+    { "Size", kDevGrain, 40, 100 },     { "Density", kDevGrain, 50, 100 },
+    { "Spread", kDevGrain, 20, 100 },   { "Pitch", kDevGrain, 24, 48 },
+    { "Cutoff", kDevFilter, 100, 100 }, { "Reso", kDevFilter, 0, 100 },
+    { "Mode", kDevFilter, 0, 2 },       { "Drive", kDevColor, 0, 100 },
+    { "Crush", kDevColor, 0, 100 },     { "Tilt", kDevColor, 50, 100 },
+    { "Echo", kDevMix, 0, 100 },        { "Time", kDevEcho, 3, 7 },
+    { "Feedback", kDevEcho, 40, 100 },  { "Tone", kDevEcho, 60, 100 },
+    { "Rate", kDevMotion, 30, 100 },    { "Depth", kDevMotion, 0, 100 },
+    { "Type", kDevMotion, 0, 6 },       { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
+    { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
+    { "Space", kDevMix, 0, 100 },       { "Direction", kDevTape, 0, 3 },
+    { "Source", kDevTape, 0, 1 },       { "Mod", kDevMix, 0, 100 },
+    { "Rec from", kDevTape, 0, 2 },     { "Ring", kDevFilter, 0, 100 },
+    { "Decay", kDevFilter, 30, 100 },   { "Pitch", kDevFilter, 24, 48 },
+    { "Scale", kDevFilter, 0, 5 },      { "Slope", kDevFilter2, 50, 100 },
+    { "Tilt", kDevFilter2, 50, 100 },   { "Waves", kDevFilter2, 0, 100 },
+    { "Noise", kDevFilter2, 0, 100 },   { "Rate", kDevFilter2, 30, 100 },
+    { "Grains", kDevGrain, 8, 64 },     { "Contour", kDevGrain, 50, 100 },
+    { "Warp", kDevGrain2, 0, 100 },     { "Pattern", kDevGrain2, 0, 100 },
+    { "Detune", kDevGrain2, 0, 100 },   { "Compress", kDevColor, 0, 100 },
+    { "Noise", kDevColor, 0, 100 },     { "N decay", kDevColor, 40, 100 },
+    { "N tone", kDevColor, 50, 100 },   { "Spread", kDevEcho, 0, 100 },
+    { "Low cut", kDevEcho, 0, 100 },    { "Target 2", kDevMotion, 0, kMotionTargetCount - 1 },
+    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
+    { "Type", kDevMotion, 0, 6 },       { "Rate", kDevMotion, 30, 100 },
+    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
+    { "Type", kDevMotion, 0, 6 },       { "Rate", kDevMotion, 30, 100 },
+    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
+    { "Type", kDevMotion, 0, 6 },       { "Rate", kDevMotion, 30, 100 },
+    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
+};
+
+constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",    "Filter",
+                                                     "Color", "Echo",     "Motion",
+                                                     "Mix",   "Filter 2", "Grain 2" };
+
+// All the grains there are, shared by the four loops: each loop's Grains knob is its share.
+constexpr int kGrainPool = 64;
+
+// The order the chain pages come in, which is the order the sound runs through them.
+// The echo isn't one of them any more: it's a shared effect the loops send to, like Space.
+constexpr int kChainCount = 8;
+constexpr Device kChainOrder[kChainCount] = { kDevTape,    kDevGrain, kDevGrain2, kDevFilter,
+                                              kDevFilter2, kDevColor, kDevMotion, kDevMix };
+// A device with two pages is one stop on the chain: the first page of the two.
+inline Device chainGroup(Device d)
+{
+    return d == kDevFilter2 ? kDevFilter : (d == kDevGrain2 ? kDevGrain : d);
+}
+inline Device chainStep(Device from, int step)
+{
+    int at = 0;
+    while (at < kChainCount - 1 && kChainOrder[at] != from)
+        at++;
+    return kChainOrder[(at + step + kChainCount) % kChainCount];
+}
+
+// Settings shared by all tracks (Engine::kSetGlobal).
+enum Global : uint8_t
+{
+    kTempo,      // 40..240 bpm; only sets the bar while no loop exists
+    kMetronome,  // 0 off, 1 on: click, a one-bar count-in and whole-bar first takes
+    kClickLevel, // 0..100
+    kInputGain,  // 0..100, 50 = unity
+    kMonitor,    // 0 off, 1 on: the input goes to the output
+    kSpaceSize,  // reverb decay
+    kSpaceDamp,
+    kSpaceReturn,
+    kMasterLevel,
+    kLatency,   // frames an overdub is placed back by (the codec's round trip)
+    kLaneStyle, // how a loop is drawn: 0 rounded bars, 1 the waveform, 2 its outline as a line (not
+                // the engine's)
+    // The shared modulation effect: the tracker firmware's own Mod module, on a send.
+    kModType, // chorus, flanger, vibrato, phaser, ring, crush, noise
+    kModRate,
+    kModDepth,
+    kModReturn,
+    // What's on the input: 0 the line-in jack, 1 the Tracker's FM radio. The radio comes in on
+    // the same codec input through a switch on the board, so it's one or the other. (The UI's:
+    // the engine only ever sees "the input".)
+    kInputSource,
+    kRadioFreq,  // the station, in units of 10 kHz: 9870 is 98.70 MHz
+    kTrackCount, // how many of the four loops are in use, 1..4
+    // The shared echo, which the loops send to and which runs on into Space.
+    kSharedEchoTime,     // 0..7: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4, 1 bar
+    kSharedEchoFeedback, // 0..100
+    kSharedEchoTone,     // 0..100: how dark each repeat gets
+    kEchoWash,           // 0..100: how much of the echo goes on into the reverb
+    kSpaceShimmer,       // 0..100: the reverb feeding itself an octave up
+    kGlobalCount
+};
+
+struct GlobalInfo
+{
+    const char* name;
+    int16_t def;
+    int16_t min;
+    int16_t max;
+};
+
+constexpr GlobalInfo kGlobals[kGlobalCount] = {
+    { "Tempo", 120, 40, 240 },
+    { "Metronome", 0, 0, 1 },
+    { "Click", 60, 0, 100 },
+    { "Input", 50, 0, 100 },
+    { "Monitor", 1, 0, 1 },
+    { "Size", 60, 0, 100 },
+    { "Damp", 40, 0, 100 },
+    { "Return", 80, 0, 100 },
+    { "Master", 80, 0, 100 },
+    { "Latency", 0, 0, 2000 },
+    { "Lanes", 1, 0, 2 },
+    { "Mod", 0, 0, 6 },
+    { "Mod rate", 30, 0, 100 },
+    { "Mod depth", 50, 0, 100 },
+    { "Mod level", 80, 0, 100 },
+    { "Source", 0, 0, 1 },
+    { "Station", 8750, 7600, 10800 },
+    { "Loops", 4, 1, 4 },
+    { "Time", 3, 0, 7 },
+    { "Feedback", 40, 0, 100 },
+    { "Tone", 60, 0, 100 },
+    { "Wash", 30, 0, 100 },
+    { "Shimmer", 0, 0, 100 },
+};
+
+// -- step locks --------------------------------------------------------------------------------
+// A loop is laid out as eight steps, the same eighths the pad strip shows, and each step can
+// hold what a tracker row holds: a note and two effects. They sit on top of the knobs and the
+// recorded audio and only act while the bar clock is inside their step.
+constexpr int kSteps = 8;
+
+enum Lane : uint8_t
+{
+    kLaneNote, // 0 = empty, else 1 + (semitones + 24): the tape runs at that pitch for the step
+    kLaneFx1,  // 0 = empty, else StepFx << 8 | value
+    kLaneFx2,
+    kLanes
+};
+
+// Stored in project files: add at the end, never reorder.
+enum StepFx : uint8_t
+{
+    kFxNone,
+    kFxReverse, // the step plays backwards
+    kFxRepeat,  // value 1..4: the first 1/2, 1/4, 1/8, 1/16 of the step, repeated
+    kFxCutoff,  // the rest set a knob for the length of the step, value 0..100
+    kFxCrush,
+    kFxDrive,
+    kFxEcho,
+    kFxSpace,
+    kFxLevel,
+    kFxCount
+};
+
+struct StepFxInfo
+{
+    const char* name;  // on a screen key
+    const char* brief; // in a step's cell
+    uint8_t def;
+    uint8_t min;
+    uint8_t max;
+    Param param; // the knob it sets, or kParamCount for the two that move the tape
+};
+
+constexpr StepFxInfo kStepFx[kFxCount] = {
+    { "", "", 0, 0, 0, kParamCount },
+    { "Reverse", "Rev", 0, 0, 0, kParamCount },
+    { "Repeat", "Rpt", 2, 1, 4, kParamCount },
+    { "Cutoff", "Cut", 30, 0, 100, kFilterCutoff },
+    { "Crush", "Crs", 60, 0, 100, kColorCrush },
+    { "Drive", "Drv", 60, 0, 100, kColorDrive },
+    { "Echo", "Ech", 80, 0, 100, kEchoMix },
+    { "Space", "Spc", 80, 0, 100, kSpaceSend },
+    { "Level", "Lvl", 0, 0, 100, kLevel },
+};
+
+constexpr int kNoteRange = 24; // semitones either way
+constexpr uint16_t noteWord(int semitones)
+{
+    return (uint16_t)(1 + semitones + kNoteRange);
+}
+constexpr int noteOf(uint16_t word)
+{
+    return (int)word - 1 - kNoteRange;
+}
+constexpr uint16_t fxWord(StepFx type, int value)
+{
+    return (uint16_t)(type << 8 | (value & 0xFF));
+}
+
+// -- punches ----------------------------------------------------------------------------------
+// What a hand does to a loop from the Perform page: an effect, at one of eight values, for as
+// long as it's on (Engine::kSetPunch). A loop can have one value of each effect at a time.
+// Punches sit on top of the knobs and the step locks and are never stored, so this order is
+// free to change.
+enum PunchKind : uint8_t
+{
+    kPunchRepeat, // the step under the head is kept and part of it repeats; or steps reversed
+    kPunchPitch,  // every step retouched at a pitch, restarting on each step
+    kPunchFilter,
+    kPunchEcho,
+    kPunchSpace,
+    kPunchGrain, // grains instead of the tape, at a pitch
+    kPunchCrush,
+    kPunchDrive,
+    kPunchWow,
+    kPunchLevel,
+    kPunchPan,
+    kPunchMod, // into the shared modulation effect
+    kPunchKindCount
+};
+constexpr int kPunchValues = 8;
+
+struct PunchInfo
+{
+    const char* name;
+    // On the Perform page a column holds four values: the first four or the last four, each
+    // half under its own name.
+    const char* half[2];
+    const char* labels[kPunchValues];
+    // The knob the effect takes hold of and where each value puts it (0..1 of its range), and
+    // a second knob for the effects that need two (below 0: leave it alone). Repeat and Pitch
+    // move the tape instead: their numbers are read by Engine::readStep.
+    Param param;
+    float values[kPunchValues];
+    Param param2;
+    float values2[kPunchValues];
+};
+
+constexpr PunchInfo kPunches[kPunchKindCount] = {
+    // Values 1..4: the first 1/2 .. 1/16 of the step repeats. 5: steps play backwards.
+    // 6..8: both.
+    { "Repeat",
+      { "Repeat", "Reverse" },
+      { "1/2", "1/4", "1/8", "1/16", "Rev", "Rev 1/2", "Rev 1/4", "Rev 1/8" },
+      kParamCount,
+      {},
+      kParamCount,
+      {} },
+    // Semitones.
+    { "Pitch",
+      { "Pitch -", "Pitch +" },
+      { "-12", "-7", "-5", "-3", "+3", "+5", "+7", "+12" },
+      kParamCount,
+      { -12, -7, -5, -3, 3, 5, 7, 12 },
+      kParamCount,
+      {} },
+    { "Filter",
+      { "Filter", "Filter lo" },
+      { "80", "65", "50", "40", "30", "22", "15", "8" },
+      kFilterCutoff,
+      { 0.80f, 0.65f, 0.50f, 0.40f, 0.30f, 0.22f, 0.15f, 0.08f },
+      kParamCount,
+      {} },
+    // Throws at six depths, then the echo feeding itself: holding what's in it.
+    { "Echo",
+      { "Echo", "Echo hold" },
+      { "30", "45", "60", "75", "90", "100", "Regen", "Hold" },
+      kEchoMix,
+      { 0.30f, 0.45f, 0.60f, 0.75f, 0.90f, 1.0f, 0.70f, 0.70f },
+      kEchoFeedback,
+      { -1, -1, -1, -1, -1, -1, 0.93f, 0.985f } },
+    { "Space",
+      { "Space", "Space +" },
+      { "30", "40", "50", "60", "70", "80", "90", "100" },
+      kSpaceSend,
+      { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
+      kParamCount,
+      {} },
+    { "Grain",
+      { "Grain -", "Grain +" },
+      { "-12", "-7", "-5", "0", "+5", "+7", "+12", "+24" },
+      kGrainMix,
+      { 1, 1, 1, 1, 1, 1, 1, 1 },
+      kGrainPitch,
+      { 0.25f, 17.0f / 48.0f, 19.0f / 48.0f, 0.5f, 29.0f / 48.0f, 31.0f / 48.0f, 0.75f, 1.0f } },
+    { "Crush",
+      { "Crush", "Crush +" },
+      { "30", "40", "50", "60", "70", "80", "90", "100" },
+      kColorCrush,
+      { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
+      kParamCount,
+      {} },
+    { "Drive",
+      { "Drive", "Drive +" },
+      { "30", "40", "50", "60", "70", "80", "90", "100" },
+      kColorDrive,
+      { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
+      kParamCount,
+      {} },
+    { "Wow",
+      { "Wow", "Wow +" },
+      { "20", "30", "40", "50", "60", "70", "85", "100" },
+      kTapeWow,
+      { 0.20f, 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.85f, 1.0f },
+      kParamCount,
+      {} },
+    // 80 is the level as recorded; Cut leaves the echo and reverb ringing.
+    { "Level",
+      { "Level -", "Level +" },
+      { "Cut", "20", "35", "50", "65", "80", "90", "100" },
+      kLevel,
+      { 0.0f, 0.20f, 0.35f, 0.50f, 0.65f, 0.80f, 0.90f, 1.0f },
+      kParamCount,
+      {} },
+    { "Pan",
+      { "Pan L", "Pan R" },
+      { "L", "L70", "L40", "L15", "R15", "R40", "R70", "R" },
+      kPan,
+      { 0.0f, 0.15f, 0.30f, 0.42f, 0.58f, 0.70f, 0.85f, 1.0f },
+      kParamCount,
+      {} },
+    { "Mod",
+      { "Mod", "Mod +" },
+      { "30", "40", "50", "60", "70", "80", "90", "100" },
+      kModSend,
+      { 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.0f },
+      kParamCount,
+      {} },
+};
+
+// -- scenes ------------------------------------------------------------------------------------
+constexpr int kScenes = 8;
+constexpr uint8_t kNoScene = 0xFF;
+
+} // namespace looper
+
+#endif

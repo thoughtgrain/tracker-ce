@@ -1,0 +1,143 @@
+// The looper's pages. Each owns its own keys, drawing and pad strip; App routes between them.
+#ifndef LOOPER_PAGES_H_
+#define LOOPER_PAGES_H_
+
+#include "Ui.h"
+
+namespace looper
+{
+void loopLeds(Ui&, uint8_t level[kTracks][8]);
+
+// Four lanes: the loops themselves.
+class HomePage final : public Page
+{
+  public:
+    static constexpr int kLaneWidth = 680, kLaneHeight = 64, kLaneStride = kLaneWidth / 8;
+    static constexpr uint32_t kLaneBytes = kLaneStride * kLaneHeight;
+    static constexpr uint32_t kScratchBytes = kLaneBytes; // one waveform picture at a time
+
+    void init(uint8_t* scratch) { bits_ = scratch; }
+    const char* title() const override { return "Loops"; }
+    void enter(Ui&) override;
+    bool key(Ui&, int index, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    bool strip(Ui&, int track, int step, bool down) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+    // Clear is a two-press action wherever it's asked for (Delete, the screen key).
+    bool clearPressed(Ui&, int track, bool all);
+    void recordPressed(Ui&, int track);
+    // Steps through a track's directions: forwards, reverse, ping-pong, random.
+    static void directionPressed(Ui&, int track);
+    // Turns a track with no loop into a live one (the input through its chain) and back.
+    static void livePressed(Ui&, int track);
+    static constexpr int kWaveX = 112;
+    static constexpr int kBars = 64; // eight to a step
+    // The same heights as one line: the loop's outline above the middle and its mirror
+    // below, the way the Motion page draws a shape. `bars` is kBars heights of `full` at most.
+    static void
+    drawOutline(Gfx&, int x, int middle, int width, int half, int full, const uint8_t* bars);
+
+    // Two pictures of any stretch of a loop, for the one-loop page. measureBars gives kBars
+    // heights (0 .. kLaneHeight / 2 - 1); measureWave fills a kLaneWidth x kLaneHeight one-bit
+    // bitmap with the waveform, lowest to highest sample per column.
+    static void measureBars(const Engine&,
+                            int track,
+                            uint32_t start,
+                            uint32_t frames,
+                            uint32_t length,
+                            uint8_t* out);
+    static void measureWave(const Engine&,
+                            int track,
+                            uint32_t start,
+                            uint32_t frames,
+                            uint32_t length,
+                            uint8_t* bits);
+    uint8_t* scratch() const { return bits_; }
+
+  private:
+    uint32_t span(Ui&, int track) const;
+    void refreshBars(Ui&);
+
+    uint8_t bars_[kTracks][kBars] = {}; // half heights in pixels
+    uint32_t serial_[kTracks] = { ~0u, ~0u, ~0u, ~0u };
+    uint32_t span_[kTracks] = {};
+    uint32_t builtMs_[kTracks] = {};
+    uint8_t live_[kTracks][kBars] = {}; // a live track's last few seconds of level
+    uint32_t liveMs_ = 0;
+
+    uint8_t* bits_ = nullptr;
+    bool tempoFocus_ = false;
+    int clearArmed_ = -1; // track, or kTracks for all
+    uint32_t clearArmedMs_ = 0;
+    uint32_t tapMs_[4] = {};
+    int taps_ = 0;
+};
+
+// A device of the chain, for all four tracks at once: rows are tracks, columns parameters.
+class ChainPage final : public Page
+{
+  public:
+    const char* title() const override { return kDeviceNames[device_]; }
+    void show(Device device)
+    {
+        device_ = device;
+        held_ = -1;
+    }
+    Device device() const { return device_; }
+    bool key(Ui&, int index, bool down) override;
+    bool button(Ui&, Button, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    bool strip(Ui&, int track, int step, bool down) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    bool values(Ui&, char text[8][14]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+  private:
+    int columns(Param out[8]) const;
+    Param selected() const;
+    void drawMotion(Ui&, int top, int height);
+    void drawLinks(Ui&, int top, int height);
+    void drawGrains(Ui&, int top, int height);
+    // The Motion page's picture of the shapes that don't repeat: the wave, a sample a frame.
+    static constexpr int kTrace = 172;
+    int8_t trace_[kTrace] = {};
+    int traceAt_ = 0, traceTrack_ = -1, traceShape_ = -1;
+    // Whether the loop on show has Motion on Follow: its Follows knob is only there then.
+    bool follow_ = false;
+    // The Motion page's first column isn't a knob: it's the list of the loop's modulators.
+    static constexpr Param kSlotColumn = kParamCount;
+    // The modulator on show on the Motion page, and the one a held knob's key links.
+    uint8_t slot_ = 0;
+    // The screen key being held, or -1: turning the encoder while one is held sets how far
+    // the modulator moves that knob instead of turning the knob.
+    int8_t held_ = -1;
+    Device device_ = kDevTape;
+    uint8_t column_[kDeviceCount] = {};
+};
+
+// A row of settings shared by all tracks, one per screen key.
+class SettingsPage final : public Page
+{
+  public:
+    SettingsPage(const char* title, const Global* ids, int count) : title_(title), ids_(ids), count_(count) {}
+    const char* title() const override { return title_; }
+    bool key(Ui&, int index, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    bool values(Ui&, char text[8][14]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+  private:
+    const char* title_;
+    const Global* ids_;
+    int count_;
+    int column_ = 0;
+};
+
+} // namespace looper
+
+#endif
