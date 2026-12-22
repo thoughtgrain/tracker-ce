@@ -68,7 +68,7 @@ looper/tests/sim/run.sh  # the scripted sessions, with screenshots in looper/bui
 make -C looper device TOOLCHAIN=/path/to/gcc-arm-none-eabi-10.3-2021.10/bin/arm-none-eabi-
 ```
 
-The device build writes `looper/build-device/PolyendTracker_Looper_0.1-dev.ptf`. The name has to start with `PolyendTracker`: the tracker firmware's Config page only lists `.ptf` files that do, so under any other name the file is on the card but never shows up in the menu. CI builds it on every push to the looper (the `Looper` workflow, artifact `tracker-looper-original`).
+The device build writes `looper/build-device/PolyendTracker_Loop1.ptf`. Don't rename it to something longer. Two rules decide the name, and I broke both before getting here: the tracker firmware's Config page only lists `.ptf` files that start with `PolyendTracker`, and the update bootloader reads the chosen name into a 32-byte buffer, so a name of 32 characters or more can't be found. The first try at fixing the menu rule was 33 characters, and the Tracker flashed the stock 1.6.0 from the card instead. This name is 24 characters, the same length as the stock `PolyendTracker_1.6.0.ptf`. CI builds it on every push to the looper (the `Looper` workflow, artifact `tracker-looper-original`).
 
 To try it in a window with your keyboard as the panel: `make -C looper/host WINDOW=1` (needs SDL2), then `looper/host/build-window/looper-sim --card card.img`. `platforms/host/README.md` has the key map and how to make a card image.
 
