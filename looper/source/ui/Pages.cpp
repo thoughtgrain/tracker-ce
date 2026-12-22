@@ -461,7 +461,10 @@ void HomePage::draw(Ui& ui)
             snprintf(text, sizeof(text), "in %u", (unsigned)(view.countIn.load() / (beat ? beat : 1) + 1));
         }
         else if (live)
-            snprintf(text, sizeof(text), "input");
+        {
+            static const char* const kFrom[] = { "input", "input", "loops", "in + loops" };
+            snprintf(text, sizeof(text), "%s", kFrom[ui.params[i][kTapeLive] & 3]);
+        }
         else if (length == 0)
             text[0] = 0;
         else if (bar > 0 && state != TrackState::kRecording)
@@ -681,8 +684,62 @@ void HomePage::leds(Ui& ui, uint8_t level[kTracks][8])
 }
 
 // -- Chain -------------------------------------------------------------------------------------
+// A slot's page is the page of whatever effect the selected loop has in it.
+void ChainPage::followFx(Ui& ui)
+{
+    if (fx_ < 0)
+        return;
+    kind_ = ui.params[ui.track][fx_ == 0 ? kFx1Type : kFx2Type] % kFxKindCount;
+    if (fxKnobs(kind_) <= 6)
+        second_ = false;
+    device_ = kind_ == kFxGrain && second_ ? kDevGrain2 : fxDevice(kind_);
+}
+
+Device ChainPage::fxDevice(uint8_t kind)
+{
+    static constexpr Device kOf[kFxKindCount] = { kDevNone,    kDevFilter, kDevGrain, kDevColor,
+                                                  kDevFilter2, kDevLofi,   kDevTrem };
+    return kOf[kind % kFxKindCount];
+}
+
+// How many knobs an effect has: more than six is two pages.
+int ChainPage::fxKnobs(uint8_t kind)
+{
+    const Device first = fxDevice(kind);
+    int count = 0;
+    for (int p = 0; p < kParamCount; p++)
+    {
+        const Device d = kParams[p].device;
+        if (first != kDevNone && (d == first || (first == kDevGrain && d == kDevGrain2)))
+            count++;
+    }
+    return count;
+}
+
 int ChainPage::columns(Param out[8]) const
 {
+    if (fx_ >= 0)
+    {
+        // The effect's knobs, six to a page beside the column that chooses it: the eighth
+        // key is Reset. An effect with two devices' worth of knobs runs them together.
+        const Device first = fxDevice(kind_);
+        const Device more = first == kDevGrain ? kDevGrain2 : kDevNone;
+        int count = 0, seen = 0;
+        out[count++] = fx_ == 0 ? kFx1Type : kFx2Type;
+        for (int pass = 0; pass < 2 && first != kDevNone; pass++)
+        {
+            const Device d = pass == 0 ? first : more;
+            for (int p = 0; p < kParamCount && d != kDevNone; p++)
+            {
+                if (kParams[p].device != d)
+                    continue;
+                if (seen / 6 == (second_ ? 1 : 0) && count < 7)
+                    out[count++] = (Param)p;
+                seen++;
+            }
+        }
+        return count;
+    }
     if (device_ == kDevMotion)
     {
         // First the list of the loop's four modulators, chosen like any other list on a
@@ -723,6 +780,7 @@ Param ChainPage::selected() const
 
 bool ChainPage::key(Ui& ui, int index, bool down)
 {
+    followFx(ui);
     if (!down)
     {
         if (held_ == index)
@@ -785,6 +843,12 @@ bool ChainPage::button(Ui&, Button button, bool down)
     // With a knob's key held the arrows pick which modulator the encoder is linking.
     if (held_ >= 0 && device_ != kDevMotion)
         slot_ = (uint8_t)((slot_ + (button == kBtnRight ? 1 : kModSlots - 1)) % kModSlots);
+    else if (fx_ >= 0)
+    {
+        // Left and right are the two slots, in the order the loop runs through them.
+        fx_ = (int8_t)(button == kBtnRight ? 1 : 0);
+        second_ = false;
+    }
     else
         device_ = chainStep(device_, button == kBtnRight ? 1 : -1);
     return true;
@@ -792,6 +856,7 @@ bool ChainPage::button(Ui&, Button button, bool down)
 
 bool ChainPage::encoder(Ui& ui, int delta)
 {
+    followFx(ui);
     Param list[8];
     const int count = columns(list);
     if (held_ >= 0 && held_ < count && device_ != kDevMotion)
@@ -817,6 +882,27 @@ bool ChainPage::encoder(Ui& ui, int delta)
         const int to = slot_ + delta;
         slot_ = (uint8_t)(to < 0 ? 0 : (to >= kModSlots ? kModSlots - 1 : to));
         follow_ = ui.params[ui.track][modParam(slot_, kLfoType)] == 6;
+        return true;
+    }
+    if (id == kFx1Type || id == kFx2Type)
+    {
+        // A loop has one of each effect. Choosing the one the other slot holds swaps the
+        // two, which is also how the order of a loop's two effects is turned round.
+        const Param other = id == kFx1Type ? kFx2Type : kFx1Type;
+        for (int t = 0; t < kTracks; t++)
+        {
+            if (!ui.shift && t != ui.track)
+                continue;
+            const int was = ui.params[t][id];
+            int to = was + (delta > 0 ? 1 : -1);
+            to = to < 0 ? 0 : (to >= kFxKindCount ? kFxKindCount - 1 : to);
+            if (to == was)
+                continue;
+            if (to != kFxOff && ui.params[t][other] == to)
+                ui.setParam(t, other, was);
+            ui.setParam(t, id, to);
+        }
+        second_ = false;
         return true;
     }
     // Shift turns the same knob on all four tracks, each from where it is.
@@ -897,6 +983,7 @@ void bar(Gfx& g, int x, int y, int height, int value, int max, int rest, uint32_
 void ChainPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
+    followFx(ui);
     follow_ = ui.params[ui.track][modParam(slot_, kLfoType)] == 6;
     Param list[8];
     const int count = columns(list);
@@ -914,7 +1001,30 @@ void ChainPage::draw(Ui& ui)
     chainActivity(ui.params[ui.track], active);
     active[5] = ui.modLinks(ui.track) != 0;
     const Device group = chainGroup(device_);
-    for (int at = 0, stop = 0; at < kChainCount; at++)
+    // A slot's page shows the two slots instead, in the order the loop runs through them.
+    for (int n = 0, x = 12; n < 2 && fx_ >= 0; n++)
+    {
+        const uint8_t kind = ui.params[ui.track][n == 0 ? kFx1Type : kFx2Type] % kFxKindCount;
+        char name[20];
+        snprintf(name, sizeof(name), "%d  %s", n + 1, kFxNames[kind]);
+        const int width = g.textWidth(kFontLight17, name);
+        const bool shown = n == fx_;
+        const bool pages = fxKnobs(kind) > 6;
+        g.colour(shown ? colour::kWhite : (kind != kFxOff ? colour::kText : colour::kLabel));
+        g.text(kFontLight17, x, kBodyTop + 5, name);
+        for (int dot = 0; dot < 2 && pages; dot++)
+        {
+            g.colour(shown && second_ == (dot == 1) ? colour::kWhite : colour::kMid);
+            g.rect(x + width + 7 + dot * 9, kBodyTop + 14, 5, 5);
+        }
+        if (shown)
+        {
+            g.colour(colour::kWhite);
+            g.outline(x - 9, kBodyTop + 2, width + (pages ? 36 : 18), 28);
+        }
+        x += width + (pages ? 36 : 18) + 30;
+    }
+    for (int at = 0, stop = 0; at < kChainCount && fx_ < 0; at++)
     {
         const Device d = kChainOrder[at];
         if (chainGroup(d) != d)
@@ -1308,6 +1418,7 @@ void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
 
 bool ChainPage::values(Ui& ui, char text[8][14])
 {
+    followFx(ui);
     Param list[8];
     const int count = columns(list);
     for (int c = 0; c < count && ui.track < ui.trackCount(); c++)

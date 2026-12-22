@@ -354,6 +354,22 @@ void testEffectsStayFinite()
     CHECK(peak > 5000 && peak <= 32767);
 }
 
+// A loop runs through two effects of its choosing. A test that turns one effect's knob
+// puts that effect in the first slot (grains are in the second from the start).
+template<typename R>
+void fxFor(R& rig, int track, int param)
+{
+    const Device d = kParams[param].device;
+    const int kind = d == kDevFilter    ? kFxFilter
+                     : d == kDevFilter2 ? kFxRing
+                     : d == kDevColor   ? kFxColor
+                     : d == kDevLofi    ? kFxLofi
+                     : d == kDevTrem    ? kFxTrem
+                                        : -1;
+    if (kind >= 0)
+        rig.press(Engine::kSetParam, track, kFx1Type, kind);
+}
+
 void testEachEffectDoesSomething()
 {
     printf("effects: each device changes the sound\n");
@@ -369,7 +385,8 @@ void testEachEffectDoesSomething()
                            { "drive", kColorDrive, 80 },     { "crush", kColorCrush, 60 },
                            { "tilt", kColorTilt, 10 },       { "echo", kEchoMix, 70 },
                            { "space", kSpaceSend, 80 },      { "compress", kColorCompress, 80 },
-                           { "noise", kColorNoise, 80 },     { "pan", kPan, 0 } };
+                           { "noise", kColorNoise, 80 },     { "pan", kPan, 0 },
+                           { "tremolo", kTremDepth, 100 } };
     std::vector<int16_t> reference;
     for (int c = -1; c < (int)(sizeof(cases) / sizeof(cases[0])); c++)
     {
@@ -381,7 +398,10 @@ void testEachEffectDoesSomething()
         rig.run(10);
         rig.hz = 0.0;
         if (c >= 0)
+        {
+            fxFor(rig, 0, cases[c].param);
             rig.press(Engine::kSetParam, 0, cases[c].param, cases[c].value);
+        }
         rig.run(200);
         rig.keep = true;
         rig.run(300);
@@ -845,6 +865,7 @@ void testLive()
         Rig rig;
         rig.hz = 220.0;
         rig.press(Engine::kSetParam, 0, kTapeLive, 1);
+        fxFor(rig, 0, kColorCrush);
         rig.press(Engine::kSetParam, 0, kColorCrush, 90);
         rig.keep = true;
         rig.run(40);
@@ -1229,6 +1250,7 @@ void testRing()
         rig.press(Engine::kSetParam, 0, kFilterScale, scale);
         rig.press(Engine::kSetParam, 0, kFilterDecay, 100);
         rig.press(Engine::kSetParam, 0, kFilterPitch, scale % 2 == 0 ? 0 : 48);
+        fxFor(rig, 0, kFilterRing);
         rig.press(Engine::kSetParam, 0, kFilterRing, 100);
         const int from = (int)(rig.out.size() / 2 / L);
         rig.run((int)(2 * L / 128));
@@ -1324,6 +1346,7 @@ void testRing()
     CHECK(wild == 0); // nothing above passed one and a half times full scale
 
     // In the engine: Slope bends the filter away from its Mode, and comes back exactly.
+    fxFor(rig, 0, kFilterCutoff);
     rig.press(Engine::kSetParam, 0, kFilterCutoff, 40);
     rig.press(Engine::kSetParam, 0, kFilterSlope, 80);
     int at = (int)(rig.out.size() / 2 / L);

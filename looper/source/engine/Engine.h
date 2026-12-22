@@ -337,6 +337,9 @@ class Engine
         Filter filter;
         Ring resonators;
         Color color;
+        Color lofi; // the same device again, for the Lo-fi effect's half of its knobs
+        float tremL = 1.0f, tremR = 1.0f;
+        float tremPhase = 0.0f;
         Motion motion[kModSlots];
         Rng rng;
         float gainL = 0.0f, gainR = 0.0f, send = 0.0f, modSend = 0.0f, echoSend = 0.0f;
@@ -404,6 +407,8 @@ class Engine
     // What each track put into the mix this block, kept while a track is recording the
     // others so it can leave itself out.
     float ownL_[kTracks][kBlock], ownR_[kTracks][kBlock];
+    // What each loop put out after its effects, for the tracks that play other loops.
+    float feedOutL_[kTracks][kBlock] = {}, feedOutR_[kTracks][kBlock] = {};
     float monitorGain_ = -1.0f; // below 0: not set yet, so the first block doesn't fade
     uint8_t* peaks_[kTracks] = {};
     std::atomic<uint8_t> rescan_[kTracks]; // main loop: rebuild this track's peaks

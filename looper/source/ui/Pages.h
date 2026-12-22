@@ -80,13 +80,27 @@ class HomePage final : public Page
 class ChainPage final : public Page
 {
   public:
-    const char* title() const override { return kDeviceNames[device_]; }
+    const char* title() const override
+    {
+        return fx_ < 0 ? kDeviceNames[device_] : (fx_ == 0 ? "FX 1" : "FX 2");
+    }
     void show(Device device)
     {
         device_ = device;
+        fx_ = -1;
         held_ = -1;
     }
+    // One of the loop's two effect slots: its first column chooses the effect, the rest are
+    // that effect's knobs. Asked for again, an effect with a second page turns to it.
+    void showFx(Ui& ui, int slot, bool again)
+    {
+        second_ = again && fx_ == slot ? !second_ : false;
+        fx_ = (int8_t)slot;
+        held_ = -1;
+        followFx(ui);
+    }
     Device device() const { return device_; }
+    bool onFx() const { return fx_ >= 0; }
     bool key(Ui&, int index, bool down) override;
     bool button(Ui&, Button, bool down) override;
     bool encoder(Ui&, int delta) override;
@@ -99,6 +113,13 @@ class ChainPage final : public Page
   private:
     int columns(Param out[8]) const;
     Param selected() const;
+    void followFx(Ui&);
+    // The effect slot on show, or -1 for a device of the chain; and its second page.
+    int8_t fx_ = -1;
+    bool second_ = false;
+    uint8_t kind_ = kFxOff; // what that slot holds on the selected loop
+    static Device fxDevice(uint8_t kind);
+    static int fxKnobs(uint8_t kind);
     void drawMotion(Ui&, int top, int height);
     void drawLinks(Ui&, int top, int height);
     void drawGrains(Ui&, int top, int height);

@@ -1,0 +1,37 @@
+// The loop editor: the selected loop's waveform with its two loop points.
+#pragma once
+
+#include "Pages.h"
+#include "Ui.h"
+
+namespace looper
+{
+// Only the stretch between the two points plays. Nothing is cut out of the recording (the
+// points are two knobs of the loop, kept with the project like the rest), so a trim can
+// always be taken back.
+class EditPage final : public Page
+{
+  public:
+    void init(HomePage* home) { home_ = home; }
+    const char* title() const override { return "Edit"; }
+    void enter(Ui&) override { builtSerial_ = ~0u; }
+    bool key(Ui&, int index, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    bool strip(Ui&, int track, int step, bool down) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+    static uint32_t point(const Ui&, int track, int which); // 0 start, 1 end, in kTrimUnits
+    static void setPoint(Ui&, int track, int which, uint32_t units);
+
+  private:
+    void view(Ui&, uint32_t& start, uint32_t& span) const;
+    HomePage* home_ = nullptr;
+    uint8_t marker_ = 0; // which point the encoder moves
+    uint8_t zoom_ = 0;   // 0 the whole loop, then a quarter and a sixteenth round the point
+    bool snap_ = true;   // move in sixteenths of the loop
+    uint32_t builtSerial_ = ~0u, builtStart_ = ~0u, builtSpan_ = 0, builtMs_ = 0;
+    int builtTrack_ = -1;
+};
+} // namespace looper

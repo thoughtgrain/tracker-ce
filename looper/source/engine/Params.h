@@ -22,6 +22,9 @@ enum Device : uint8_t
     kDevMix,
     kDevFilter2, // the filter's second page; added last so the numbers above stay put
     kDevGrain2,
+    kDevNone, // an effect slot with nothing in it
+    kDevLofi,
+    kDevTrem,
     kDeviceCount
 };
 
@@ -54,7 +57,8 @@ enum Param : uint8_t
     kPan, // 50 = centre
     kSpaceSend,
     kTapeDirection, // Direction below: which way the loop runs against the bar clock
-    kTapeLive,      // 1 = with no loop on it, the track plays the input through its chain
+    kTapeLive,      // with no loop on it the track plays something else through its effects:
+                    // 1 the input, 2 the other loops, 3 both
     kModSend,       // into the shared modulation effect (chorus, flanger, phaser...)
     kRecordFrom,    // RecordFrom below: what a take or an overdub on this track records
     kFilterRing,    // 0 = the filter alone, 100 = the bank of tuned resonators alone
@@ -105,6 +109,22 @@ enum Param : uint8_t
     kMod4Source,
     kMod4Rise,
     kMod4Fall,
+    // What the loop's two effect slots hold (FxKind below). The loop runs through FX 1 and
+    // then FX 2, and nothing else: two effects a loop is what four loops can carry.
+    kFx1Type,
+    kFx2Type,
+    // Tremolo: the loop's loudness moved in time with the bar.
+    kTremDepth,
+    kTremRate,  // 0..5: once a bar, 1/2, 1/4, 1/8, 1/16, 1/32
+    kTremShape, // 0 sine, 1 gate, 2 falling ramp (plucks), 3 rising ramp (swells)
+    kTremWidth, // how far apart the two sides move: 100 is side to side
+    // The loop's two loop points (the Edit page): the part of the recording that plays. A
+    // point is a coarse knob in 192nds of the loop, so a sixteenth is twelve of them, and a
+    // fine one in 200ths of that: 38,400 places along the loop (trimFrames below).
+    kTrimStart,
+    kTrimStartFine,
+    kTrimEnd,
+    kTrimEndFine,
     kParamCount
 };
 
@@ -131,8 +151,7 @@ inline Param modParam(int slot, int field)
 // A modulator's knob as the first modulator's, for whoever names or formats it.
 inline Param modBase(Param id)
 {
-    return id >= kMod2Type && id < kParamCount ? modParam(0, (id - kMod2Type) % kLfoFieldCount)
-                                               : id;
+    return id >= kMod2Type && id <= kMod4Fall ? modParam(0, (id - kMod2Type) % kLfoFieldCount) : id;
 }
 // The knobs a modulator can move: the ones the engine reads once a block as an amount.
 inline bool modulatable(Param id)
@@ -147,6 +166,7 @@ inline bool modulatable(Param id)
         case kGrainSpread:
         case kGrainPitch:
         case kGrainContour:
+        case kTremDepth:
         case kGrainWarp:
         case kGrainDetune:
         case kFilterCutoff:
@@ -182,6 +202,21 @@ struct ParamInfo
     uint8_t max;
 };
 
+// What an effect slot holds. Stored in project files: add at the end.
+enum FxKind : uint8_t
+{
+    kFxOff,
+    kFxFilter, // the filter and its bank of resonators
+    kFxGrain,
+    kFxColor, // Drive: drive, tilt and compression
+    kFxRing,  // the bank of tuned resonators
+    kFxLofi,  // crush and noise
+    kFxTrem,
+    kFxKindCount
+};
+constexpr const char* kFxNames[kFxKindCount] = { "Off",       "Filter", "Grain",  "Drive",
+                                                 "Resonator", "Lo-fi",  "Tremolo" };
+
 // What a track records. Stored in project files: add at the end.
 enum RecordFrom : uint8_t
 {
@@ -214,60 +249,119 @@ constexpr const char* kMotionTargetNames[] = { "Off",      "Cutoff",  "Speed", "
 constexpr int kMotionTargetCount = sizeof(kMotionTargets) / sizeof(kMotionTargets[0]);
 
 constexpr ParamInfo kParams[kParamCount] = {
-    { "Speed", kDevTape, 120, 160 },    { "Slice", kDevTape, 0, 5 },
-    { "Wow", kDevTape, 0, 100 },        { "Mix", kDevGrain, 0, 100 },
-    { "Size", kDevGrain, 40, 100 },     { "Density", kDevGrain, 50, 100 },
-    { "Spread", kDevGrain, 20, 100 },   { "Pitch", kDevGrain, 24, 48 },
-    { "Cutoff", kDevFilter, 100, 100 }, { "Reso", kDevFilter, 0, 100 },
-    { "Mode", kDevFilter, 0, 2 },       { "Drive", kDevColor, 0, 100 },
-    { "Crush", kDevColor, 0, 100 },     { "Tilt", kDevColor, 50, 100 },
-    { "Echo", kDevMix, 0, 100 },        { "Time", kDevEcho, 3, 7 },
-    { "Feedback", kDevEcho, 40, 100 },  { "Tone", kDevEcho, 60, 100 },
-    { "Rate", kDevMotion, 30, 100 },    { "Depth", kDevMotion, 0, 100 },
-    { "Type", kDevMotion, 0, 6 },       { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
-    { "Level", kDevMix, 80, 100 },      { "Pan", kDevMix, 50, 100 },
-    { "Space", kDevMix, 0, 100 },       { "Direction", kDevTape, 0, 3 },
-    { "Source", kDevTape, 0, 1 },       { "Mod", kDevMix, 0, 100 },
-    { "Rec from", kDevTape, 0, 2 },     { "Ring", kDevFilter, 0, 100 },
-    { "Decay", kDevFilter, 30, 100 },   { "Pitch", kDevFilter, 24, 48 },
-    { "Scale", kDevFilter, 0, 5 },      { "Slope", kDevFilter2, 50, 100 },
-    { "Tilt", kDevFilter2, 50, 100 },   { "Waves", kDevFilter2, 0, 100 },
-    { "Noise", kDevFilter2, 0, 100 },   { "Rate", kDevFilter2, 30, 100 },
-    { "Grains", kDevGrain, 8, 64 },     { "Contour", kDevGrain, 50, 100 },
-    { "Warp", kDevGrain2, 0, 100 },     { "Pattern", kDevGrain2, 0, 100 },
-    { "Detune", kDevGrain2, 0, 100 },   { "Compress", kDevColor, 0, 100 },
-    { "Noise", kDevColor, 0, 100 },     { "N decay", kDevColor, 40, 100 },
-    { "N tone", kDevColor, 50, 100 },   { "Spread", kDevEcho, 0, 100 },
-    { "Low cut", kDevEcho, 0, 100 },    { "Target 2", kDevMotion, 0, kMotionTargetCount - 1 },
-    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
-    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
-    { "Type", kDevMotion, 0, 6 },       { "Rate", kDevMotion, 30, 100 },
-    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
-    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
-    { "Type", kDevMotion, 0, 6 },       { "Rate", kDevMotion, 30, 100 },
-    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
-    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
-    { "Type", kDevMotion, 0, 6 },       { "Rate", kDevMotion, 30, 100 },
-    { "Sync", kDevMotion, 0, 5 },       { "Follows", kDevMotion, 0, 7 },
-    { "Rise", kDevMotion, 5, 100 },     { "Fall", kDevMotion, 30, 100 },
+    { "Speed", kDevTape, 120, 160 },
+    { "Slice", kDevTape, 0, 5 },
+    { "Wow", kDevTape, 0, 100 },
+    { "Mix", kDevGrain, 0, 100 },
+    { "Size", kDevGrain, 40, 100 },
+    { "Density", kDevGrain, 50, 100 },
+    { "Spread", kDevGrain, 20, 100 },
+    { "Pitch", kDevGrain, 24, 48 },
+    { "Cutoff", kDevFilter, 100, 100 },
+    { "Reso", kDevFilter, 0, 100 },
+    { "Mode", kDevFilter, 0, 2 },
+    { "Drive", kDevColor, 0, 100 },
+    { "Crush", kDevLofi, 0, 100 },
+    { "Tilt", kDevColor, 50, 100 },
+    { "Echo", kDevMix, 0, 100 },
+    { "Time", kDevEcho, 3, 7 },
+    { "Feedback", kDevEcho, 40, 100 },
+    { "Tone", kDevEcho, 60, 100 },
+    { "Rate", kDevMotion, 30, 100 },
+    { "Depth", kDevMotion, 0, 100 },
+    { "Type", kDevMotion, 0, 6 },
+    { "Target", kDevMotion, 0, kMotionTargetCount - 1 },
+    { "Level", kDevMix, 80, 100 },
+    { "Pan", kDevMix, 50, 100 },
+    { "Space", kDevMix, 0, 100 },
+    { "Direction", kDevTape, 0, 3 },
+    { "Source", kDevTape, 0, 3 },
+    { "Mod", kDevMix, 0, 100 },
+    { "Rec from", kDevTape, 0, 2 },
+    { "Ring", kDevFilter2, 0, 100 },
+    { "Decay", kDevFilter2, 30, 100 },
+    { "Pitch", kDevFilter2, 24, 48 },
+    { "Scale", kDevFilter2, 0, 5 },
+    { "Slope", kDevFilter, 50, 100 },
+    { "Tilt", kDevFilter2, 50, 100 },
+    { "Waves", kDevFilter2, 0, 100 },
+    { "Noise", kDevFilter2, 0, 100 },
+    { "Rate", kDevFilter2, 30, 100 },
+    { "Grains", kDevGrain, 8, 64 },
+    { "Contour", kDevGrain, 50, 100 },
+    { "Warp", kDevGrain2, 0, 100 },
+    { "Pattern", kDevGrain2, 0, 100 },
+    { "Detune", kDevGrain2, 0, 100 },
+    { "Compress", kDevColor, 0, 100 },
+    { "Noise", kDevLofi, 0, 100 },
+    { "N decay", kDevLofi, 40, 100 },
+    { "N tone", kDevLofi, 50, 100 },
+    { "Spread", kDevEcho, 0, 100 },
+    { "Low cut", kDevEcho, 0, 100 },
+    { "Target 2", kDevMotion, 0, kMotionTargetCount - 1 },
+    { "Sync", kDevMotion, 0, 5 },
+    { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },
+    { "Fall", kDevMotion, 30, 100 },
+    { "Type", kDevMotion, 0, 6 },
+    { "Rate", kDevMotion, 30, 100 },
+    { "Sync", kDevMotion, 0, 5 },
+    { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },
+    { "Fall", kDevMotion, 30, 100 },
+    { "Type", kDevMotion, 0, 6 },
+    { "Rate", kDevMotion, 30, 100 },
+    { "Sync", kDevMotion, 0, 5 },
+    { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },
+    { "Fall", kDevMotion, 30, 100 },
+    { "Type", kDevMotion, 0, 6 },
+    { "Rate", kDevMotion, 30, 100 },
+    { "Sync", kDevMotion, 0, 5 },
+    { "Follows", kDevMotion, 0, 7 },
+    { "Rise", kDevMotion, 5, 100 },
+    { "Fall", kDevMotion, 30, 100 },
+    { "Effect", kDevNone, kFxFilter, kFxKindCount - 1 },
+    { "Effect", kDevNone, kFxGrain, kFxKindCount - 1 },
+    { "Depth", kDevTrem, 0, 100 },
+    { "Rate", kDevTrem, 3, 5 },
+    { "Shape", kDevTrem, 0, 3 },
+    { "Width", kDevTrem, 0, 100 },
+    { "Start", kDevNone, 0, 192 },
+    { "Start", kDevNone, 0, 199 },
+    { "End", kDevNone, 192, 192 },
+    { "End", kDevNone, 0, 199 },
 };
 
-constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",  "Grain",    "Filter",
-                                                     "Color", "Echo",     "Motion",
-                                                     "Mix",   "Filter 2", "Grain 2" };
+// Loop points: where along a loop of `length` frames a point's two knobs put it.
+constexpr uint32_t kTrimUnits = 192 * 200;
+inline uint32_t trimUnits(int coarse, int fine)
+{
+    const uint32_t units = (uint32_t)coarse * 200u + (uint32_t)fine;
+    return units > kTrimUnits ? kTrimUnits : units;
+}
+inline uint32_t trimFrames(uint32_t length, uint32_t units)
+{
+    return (uint32_t)((uint64_t)length * units / kTrimUnits);
+}
+// The shortest stretch the loop points may leave playing.
+constexpr uint32_t kTrimMinFrames = 512;
+
+constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",    "Grain",  "Filter", "Drive",
+                                                     "Echo",    "Motion", "Mix",    "Resonator",
+                                                     "Grain 2", "Off",    "Lo-fi",  "Tremolo" };
 
 // All the grains there are, shared by the four loops: each loop's Grains knob is its share.
 constexpr int kGrainPool = 64;
 
 // The order the chain pages come in, which is the order the sound runs through them.
 // The echo isn't one of them any more: it's a shared effect the loops send to, like Space.
-constexpr int kChainCount = 8;
-constexpr Device kChainOrder[kChainCount] = { kDevTape,    kDevGrain, kDevGrain2, kDevFilter,
-                                              kDevFilter2, kDevColor, kDevMotion, kDevMix };
+constexpr int kChainCount = 3;
+constexpr Device kChainOrder[kChainCount] = { kDevTape, kDevMotion, kDevMix };
 // A device with two pages is one stop on the chain: the first page of the two.
 inline Device chainGroup(Device d)
 {
-    return d == kDevFilter2 ? kDevFilter : (d == kDevGrain2 ? kDevGrain : d);
+    return d == kDevGrain2 ? kDevGrain : d;
 }
 inline Device chainStep(Device from, int step)
 {

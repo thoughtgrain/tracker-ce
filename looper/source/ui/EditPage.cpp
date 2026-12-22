@@ -1,0 +1,253 @@
+#include "EditPage.h"
+
+#include <cstdio>
+#include <cstring>
+
+namespace looper
+{
+namespace
+{
+constexpr int kBodyTop = 32;
+constexpr int kEdge = 60, kWidth = 680, kWaveTop = kBodyTop + 86, kWaveHeight = 192;
+// The editor's picture in the display's memory, after the loop page's four and the one-loop
+// page's one.
+constexpr uint32_t kPicture = Gfx::kBitmapBase + 5 * HomePage::kLaneBytes;
+// A sixteenth of the loop, the grid the points snap to.
+constexpr uint32_t kGrid = kTrimUnits / 16;
+// The two points are never closer than this: a hundredth of the loop.
+constexpr uint32_t kApart = kTrimUnits / 100;
+
+void copyLabel(char dest[14], const char* text)
+{
+    strncpy(dest, text, 13);
+    dest[13] = 0;
+}
+
+void seconds(uint32_t frames, char* out, int size)
+{
+    const uint32_t ms = (uint32_t)((uint64_t)frames * 1000 / 44118);
+    snprintf(out, size, "%u.%03u s", (unsigned)(ms / 1000), (unsigned)(ms % 1000));
+}
+} // namespace
+
+uint32_t EditPage::point(const Ui& ui, int track, int which)
+{
+    return which == 0 ? trimUnits(ui.params[track][kTrimStart], ui.params[track][kTrimStartFine])
+                      : trimUnits(ui.params[track][kTrimEnd], ui.params[track][kTrimEndFine]);
+}
+
+void EditPage::setPoint(Ui& ui, int track, int which, uint32_t units)
+{
+    ui.setParam(track, which == 0 ? kTrimStart : kTrimEnd, (int)(units / 200));
+    ui.setParam(track, which == 0 ? kTrimStartFine : kTrimEndFine, (int)(units % 200));
+}
+
+// What the page shows: all of the loop, or a part of it round the point being moved.
+void EditPage::view(Ui& ui, uint32_t& start, uint32_t& span) const
+{
+    span = kTrimUnits >> (2 * zoom_);
+    const uint32_t centre = point(ui, ui.track, marker_);
+    start = centre > span / 2 ? centre - span / 2 : 0;
+    if (start + span > kTrimUnits)
+        start = kTrimUnits - span;
+}
+
+bool EditPage::key(Ui& ui, int index, bool down)
+{
+    if (!down)
+        return true;
+    const TrackView& track = ui.engine->track(ui.track);
+    switch (index)
+    {
+        case 0:
+        case 1: marker_ = (uint8_t)index; return true;
+        case 2: snap_ = !snap_; return true;
+        case 3: zoom_ = (uint8_t)((zoom_ + 1) % 3); return true;
+        case 5:
+            if (track.length.load() == 0)
+                ui.say("No loop on this track yet");
+            else
+                ui.engine->post(Engine::kPlayStop, (uint8_t)ui.track);
+            return true;
+        case 7:
+            setPoint(ui, ui.track, 0, 0);
+            setPoint(ui, ui.track, 1, kTrimUnits);
+            ui.say("The whole loop plays again");
+            return true;
+    }
+    return false;
+}
+
+bool EditPage::encoder(Ui& ui, int delta)
+{
+    // On the grid a click is a sixteenth of the loop (Shift: a 128th). Off it, a click is
+    // a pixel of what's on show, so zooming in is what makes it finer (Shift: the finest).
+    uint32_t start, span;
+    view(ui, start, span);
+    const uint32_t step = snap_ ? (ui.shift ? kGrid / 8 : kGrid) : (ui.shift ? 1 : span / kWidth);
+    const uint32_t from = point(ui, ui.track, 0), to = point(ui, ui.track, 1);
+    int64_t at = (int64_t)(marker_ == 0 ? from : to);
+    if (snap_ && at % step != 0)
+        at = delta > 0 ? at - at % step + step : at - at % step; // first onto the grid
+    else
+        at += (int64_t)delta * (int64_t)(step ? step : 1);
+    const int64_t low = marker_ == 0 ? 0 : (int64_t)from + kApart;
+    const int64_t high = marker_ == 0 ? (int64_t)to - kApart : (int64_t)kTrimUnits;
+    at = at < low ? low : (at > high ? high : at);
+    setPoint(ui, ui.track, marker_, (uint32_t)at);
+    return true;
+}
+
+// The pads of the selected loop's row put the point being moved on an eighth of the loop.
+bool EditPage::strip(Ui& ui, int track, int step, bool down)
+{
+    if (!down || track != ui.track)
+        return false;
+    const uint32_t from = point(ui, ui.track, 0), to = point(ui, ui.track, 1);
+    const uint32_t at = (uint32_t)(marker_ == 0 ? step : step + 1) * (kTrimUnits / 8);
+    if (marker_ == 0 ? at + kApart <= to : at >= from + kApart)
+        setPoint(ui, ui.track, marker_, at);
+    return true;
+}
+
+void EditPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    const TrackView& track = ui.engine->track(ui.track);
+    const uint32_t length = track.length.load();
+    const TrackState state = track.state.load();
+    if (length == 0 || state == TrackState::kRecording || state == TrackState::kLoading ||
+        state == TrackState::kCountIn)
+    {
+        g.colour(colour::kText);
+        g.text(kFontLight17, 400, 200, "No loop on this track yet", kCentre);
+        g.colour(colour::kMid);
+        g.text(
+          kFontRegular14, 400, 236, "Record or load one, then set its loop points here", kCentre);
+        return;
+    }
+
+    uint32_t start, span;
+    view(ui, start, span);
+    const uint32_t firstFrame = trimFrames(length, start);
+    const uint32_t frames = trimFrames(length, span);
+    const uint32_t serial = track.peakSerial.load();
+    if (ui.track != builtTrack_ || start != builtStart_ || span != builtSpan_ ||
+        (serial != builtSerial_ && ui.nowMs - builtMs_ > 250))
+    {
+        builtTrack_ = ui.track;
+        builtStart_ = start;
+        builtSpan_ = span;
+        builtSerial_ = serial;
+        builtMs_ = ui.nowMs;
+        HomePage::measureWave(
+          *ui.engine, ui.track, firstFrame, frames ? frames : 1, length, home_->scratch());
+        g.upload(kPicture, home_->scratch(), HomePage::kLaneBytes);
+    }
+
+    const uint32_t from = point(ui, ui.track, 0), to = point(ui, ui.track, 1);
+    // Where a place along the loop is on the page, or off either end of it.
+    auto across = [&](uint32_t units)
+    {
+        if (units <= start)
+            return kEdge;
+        if (units >= start + span)
+            return kEdge + kWidth;
+        return kEdge + (int)((uint64_t)(units - start) * kWidth / span);
+    };
+    const int x0 = across(from), x1 = across(to);
+
+    // The part that plays has the lighter ground; the rest of the recording is still there,
+    // on black.
+    g.colour(colour::kPanel);
+    g.rect(x0, kWaveTop, x1 - x0, kWaveHeight);
+    // The grid the points snap to.
+    g.colour(colour::kDim);
+    for (uint32_t line = 0; line <= 16; line++)
+    {
+        const uint32_t at = line * kGrid;
+        if (at >= start && at <= start + span)
+            g.rect(across(at), kWaveTop + kWaveHeight + 4, 1, line % 4 == 0 ? 10 : 5);
+    }
+    g.colour(track.muted.load() || state == TrackState::kStopped ? colour::kMid : colour::kText);
+    g.bitmap1Scaled(kPicture,
+                    kEdge,
+                    kWaveTop,
+                    HomePage::kLaneWidth,
+                    HomePage::kLaneHeight,
+                    HomePage::kLaneStride,
+                    kWidth,
+                    kWaveHeight);
+
+    // The two points: a line down the waveform with a flag at the top, the one the encoder
+    // moves in white.
+    for (int which = 0; which < 2; which++)
+    {
+        const uint32_t at = which == 0 ? from : to;
+        if (at < start || at > start + span)
+            continue;
+        const int x = which == 0 ? x0 : x1 - 2;
+        g.colour(which == marker_ ? colour::kWhite : colour::kAmber);
+        g.rect(x, kWaveTop - 14, 2, kWaveHeight + 14);
+        g.rect(which == 0 ? x : x - 8, kWaveTop - 14, 10, 8);
+    }
+    if (state == TrackState::kPlaying || state == TrackState::kOverdubbing)
+    {
+        const uint32_t head = (uint32_t)((uint64_t)track.position.load() * kTrimUnits / length);
+        if (head >= start && head <= start + span)
+        {
+            g.colour(colour::kWhite);
+            g.rect(across(head), kWaveTop, 1, kWaveHeight);
+        }
+    }
+
+    // Start, how much plays, end.
+    char time[16], text[64];
+    seconds(trimFrames(length, from), time, sizeof(time));
+    g.colour(marker_ == 0 ? colour::kWhite : colour::kMid);
+    g.text(kFontRegular14, kEdge, kBodyTop + 20, "Start");
+    g.text(kFontLight17, kEdge, kBodyTop + 40, time);
+    seconds(trimFrames(length, to), time, sizeof(time));
+    g.colour(marker_ == 1 ? colour::kWhite : colour::kMid);
+    g.text(kFontRegular14, kEdge + kWidth, kBodyTop + 20, "End", kRight);
+    g.text(kFontLight17, kEdge + kWidth, kBodyTop + 40, time, kRight);
+    seconds(trimFrames(length, to - from), time, sizeof(time));
+    const uint32_t sixteenths = (to - from) / kGrid;
+    if ((to - from) % kGrid == 0)
+        snprintf(text, sizeof(text), "%s  (%u/16 of the loop)", time, (unsigned)sixteenths);
+    else
+        snprintf(text, sizeof(text), "%s", time);
+    g.colour(from == 0 && to == kTrimUnits ? colour::kMid : colour::kText);
+    g.text(kFontRegular14,
+           400,
+           kBodyTop + 20,
+           from == 0 && to == kTrimUnits ? "All of it plays" : "Plays",
+           kCentre);
+    g.text(kFontLight17, 400, kBodyTop + 40, text, kCentre);
+}
+
+void EditPage::labels(Ui& ui, char text[8][14], bool lit[8])
+{
+    const TrackView& track = ui.engine->track(ui.track);
+    copyLabel(text[0], "Start");
+    copyLabel(text[1], "End");
+    lit[marker_] = true;
+    copyLabel(text[2], snap_ ? "Snap 1/16" : "Snap off");
+    static const char* const kZooms[] = { "Zoom x1", "Zoom x4", "Zoom x16" };
+    copyLabel(text[3], kZooms[zoom_ % 3]);
+    copyLabel(text[5], track.state.load() == TrackState::kStopped ? "Play" : "Stop");
+    copyLabel(text[7], "Whole loop");
+}
+
+// The selected row's pads are the eight eighths of the loop: lit where it plays.
+void EditPage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    loopLeds(ui, level);
+    const uint32_t from = point(ui, ui.track, 0), to = point(ui, ui.track, 1);
+    for (int s = 0; s < 8; s++)
+    {
+        const uint32_t a = (uint32_t)s * (kTrimUnits / 8), b = a + kTrimUnits / 8;
+        level[ui.track][s] = a < to && b > from ? led::kLit : led::kDim;
+    }
+}
+} // namespace looper

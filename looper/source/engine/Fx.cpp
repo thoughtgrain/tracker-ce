@@ -57,6 +57,9 @@ void Filter::set(float cutoff, float reso, float slope)
     const float w2 = w * w;
     g_ = w * (1.0f + w2 * (0.333333f + w2 * (0.133333f + w2 * (0.0539683f + w2 * 0.0218695f))));
     k_ = 2.0f - 1.96f * reso;
+    // Resonance is a peak 1 / k_ high at the cutoff. The input comes down as it goes up, by
+    // most of that (k_ to the 3/4), so a resonant sweep is a colour and not a jump in loudness.
+    trim_ = k_ >= 1.0f ? 1.0f : sqrtf(k_) * sqrtf(sqrtf(k_));
     a1_ = 1.0f / (1.0f + g_ * (g_ + k_));
     a2_ = g_ * a1_;
     a3_ = g_ * a2_;
@@ -68,13 +71,14 @@ void Filter::process(float* left, float* right)
         return;
     float* channels[2] = { left, right };
     const int kind = low_ >= 1.0f ? 0 : (band_ >= 1.0f ? 1 : (high_ >= 1.0f ? 2 : 3));
+    const float trim = trim_;
     for (int ch = 0; ch < 2; ch++)
     {
         float ic1 = ic1_[ch], ic2 = ic2_[ch];
         float* data = channels[ch];
         for (int i = 0; i < kBlock; i++)
         {
-            const float v0 = data[i];
+            const float v0 = data[i] * trim;
             const float v3 = v0 - ic2;
             const float v1 = a1_ * ic1 + a2_ * v3;
             const float v2 = ic2 + a2_ * ic1 + a3_ * v3;

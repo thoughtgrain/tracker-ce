@@ -10,6 +10,7 @@
 #include "BrowserPage.h"
 #include "CardReels.h"
 #include "CardSource.h"
+#include "EditPage.h"
 #include "MidiLink.h"
 #include "Pages.h"
 #include "Project.h"
@@ -85,6 +86,7 @@ class App
     ScenePage scenes_;
     PerformPage perform_;
     FocusPage focus_;
+    EditPage edit_;
     Page* page_ = nullptr;
 
     // Panel events wait here for the main loop. One writer at a time: the platform reports

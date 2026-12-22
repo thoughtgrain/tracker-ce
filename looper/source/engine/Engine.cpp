@@ -1355,18 +1355,43 @@ void Engine::readTape(int index, float* left, float* right)
     const uint8_t slice = t.ring ? 0 : params_[index][kTapeSlice].load(std::memory_order_relaxed);
 
     uint32_t windowStart = 0, windowLength = t.length;
+    // Loop points: only the stretch between them plays, round and round, still following
+    // the bar clock. It's a window on the recording like a slice is, so nothing is cut out
+    // of the recording and the points can be moved back at any time.
+    bool trimmed = false;
+    if (!t.ring)
+    {
+        const uint32_t from =
+          trimFrames(t.length,
+                     trimUnits(params_[index][kTrimStart].load(std::memory_order_relaxed),
+                               params_[index][kTrimStartFine].load(std::memory_order_relaxed)));
+        const uint32_t to =
+          trimFrames(t.length,
+                     trimUnits(params_[index][kTrimEnd].load(std::memory_order_relaxed),
+                               params_[index][kTrimEndFine].load(std::memory_order_relaxed)));
+        if ((from > 0 || to < t.length) && to >= from + kTrimMinFrames)
+        {
+            trimmed = true;
+            windowStart = from;
+            windowLength = to - from;
+        }
+    }
+    const uint32_t wholeStart = windowStart, wholeLength = windowLength;
     if (slice > 0)
     {
-        uint32_t length = t.length >> slice;
+        uint32_t length = wholeLength >> slice;
         if (length < 256)
-            length = t.length < 256 ? t.length : 256;
-        if (t.sliceLength != length)
+            length = wholeLength < 256 ? wholeLength : 256;
+        if (t.sliceLength != length || t.sliceStart < wholeStart ||
+            t.sliceStart + length > wholeStart + wholeLength)
         {
             // The slice starts where the head is now, on the slice grid.
             t.sliceLength = length;
-            t.sliceStart = ((uint32_t)(t.head >> 32) / length) * length;
-            if (t.sliceStart + length > t.length)
-                t.sliceStart = t.length - length;
+            const uint32_t at = (uint32_t)(t.head >> 32);
+            const uint32_t into = at > wholeStart ? at - wholeStart : 0;
+            t.sliceStart = wholeStart + (into / length) * length;
+            if (t.sliceStart + length > wholeStart + wholeLength)
+                t.sliceStart = wholeStart + wholeLength - length;
         }
         windowStart = t.sliceStart;
         windowLength = length;
@@ -1385,7 +1410,7 @@ void Engine::readTape(int index, float* left, float* right)
         windowStart = t.stepStart;
         windowLength = length;
     }
-    const bool windowed = slice > 0 || repeat;
+    const bool windowed = slice > 0 || repeat || trimmed;
 
     if (retouch && baseLocked && t.stepEntered)
     {
@@ -1813,11 +1838,10 @@ void Engine::addGrains(int index, float mix, float* left, float* right)
             grainsActive_--;
         }
     }
-    // More overlap is more grains at once: bring the sum back to about one voice. Past four
-    // they add like a crowd does, by the square root.
-    const float level =
-      1.6f /
-      (overlap < 1.0f ? 1.0f : (overlap > 4.0f ? sqrtf(overlap) : 1.0f + (overlap - 1.0f) * 0.33f));
+    // More overlap is more grains at once: bring the sum back to about one voice.
+    // (It was 1.6 over the square root: grains taken from near the same place add up in
+    // step, not like a crowd, and a dense cloud came out several times louder than the loop.)
+    const float level = overlap < 1.0f ? 1.25f : 1.25f / (1.0f + (overlap - 1.0f) * 0.33f);
     const float dry = 1.0f - mix;
     for (int i = 0; i < kBlock; i++)
     {
@@ -1938,6 +1962,18 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         resampling = resampling || resample[index] != kFromInput;
     }
     bool mixed[kTracks] = {};
+    // Tracks with no loop that play the other loops through their own effects (Source). They
+    // hear what each loop last put out: this block's for the loops before them, the block
+    // before's for the ones after. A track fed this way isn't fed on to another, or two of
+    // them would feed each other round in a ring.
+    bool fed[kTracks] = {};
+    bool feeding = false;
+    for (int index = 0; index < activeTracks(); index++)
+    {
+        fed[index] = params_[index][kTapeLive].load(std::memory_order_relaxed) >= 2 &&
+                     tracks_[index].state == TrackState::kEmpty;
+        feeding = feeding || fed[index];
+    }
 
     for (int index = 0; index < kTracks; index++)
     {
@@ -1947,6 +1983,13 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         // itself is recorded dry, so the loop then plays through the same chain.
         const bool wantLive =
           params_[index][kTapeLive].load(std::memory_order_relaxed) != 0 && index < activeTracks();
+        // What this loop put out last block has been heard by whoever is fed from it; if
+        // it's silent this block, that's what they hear next.
+        if (feeding)
+        {
+            clearBlock(feedOutL_[index]);
+            clearBlock(feedOutR_[index]);
+        }
         t.live = false;
         if (t.state == TrackState::kLoading)
             continue;
@@ -2051,6 +2094,28 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         const int lean = lean_.load(std::memory_order_relaxed);
         const bool ringLean = index >= kTracks - lean;
         const bool grainLean = index >= 2 * kTracks - lean;
+        // The loop's two effect slots, in order. Grains are made from the tape, so they
+        // join it at once unless the other effect comes first: then they join after it.
+        const uint8_t fx1 = params_[index][kFx1Type].load(std::memory_order_relaxed);
+        // (There's one of each effect a loop: the same one twice is that one once.)
+        const uint8_t second = params_[index][kFx2Type].load(std::memory_order_relaxed);
+        const uint8_t fx2 = second == fx1 ? (uint8_t)kFxOff : second;
+        bool grainLate = fx2 == kFxGrain && fx1 != kFxOff;
+        bool ringGrains = false;
+        // A pad on the Perform page brings its effect in for as long as it's held, whether
+        // or not the loop has that effect in a slot: after the two that are.
+        const auto has = [fx1, fx2](uint8_t kind) { return fx1 == kind || fx2 == kind; };
+        const auto pad = [&t](int punch) { return (t.punched & (1 << punch)) != 0; };
+        uint8_t order[5] = { fx1, fx2 };
+        int stages = 2;
+        if (pad(kPunchFilter) && !has(kFxFilter))
+            order[stages++] = kFxFilter;
+        if (pad(kPunchCrush) && !has(kFxLofi))
+            order[stages++] = kFxLofi;
+        if (pad(kPunchDrive) && !has(kFxColor))
+            order[stages++] = kFxColor;
+        const float grainMix =
+          (has(kFxGrain) || pad(kPunchGrain)) && !grainLean ? value(index, kGrainMix) : 0.0f;
         float l[kBlock], r[kBlock];
         if (unrecorded)
         {
@@ -2061,14 +2126,40 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
               1 << kPunchRepeat | 1 << kPunchPitch | 1 << kPunchWow | 1 << kPunchGrain;
             bool fromRing = false;
             uint32_t readRingAt = 0;
+            // What a live track plays: the input, or the other loops, or both.
+            float feedL[kBlock], feedR[kBlock];
+            const float *srcL = inL, *srcR = inR;
             if (wantLive && t.state == TrackState::kEmpty)
             {
-                writeRing(t, inL, inR);
+                if (fed[index])
+                {
+                    const bool withInput =
+                      params_[index][kTapeLive].load(std::memory_order_relaxed) == 3;
+                    for (int i = 0; i < kBlock; i++)
+                    {
+                        feedL[i] = withInput ? inL[i] : 0.0f;
+                        feedR[i] = withInput ? inR[i] : 0.0f;
+                    }
+                    for (int other = 0; other < kTracks; other++)
+                    {
+                        if (other == index || fed[other])
+                            continue;
+                        for (int i = 0; i < kBlock; i++)
+                        {
+                            feedL[i] += feedOutL_[other][i];
+                            feedR[i] += feedOutR_[other][i];
+                        }
+                    }
+                    srcL = feedL;
+                    srcR = feedR;
+                }
+                writeRing(t, srcL, srcR);
                 const bool held = (t.punched & kTapePunches) != 0;
                 const bool grains = t.grainsActive != 0;
                 // One block more than the pad is held puts the head back on the input, and
                 // grains are left to finish.
-                fromRing = held || t.ringHeld || grains;
+                // (Grains need a tape to be taken from: with them turned up, the ring is it.)
+                fromRing = held || t.ringHeld || grains || grainMix > 0.0f;
                 t.ringHeld = held;
                 readRingAt = t.ringPos;
                 // (Off the bar, the ring keeps its own time.)
@@ -2091,7 +2182,10 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 readDirection(index);
                 readStep(index);
                 readTape(index, l, r);
-                addGrains(index, grainLean ? 0.0f : value(index, kGrainMix), l, r);
+                // (The ring is only a loop for these few lines, so its grains are made here
+                // whichever slot they're in.)
+                addGrains(index, grainMix, l, r);
+                ringGrains = true;
                 t.ring = false;
                 t.length = t.position = 0;
                 t.playGain = 0.0f;
@@ -2102,8 +2196,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 // Where the ring's head would be, so the first block read from it is seamless.
                 t.head = (int64_t)t.ringPos << 32; // (already moved on to the next block)
                 t.declick = 0;
-                memcpy(l, inL, sizeof(l));
-                memcpy(r, inR, sizeof(r));
+                memcpy(l, srcL, sizeof(l));
+                memcpy(r, srcR, sizeof(r));
             }
             // Faded in and out as Live is switched.
             const float step = ((wantLive ? 1.0f : 0.0f) - t.liveGain) * (1.0f / kBlock);
@@ -2120,7 +2214,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             readDirection(index);
             readStep(index);
             readTape(index, l, r);
-            addGrains(index, grainLean ? 0.0f : value(index, kGrainMix), l, r);
+            if (!grainLate)
+                addGrains(index, grainMix, l, r);
         }
 
         if (t.tapeFollow)
@@ -2139,37 +2234,118 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         }
 
         const bool silent = !unrecorded && t.playGain <= 0.0f && t.lastL == 0.0f && t.lastR == 0.0f;
+        // Grains after the other effect still have to run out when the loop has gone quiet.
+        if (silent && grainLate && !ringGrains)
+            addGrains(index, grainMix, l, r);
         if (!silent)
         {
-            const float cutoff = value(index, kFilterCutoff);
-            // Mode picks low, band or high; Slope bends on from there, all the way either way.
-            const float slope =
-              clampf(0.5f * (float)params_[index][kFilterMode].load(std::memory_order_relaxed) +
-                       (value(index, kFilterSlope) - 0.5f) * 2.0f,
-                     0.0f,
-                     1.0f);
-            t.resonators.limit(ringBands_.load(std::memory_order_relaxed));
-            t.resonators.set(ringLean ? 0.0f : value(index, kFilterRing),
-                             value(index, kFilterDecay),
-                             (int)params_[index][kFilterPitch].load(std::memory_order_relaxed) - 24,
-                             params_[index][kFilterScale].load(std::memory_order_relaxed),
-                             cutoff,
-                             slope,
-                             value(index, kFilterTilt) * 2.0f - 1.0f,
-                             value(index, kFilterWaves),
-                             value(index, kFilterNoise),
-                             value(index, kFilterRate));
-            t.resonators.feed(l, r);
-            t.filter.set(cutoff, value(index, kFilterReso), slope);
-            t.filter.process(l, r);
-            t.resonators.process(l, r);
-            t.color.set(
-              value(index, kColorDrive), value(index, kColorCrush), value(index, kColorTilt));
-            t.color.setMore(value(index, kColorCompress),
-                            value(index, kColorNoise),
-                            value(index, kColorNoiseDecay),
-                            value(index, kColorNoiseTone));
-            t.color.process(l, r);
+            for (int slot = 0; slot < stages; slot++)
+            {
+                const uint8_t kind = order[slot];
+                if (kind == kFxGrain)
+                {
+                    if (grainLate && !ringGrains)
+                        addGrains(index, grainMix, l, r);
+                    continue;
+                }
+                if (kind == kFxColor)
+                {
+                    t.color.set(value(index, kColorDrive), 0.0f, value(index, kColorTilt));
+                    t.color.setMore(value(index, kColorCompress), 0.0f, 0.0f, 0.5f);
+                    t.color.process(l, r);
+                    continue;
+                }
+                if (kind == kFxLofi)
+                {
+                    t.lofi.set(0.0f, value(index, kColorCrush), 0.5f);
+                    t.lofi.setMore(0.0f,
+                                   value(index, kColorNoise),
+                                   value(index, kColorNoiseDecay),
+                                   value(index, kColorNoiseTone));
+                    t.lofi.process(l, r);
+                    continue;
+                }
+                if (kind == kFxTrem)
+                {
+                    const float depth = value(index, kTremDepth);
+                    if (depth <= 0.001f && t.tremL > 0.999f && t.tremR > 0.999f)
+                        continue;
+                    // In step with the bar while there is one; at two seconds a bar without.
+                    const uint32_t bar = barFrames_ > 0 ? barFrames_ : 88235u;
+                    const float cycles =
+                      (float)(1u << (params_[index][kTremRate].load(std::memory_order_relaxed) %
+                                     6));
+                    const float step = cycles / (float)bar;
+                    if (running_ && barFrames_ > 0)
+                    {
+                        const float at = (float)barPosition_ * step;
+                        t.tremPhase = at - (float)(uint32_t)at;
+                    }
+                    const uint8_t shape =
+                      params_[index][kTremShape].load(std::memory_order_relaxed) & 3;
+                    const float apart = value(index, kTremWidth) * 0.5f;
+                    float phase = t.tremPhase, gainL = t.tremL, gainR = t.tremR;
+                    for (int i = 0; i < kBlock; i++)
+                    {
+                        float sides[2];
+                        for (int side = 0; side < 2; side++)
+                        {
+                            float p = phase + (side ? apart : 0.0f);
+                            p = p >= 1.0f ? p - 1.0f : p;
+                            const float open =
+                              shape == 0 ? 0.5f + 0.5f * parabolaSine(p + 0.25f >= 1.0f ? p - 0.75f
+                                                                                        : p + 0.25f)
+                                         : (shape == 1 ? (p < 0.5f ? 1.0f : 0.0f)
+                                                       : (shape == 2 ? 1.0f - p : p));
+                            sides[side] = 1.0f - depth * (1.0f - open);
+                        }
+                        // A millisecond of glide, so a gate or a ramp's edge doesn't click.
+                        gainL += (sides[0] - gainL) * 0.02f;
+                        gainR += (sides[1] - gainR) * 0.02f;
+                        l[i] *= gainL;
+                        r[i] *= gainR;
+                        phase += step;
+                        phase = phase >= 1.0f ? phase - 1.0f : phase;
+                    }
+                    t.tremPhase = phase;
+                    t.tremL = gainL;
+                    t.tremR = gainR;
+                    continue;
+                }
+                if (kind != kFxFilter && kind != kFxRing)
+                    continue;
+                // The resonators take which of them are fed from the filter's cutoff when the
+                // filter is the loop's other effect; on their own all eight are fed.
+                const bool both =
+                  fx1 + fx2 == kFxFilter + kFxRing && (fx1 == kFxFilter || fx2 == kFxFilter);
+                const float cutoff = kind == kFxRing && !both ? 1.0f : value(index, kFilterCutoff);
+                // Mode picks low, band or high; Slope bends on from there, all the way either way.
+                const float slope =
+                  clampf(0.5f * (float)params_[index][kFilterMode].load(std::memory_order_relaxed) +
+                           (value(index, kFilterSlope) - 0.5f) * 2.0f,
+                         0.0f,
+                         1.0f);
+                if (kind == kFxFilter)
+                {
+                    t.filter.set(cutoff, value(index, kFilterReso), slope);
+                    t.filter.process(l, r);
+                    continue;
+                }
+                t.resonators.limit(ringBands_.load(std::memory_order_relaxed));
+                t.resonators.set(ringLean ? 0.0f : value(index, kFilterRing),
+                                 value(index, kFilterDecay),
+                                 (int)params_[index][kFilterPitch].load(std::memory_order_relaxed) -
+                                   24,
+                                 params_[index][kFilterScale].load(std::memory_order_relaxed),
+                                 cutoff,
+                                 slope,
+                                 value(index, kFilterTilt) * 2.0f - 1.0f,
+                                 value(index, kFilterWaves),
+                                 value(index, kFilterNoise),
+                                 value(index, kFilterRate));
+                t.resonators.feed(l, r);
+                t.resonators.process(l, r);
+            }
 
             // Level 80 is unity; the pan is a balance, so the centre loses nothing.
             const float level = value(index, kLevel);
@@ -2199,6 +2375,13 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 {
                     ownL_[index][i] = a;
                     ownR_[index][i] = b;
+                }
+                // After the loop's effects and before its Level: a loop turned right down
+                // is then heard only through the track it feeds.
+                if (feeding)
+                {
+                    feedOutL_[index][i] = t.muted ? 0.0f : l[i];
+                    feedOutR_[index][i] = t.muted ? 0.0f : r[i];
                 }
                 t.modSend += stepMod;
                 sendL[i] += a * t.send;

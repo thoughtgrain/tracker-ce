@@ -16,6 +16,7 @@ class StepsPage final : public Page
     void init(HomePage* home) { home_ = home; }
     const char* title() const override;
     void show(Lane lane) { lane_ = lane; }
+    Lane lane() const { return lane_; }
     bool key(Ui&, int index, bool down) override;
     bool button(Ui&, Button, bool down) override;
     bool encoder(Ui&, int delta) override;

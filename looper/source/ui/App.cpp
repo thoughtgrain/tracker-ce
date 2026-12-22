@@ -62,6 +62,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     home_.init(scratch);
     steps_.init(&home_);
     focus_.init(&home_);
+    edit_.init(&home_);
 
     ui_.engine = &engine_;
     ui_.gfx = &gfx_;
@@ -457,29 +458,34 @@ void App::handleButton(Button button, bool down)
     {
         // Pattern is the loops; pressed again it's the selected loop on its own, and back.
         case kBtnPattern: show(page_ == &home_ ? static_cast<Page*>(&focus_) : &home_); break;
-        case kBtnSampleEdit: show(&focus_); break;
-        case kBtnParams:
-            // Walks the chain, device by device.
-            if (page_ == &chain_)
-                chain_.show(chainStep(chain_.device(), 1));
-            show(&chain_);
-            break;
+        // S.Edit is the loop editor: the loop points.
+        case kBtnSampleEdit: show(&edit_); break;
+        // Instrument parameters: the echo and reverb every loop sends to, then the shared
+        // modulation effect.
+        case kBtnParams: show(page_ == &space_ ? &mod_ : &space_); break;
         // The three keys a tracker writes a row with write on the loop's steps here.
+        // Note is the loop's steps: notes first, and pressed again the two lanes of step
+        // effects.
         case kBtnNote:
-            steps_.show(kLaneNote);
+            steps_.show(page_ == &steps_ ? (Lane)((steps_.lane() + 1) % kLanes) : kLaneNote);
             show(&steps_);
             break;
+        // Instrument: how the loop itself plays (speed, direction, slices), then its
+        // modulators.
         case kBtnInstr:
-            chain_.show(kDevGrain);
+            chain_.show(page_ == &chain_ && chain_.device() == kDevTape && !chain_.onFx()
+                          ? kDevMotion
+                          : kDevTape);
             show(&chain_);
             break;
+        // The loop's two effects, in the order it runs through them.
         case kBtnFx1:
-            steps_.show(kLaneFx1);
-            show(&steps_);
+            chain_.showFx(ui_, 0, page_ == &chain_);
+            show(&chain_);
             break;
         case kBtnFx2:
-            steps_.show(kLaneFx2);
-            show(&steps_);
+            chain_.showFx(ui_, 1, page_ == &chain_);
+            show(&chain_);
             break;
         case kBtnSong: show(&scenes_); break;
         case kBtnMaster:

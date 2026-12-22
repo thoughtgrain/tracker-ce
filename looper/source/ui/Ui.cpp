@@ -158,7 +158,12 @@ void formatParam(Param id, int value, char* out, int size)
             snprintf(out, size, "%s", kFrom[value % 3]);
             break;
         }
-        case kTapeLive: snprintf(out, size, "%s", value ? "Live" : "Loop"); break;
+        case kTapeLive:
+        {
+            static const char* const kSources[] = { "Loop", "Input", "Loops", "Both" };
+            snprintf(out, size, "%s", kSources[value & 3]);
+            break;
+        }
         case kTapeSlice: snprintf(out, size, "%s", kSlices[value % 6]); break;
         case kGrainPitch:
         case kFilterPitch: snprintf(out, size, "%+d st", value - 24); break;
@@ -173,6 +178,20 @@ void formatParam(Param id, int value, char* out, int size)
             break;
         }
         case kFilterMode: snprintf(out, size, "%s", kModes[value % 3]); break;
+        case kFx1Type:
+        case kFx2Type: snprintf(out, size, "%s", kFxNames[value % kFxKindCount]); break;
+        case kTremRate:
+        {
+            static const char* const kRates[] = { "1 bar", "1/2", "1/4", "1/8", "1/16", "1/32" };
+            snprintf(out, size, "%s", kRates[value % 6]);
+            break;
+        }
+        case kTremShape:
+        {
+            static const char* const kShapes[] = { "Sine", "Gate", "Pluck", "Swell" };
+            snprintf(out, size, "%s", kShapes[value & 3]);
+            break;
+        }
         case kEchoTime: snprintf(out, size, "%s", kTimes[value & 7]); break;
         case kMotionShape:
         {
@@ -218,11 +237,21 @@ void chainActivity(const uint8_t* p, bool active[6])
 {
     active[0] = p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0 ||
                 p[kTapeWow] != 0 || p[kTapeDirection] != kDirForward;
+    // Only what's in one of the loop's two slots can be doing anything.
+    const auto in = [p](uint8_t kind) { return p[kFx1Type] == kind || p[kFx2Type] == kind; };
     active[1] = p[kGrainMix] != 0;
     active[2] = p[kFilterCutoff] != 100 || p[kFilterReso] != 0 || p[kFilterMode] != 0 ||
                 p[kFilterRing] != 0 || p[kFilterSlope] != 50;
     active[3] = p[kColorDrive] != 0 || p[kColorCrush] != 0 || p[kColorTilt] != 50 ||
                 p[kColorCompress] != 0 || p[kColorNoise] != 0;
+    active[1] = active[1] && in(kFxGrain);
+    active[2] = (in(kFxFilter) && (p[kFilterCutoff] != 100 || p[kFilterReso] != 0 ||
+                                   p[kFilterMode] != 0 || p[kFilterSlope] != 50)) ||
+                (in(kFxRing) && p[kFilterRing] != 0);
+    active[3] =
+      (in(kFxColor) && (p[kColorDrive] != 0 || p[kColorTilt] != 50 || p[kColorCompress] != 0)) ||
+      (in(kFxLofi) && (p[kColorCrush] != 0 || p[kColorNoise] != 0)) ||
+      (in(kFxTrem) && p[kTremDepth] != 0);
     active[4] = p[kEchoMix] != 0;
     active[5] = false; // the modulators' links aren't knobs: Ui::modLinks() knows
 }

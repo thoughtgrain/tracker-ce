@@ -75,6 +75,7 @@ class Filter
 
   private:
     float g_ = 0.0f, k_ = 2.0f;
+    float trim_ = 1.0f;
     float a1_ = 0.0f, a2_ = 0.0f, a3_ = 0.0f;
     float ic1_[2] = {}, ic2_[2] = {};
     float low_ = 1.0f, band_ = 0.0f, high_ = 0.0f;
