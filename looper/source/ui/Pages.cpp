@@ -1289,6 +1289,41 @@ void ChainPage::draw(Ui& ui)
     }
     if (device_ == kDevMotion && !off)
         drawLinks(ui, top, height);
+    if (device_ == kDevMix && fx_ < 0)
+    {
+        // The desk: all four loops side by side in the room the knobs leave, so one loop's
+        // fader is set against the other three. A dark track per loop, how loud it is now
+        // rising in it, and a mark across it where its Level is set.
+        constexpr int kDesk = 512, kStrip = 36, kGap = 9;
+        const int tall = height - 44;
+        char number[2] = { '1', 0 };
+        for (int t = 0; t < ui.trackCount(); t++)
+        {
+            const TrackView& view = ui.engine->track(t);
+            const int x = kDesk + t * (kStrip + kGap), y = top + 8;
+            const bool muted = view.muted.load();
+            g.colour(colour::kPanel);
+            g.rect(x, y, kStrip, tall);
+            const int loud = view.level.load() * tall / 255;
+            if (loud > 0)
+            {
+                g.colour(muted ? colour::kDim
+                               : (loud > tall * 15 / 16 ? colour::kRed : colour::kText));
+                g.rect(x + 12, y + tall - loud, kStrip - 24, loud);
+            }
+            const int fader = ui.params[t][kLevel] * (tall - 3) / kParams[kLevel].max;
+            g.colour(muted ? colour::kMid : colour::kWhite);
+            g.rect(x, y + tall - 3 - fader, kStrip, 3);
+            number[0] = (char)('1' + t);
+            g.colour(t == ui.track ? colour::kWhite : colour::kText);
+            g.text(kFontRegular14, x + kStrip / 2, y + tall + 8, number, kCentre);
+            if (muted)
+            {
+                g.colour(colour::kAmber);
+                g.text(kFontRegular12, x + kStrip / 2, y + tall + 24, "M", kCentre);
+            }
+        }
+    }
 
     // The loops: number, what each is doing, and a line for how loud it is right now, so the
     // page isn't deaf to what the knobs do.

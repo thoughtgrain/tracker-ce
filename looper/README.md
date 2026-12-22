@@ -175,6 +175,8 @@ A new loop starts with Filter in FX 1 and Grain in FX 2. The rules:
 
 **Loudness.** Two things were fixed at the source. A resonant filter now turns its input down as resonance goes up, so the peak stays near where the dry signal was. The grain cloud's level is scaled by how many grains overlap. And the output stage no longer distorts everything a little: it's untouched up to 0.8 of full scale and only bends above that.
 
+**The Mix page is a small desk.** Beside the selected loop's knobs it draws all four loops as strips: how loud each is right now, a mark where its Level is set, and an M when it's muted. I added it because setting one fader without seeing the other three is guessing. It costs four rectangles a frame.
+
 ### Presets
 
 Every effect has eight starting points. Press the Effect column's key on an FX page and the foot of the page lists them; **pads 5–12 on a loop's row put that preset on that loop**. A preset first puts the effect's knobs back where they start, then moves the few it cares about, so going from one to another never leaves a stray knob behind. The first of each is the effect doing nothing (Open, Dry, Clean, Off).
