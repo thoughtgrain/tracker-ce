@@ -72,6 +72,10 @@ struct EngineView
     std::atomic<uint8_t> scene{ kNoScene };        // the scene last stored or launched
     std::atomic<uint8_t> scenePending{ kNoScene }; // waiting for the bar line
     std::atomic<uint8_t> grains{ 0 };              // grains sounding now, all loops together
+    // Each grain of the pool as the Grain page draws it: 0xFF in the top byte for one that
+    // isn't sounding, else the loop it belongs to; then where in that loop it is reading
+    // (0..255), how far through its own life it is (0..255), and its place left to right.
+    std::atomic<uint32_t> grainMarks[kGrainPool];
 };
 
 // A scene: everything about the four tracks except their audio. Written by the audio side when

@@ -2365,6 +2365,27 @@ uint32_t Engine::previewWrite(const int16_t* frames, uint32_t count)
 void Engine::publish()
 {
     view_.grains.store((uint8_t)grainsActive_, std::memory_order_relaxed);
+    for (int n = 0; n < kGrainPool; n++)
+    {
+        const Grain& grain = grains_[n];
+        uint32_t mark = 0xFF000000u;
+        if (grain.owner >= 0 && grain.length != 0)
+        {
+            const Track& t = tracks_[grain.owner];
+            const uint32_t loop = t.length != 0 ? t.length : t.ringLength;
+            if (loop != 0)
+            {
+                const uint32_t at = (uint32_t)((uint64_t)(grain.at >> 32) % loop);
+                const uint32_t x = (uint32_t)((float)at / (float)loop * 255.0f);
+                const uint32_t life = (uint32_t)((float)grain.age / (float)grain.length * 255.0f);
+                const float side = grain.panL + grain.panR;
+                const uint32_t pan = side > 0.0f ? (uint32_t)(grain.panR / side * 255.0f) : 128u;
+                mark = (uint32_t)grain.owner << 24 | (x & 255u) << 16 |
+                       (life > 255u ? 255u : life) << 8 | (pan > 255u ? 255u : pan);
+            }
+        }
+        view_.grainMarks[n].store(mark, std::memory_order_relaxed);
+    }
     for (int i = 0; i < kTracks; i++)
     {
         Track& t = tracks_[i];

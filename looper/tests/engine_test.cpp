@@ -1585,6 +1585,38 @@ void testEchoAndMotion()
            quick,
            slow);
     CHECK(quick < 3 && slow > 10);
+
+    // The grain marks the Grain page draws: with grains on loop 1 there are marks, all
+    // loop 1's, spread along the loop; with the mix back at nothing they go.
+    rig.press(Engine::kSetParam, 0, kMotionDepth, 0);
+    rig.press(Engine::kSetParam, 0, kGrainMix, 80);
+    rig.press(Engine::kSetParam, 0, kGrainDensity, 100);
+    rig.press(Engine::kSetParam, 0, kGrainSpread, 80);
+    rig.run(400);
+    int marks = 0, others = 0, nearest = 255, furthest = 0;
+    for (int n = 0; n < kGrainPool; n++)
+    {
+        const uint32_t mark = rig.engine->view().grainMarks[n].load();
+        if (mark >> 24 == 0xFF)
+            continue;
+        marks += mark >> 24 == 0 ? 1 : 0;
+        others += mark >> 24 != 0 ? 1 : 0;
+        const int x = (int)((mark >> 16) & 255);
+        nearest = x < nearest ? x : nearest;
+        furthest = x > furthest ? x : furthest;
+    }
+    printf("  grain marks: %d on loop 1, %d elsewhere, from %d to %d of 255 along the loop\n",
+           marks,
+           others,
+           nearest,
+           furthest);
+    CHECK(marks >= 4 && others == 0 && furthest - nearest > 40);
+    rig.press(Engine::kSetParam, 0, kGrainMix, 0);
+    rig.run(400);
+    marks = 0;
+    for (int n = 0; n < kGrainPool; n++)
+        marks += rig.engine->view().grainMarks[n].load() >> 24 != 0xFF ? 1 : 0;
+    CHECK(marks == 0);
 }
 
 void testMod()

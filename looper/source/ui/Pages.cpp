@@ -739,7 +739,8 @@ void ChainPage::draw(Ui& ui)
     const int count = columns(list);
     // Motion gives the top of its page to a picture of what it's doing.
     constexpr int kScope = 96;
-    const int scope = device_ == kDevMotion ? kScope : 0;
+    const bool grainPage = device_ == kDevGrain || device_ == kDevGrain2;
+    const int scope = device_ == kDevMotion || grainPage ? kScope : 0;
     const int top = kBodyTop + 36 + scope, height = 356 - scope;
     const bool off = ui.track >= ui.trackCount();
 
@@ -820,7 +821,12 @@ void ChainPage::draw(Ui& ui)
     }
 
     if (scope != 0 && !off)
-        drawMotion(ui, top - scope, scope - 6);
+    {
+        if (grainPage)
+            drawGrains(ui, top - scope, scope - 6);
+        else
+            drawMotion(ui, top - scope, scope - 6);
+    }
 
     // The loops: number, what each is doing, and a line for how loud it is right now, so the
     // page isn't deaf to what the knobs do.
@@ -952,6 +958,62 @@ void ChainPage::drawMotion(Ui& ui, int top, int height)
                kLeft + 8,
                top + height - 18,
                p[kMotionDepth] == 0 ? "Depth is 0: nothing moves" : "No target: nothing moves");
+}
+
+// Where the grains are, across the top of the Grain pages. The loop is laid out left to
+// right as a faint outline of its loudness, with the tape head as a line. Every grain this
+// loop has sounding is a mark where it's reading from: up the strip is the right-hand side
+// of the stereo, down is the left, and the mark is tall in the middle of the grain's life
+// and short at its ends, so a cloud flickers the way it sounds.
+void ChainPage::drawGrains(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    const Engine& engine = *ui.engine;
+    const TrackView& view = engine.track(ui.track);
+    constexpr int kLeft = 8, kWidth = 684, kBars = 114;
+    const int middle = top + height / 2;
+
+    g.colour(colour::kPanel);
+    g.rect(kLeft, top, kWidth, height);
+
+    const uint32_t length = view.length.load();
+    const uint32_t cells = length >> Engine::kPeakShift;
+    if (cells != 0)
+    {
+        const uint8_t* peaks = engine.peaks(ui.track);
+        g.colour(colour::kDim);
+        for (int i = 0; i < kBars; i++)
+        {
+            const int tall = 2 + peaks[(uint32_t)i * cells / kBars] * (height - 16) / 255;
+            g.rect(kLeft + i * 6 + 1, middle - tall / 2, 4, tall);
+        }
+        g.colour(colour::kMid);
+        g.rect(kLeft + (int)((uint64_t)(view.position.load() % length) * (kWidth - 1) / length),
+               top + 2,
+               1,
+               height - 4);
+    }
+
+    int mine = 0;
+    g.colour(colour::kWhite);
+    for (int n = 0; n < kGrainPool; n++)
+    {
+        const uint32_t mark = engine.view().grainMarks[n].load(std::memory_order_relaxed);
+        if ((int)(mark >> 24) != ui.track)
+            continue;
+        mine++;
+        const int x = kLeft + (int)((mark >> 16) & 255u) * (kWidth - 4) / 255;
+        const int life = (int)((mark >> 8) & 255u);
+        const int tall = 3 + (life < 128 ? life : 255 - life) * 12 / 128;
+        const int y = top + height - 9 - (int)(mark & 255u) * (height - 18) / 255;
+        g.rect(x, y - tall / 2, 3, tall);
+    }
+    char text[24];
+    snprintf(text, sizeof(text), "%d of %d grains", mine, (int)ui.params[ui.track][kGrainCount]);
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kLeft + kWidth - 8, top + 4, text, kRight);
+    if (ui.params[ui.track][kGrainMix] == 0)
+        g.text(kFontRegular12, kLeft + 8, top + 4, "Mix is 0: no grains");
 }
 
 void ChainPage::labels(Ui&, char text[8][14], bool lit[8])
