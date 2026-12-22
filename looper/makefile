@@ -5,7 +5,7 @@
 #   make cost      estimate the audio load on the original Tracker: the engine's ARM code in a
 #                  Cortex-M4 emulator (tools/cost; needs the toolchain and pip's unicorn,
 #                  capstone and pyelftools)
-#   make device    the firmware image for the original Tracker: build-device/TrackerLooper_<version>.ptf
+#   make device    the firmware image for the original Tracker: build-device/PolyendTracker_Looper_<version>.ptf
 #                  needs the GNU Arm toolchain 10.3-2021.10: TOOLCHAIN=/path/to/bin/arm-none-eabi-
 #
 # The device image is platforms/mk66, unchanged, linked against the looper where it normally
@@ -77,9 +77,9 @@ $(LIB_DIR)/libTracker.a: $(LOOPER_OBJS) $(CORE_OBJS)
 device: $(LIB_DIR)/libTracker.a
 	$(MAKE) -C $(ROOT)/platforms/mk66 PRODUCT=ORIGINAL TOOLCHAIN=$(TOOLCHAIN) \
 	  TRACKER_DIR=../../looper/$(DEV)/tracker BUILD_DIR=../../looper/$(DEV)/platform \
-	  TARGET=TrackerLooper TARGET_POSTFIX=$(VERSION)
-	cp $(DEV)/platform/TrackerLooper_$(VERSION).ptf $(DEV)/
-	@ls -l $(DEV)/TrackerLooper_$(VERSION).ptf
+	  TARGET=PolyendTracker_Looper TARGET_POSTFIX=$(VERSION)
+	cp $(DEV)/platform/PolyendTracker_Looper_$(VERSION).ptf $(DEV)/
+	@ls -l $(DEV)/PolyendTracker_Looper_$(VERSION).ptf
 
 clean:
 	rm -rf build-test build-device host/build host/build-window host/build-debug
