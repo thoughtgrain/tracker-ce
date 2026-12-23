@@ -29,7 +29,7 @@ The simulated hardware is the Tracker+ board (that's what `platforms/host` model
 4. **Latency.** Input page → Latency moves overdubs earlier by the codec's round trip. It's 0 until someone measures it.
 0. **Sound at all.** The first flash booted and was silent on every output: the platform holds the output stage off at start-up and the looper never switched it on. It does now (`LooperMain.cpp`). The simulator couldn't catch this, because its WAV capture doesn't go through that switch.
 0. **Sound, second try.** With the output stage on there was hiss and nothing else. The looper had pointed the codec's converter at its built-in processor without enabling the processor. It now sets the routing with the same call the tracker firmware uses.
-0. **Power.** Hold the power button for a second and a half to switch off. An earlier build locked up when the button was pressed and then couldn't be switched off at all: the platform calls the firmware's power-button handler without checking there is one, and the looper hadn't set one.
+0. **Power.** Hold the power button for a second and a half to switch off. An earlier build locked up when the button was pressed and then couldn't be switched off at all: the platform calls the firmware's power-button handler without checking there is one, and the looper hadn't set one. Check the pads go dark too: the platform's own lights-out only re-sends the brightness each pad already has, so the looper now puts every pad out itself a quarter of a second before it cuts the power.
 5. **Input level.** The Input knob (Input page) is unity at 50. Below that it turns the input down; above it, it raises the codec's own input gain in sixteen steps, up to +22.5 dB at 100. The first time on a real Tracker the radio was very quiet at 50, which is why the top half does that now.
 
 ### An estimate before anyone flashes it
@@ -103,20 +103,22 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | FX1 / FX2 | The loop's two effect slots (see Two effects a loop). Pressed again: the effect's second page, if it has one. Shift + either: the two effects change places. The keys do what's printed on them: the tracker firmware numbers these two the other way round |
 | Song | Scenes. Pressed again: the Song page, which plays scenes in a list |
 | Perform | Play the loops: a column of pads is an effect, its pads are values, and each column is pointed at the loops it acts on (see Perform) |
-| Instr | Tape: speed, slice, wow, and what an empty track plays. Pressed again: Motion, the loop's modulators |
-| Master | Mix (with Mute and Solo for the loop), then Space, then Mod and master level |
-| Params | Space: the echo and reverb every loop sends to. Pressed again: Mod |
+| Instr | The loop's strip: level, pan, and its sends to the shared echo, reverb and Mod, with Mute and Solo. Where the tracker firmware keeps an instrument's volume, panning and sends |
+| Master | What all four loops share: Echo, then Space (the reverb), then Mod (or Clouds). The master level is key 8 on every one of them |
+| Params | Motion: the loop's four modulators, and what each one moves |
 | S.Rec | Input: source, gain, monitoring, metronome, tempo, latency. Pressed again: MIDI |
-| S.Play | Solo: the selected loop on its own. Again: everything back |
+| S.Play | Tape: how the loop plays. Speed, slice, wow, direction, and what an empty loop plays. Shift + S.Play: solo the selected loop |
 | Insert | What Rec records into the selected loop: the input, the other loops (a bounce), or both |
 | File | Projects: 32 slots. New starts a clean project: loops, names, effects, modulators, step locks, scenes, song, tempo, echo, reverb, Mod and Morph all go back to how they start. Only the machine's own settings stay (input, monitor, latency, MIDI, loop count), and what's saved on the card is untouched; Samples opens the browser; USB turns the Tracker into a card reader; Templates sets up all four loops in one go |
 | Config | System: card test, memory, shortcuts to MIDI and Input, the way back to the tracker firmware |
 
 S.Load is the sample browser (below). Every key on the panel has a job, and no key answers with "later".
 
+**The keys follow the order a loop gets built in.** The middle row first, left to right: S.Load gets a sound in, S.Play sets how it plays, S.Edit trims and names it, S.Rec is the input for recording your own. Then the row above: Note sequences it, Instr sets its level and sends, FX1 and FX2 shape it. After that it's the song: Params for movement, Master for the shared echo and reverb, Song for scenes, Perform for playing it. I moved three pages to make that true: Tape used to be on Instr, the loop's level and sends on Master, and the modulators behind a second press of Instr, which meant setting a send took a trip to Master and back.
+
 Pad lights mean one thing each: off is nothing there, dim is there and idle, lit is on, bright is happening now, blinking is waiting for the bar line.
 
-**The first loop sets the bar.** With the metronome off, whatever you record becomes 1, 2, 4… bars at a playable tempo. With it on, you get a one-bar count-in and whole-bar takes at the tempo you set. Every later take is rounded to the nearest whole bar and keeps recording up to the bar line if you press early, so loops can't drift: there is one clock, and a loop's position is derived from it.
+**The first loop sets the bar.** With the metronome off, whatever you record becomes 1, 2, 4… bars at a playable tempo. A sample loaded as the first loop is measured the same way: a four-second break is two bars at 120, not one at 60. With it on, you get a one-bar count-in and whole-bar takes at the tempo you set. Every later take is rounded to the nearest whole bar and keeps recording up to the bar line if you press early, so loops can't drift: there is one clock, and a loop's position is derived from it.
 
 ## USB: samples and firmware without taking the card out
 
@@ -179,6 +181,18 @@ A new loop starts with Filter in FX 1 and Grain in FX 2. The rules:
 **Loudness.** Two things were fixed at the source. A resonant filter now turns its input down as resonance goes up, so the peak stays near where the dry signal was. The grain cloud's level is scaled by how many grains overlap. And the output stage no longer distorts everything a little: it's untouched up to 0.8 of full scale and only bends above that.
 
 **The Mix page is a small desk.** Beside the selected loop's knobs it draws all four loops as strips: how loud each is right now, a mark where its Level is set, and an M when it's muted. I added it because setting one fader without seeing the other three is guessing. It costs four rectangles a frame.
+
+### A picture for every effect
+
+Every effect page has a picture across the top, the empty slot included, so the knobs sit at the same height whichever effect is showing and nothing jumps when I swap one for another. What each shows:
+
+- **Off**: the loop's waveform, untouched.
+- **Filter**: the response curve, 30 Hz to 18 kHz.
+- **Grain**: the loop's real waveform (the same picture the Loops page draws, measured from the samples) with the play head and a mark for every grain sounding, placed on the bit of the loop it was cut from.
+- **Drive, Lo-fi, Fold**: two cycles of a sine going in, dim, and what comes out, in white, worked out with the same sums the effect uses.
+- **Resonator**: its eight strings as lines where they're tuned, taller for louder.
+- **Tremolo**: one bar of loudness for each side.
+- **Chorus**: how far behind the loop each voice is as its sweep goes round.
 
 ### Chorus
 
@@ -250,7 +264,34 @@ Loops and Both are what make a track a bus. Set loop 4 to Loops, put Grain on it
 
 **Smear** (the last knob on that page) sends the grains, and only the grains, through a diffuser: two all-pass filters a side, one after the other. An all-pass keeps every frequency as loud as it was and changes when each one arrives, so a grain's hard edge turns into a breath and a dense cloud turns into something close to a reverb tail. It sits before the grains join the loop, so the loop underneath stays sharp.
 
-Both come from Mutable Instruments' Clouds as ideas. I looked at what a port of Clouds itself would take, since Retrack carries one. Retrack runs it as a single send effect for the whole instrument: Clouds' granular player and diffuser at its own 32 kHz, capped at 12 grains, around a 512 KB record buffer, resampled on the way in and out. Clouds is MIT-licensed, so it could be ported here from Mutable Instruments' own source, but the buffer would come out of loop memory (about three seconds of it) and a second grain engine would sit beside the four the loops already have. The per-loop engine already had Clouds' Position (Play grains), Size, Pitch, Density and Texture (Contour); Freeze and the diffuser were the two pieces missing, so I built those here instead: a loop each, 1.5 KB a loop. Smear isn't free: by `make cost`, four loops of grains go from 42 % of a block to 58 % with it on all four, about 4 % a loop. My first version was three stages in floats and cost 7 % a loop, which is why it's two stages of integer maths now. With Smear at 0 it costs nothing.
+Both come from Mutable Instruments' Clouds as ideas, and they stay: they're a loop's own, and cheap.
+
+### Clouds itself, on the Mod send
+
+Clouds is a granular processor, not a reverb: it records the last three seconds of what it's sent and plays grains of that back. Here it's the eighth effect in the Mod send's list. Pick it and the Mod send on every loop's Mix page reads **Clouds**; the echo and the reverb carry on as they were.
+
+It's Emilie Gillet's own code (MIT), the module's granular mode, in `third_party/mutable` with a thin wrapper in `source/engine/Clouds.cpp`. The knobs are the module's: Position, Size, Pitch, Density (left of the middle the grains come evenly, right of it at random, the middle is none), Texture, Feedback, Spread and Freeze. What I left out and why:
+
+- **Its reverb.** The looper already has one. In its place is **To Space**: how much of the cloud goes on into the shared reverb.
+- **The other three modes** (pitch shifter, looping delay, spectral). The spectral one needs an FFT that won't fit beside four loops; the other two overlap what the tape and the echo already do.
+- **Stereo recording and 32 kHz.** It records mono at the looper's own rate, 16-bit, so there's no resampling: 256 KB, about three seconds, out of loop memory.
+- **Most of its grains.** The module allows 32; this plays 10. By `make cost`, four loops sending to Clouds is about 47 % of a block against 32 % for the chorus; at full density with 20 grains it was 92 % with blocks over 100 %, which is a click. With 10 the same case is 68 %. With echo, reverb, a filter and a drive on all four loops as well it's 77 % likely, 103 % on the pessimistic model: that's the number I'd check first on a device. Clouds and a Grain effect on every loop at once won't fit.
+
+The other Mutable modules: Rings is what the Resonator effect already is in spirit (the looper's own, cheaper), and Warps, Elements and Beads each want more processor than is left. I'd rather have one of these that fits than three that click.
+
+### The Master pages
+
+Master walks three pages, Echo, Space and Mod, named along the top. Clouds has two pages and shows it the way the effect pages do: one name, two dots, this page's lit. On every page **key 7 is that effect's level and key 8 is the master level**, with the output meter at the edge beside it, so both are always under the same finger.
+
+Each has a picture of what it's doing: Echo draws the repeats across two bars, as tall as Feedback leaves them and as bright as Tone does; Space draws the tail, with the top end's shorter tail in grey and Shimmer in amber; Mod draws the sweep for chorus, flanger and vibrato (white left, grey right, so Stereo is visible, with a mark for where it is now), the notch for the phaser, and a sine in and out for ring, crush and noise; Clouds draws its recording, newest at the right, with a bracket for where the grains are being cut from. The Mod module's Shape, Colour and Stereo used to be fixed at their defaults; they're knobs now, and Colour is named for what it does on each effect (Feedback, Pitch, Bits, Tone). Rate reads in Hz.
+
+Tape and Mix have a picture too: the loop's route, tape to FX 1 to FX 2 to level, with its three sends going off to the shared effects. A stage doing nothing is grey, a send's line is as bright as the send is open, and an amber M marks whatever a modulator is moving.
+
+### Soften
+
+Grain's second page has **Soften**. At 0 a grain is what it was. Turned up, each grain gets longer (up to 1.6 times) and its window is squared, so it comes up and goes away slowly instead of starting at its edge: the same density with the seams faded out.
+
+What I looked at before porting Clouds, for the record: Retrack carries a port.
 
 ### Playing the grains from the pads
 
@@ -287,7 +328,7 @@ It's one small number per loop handed to the engine, which uses it in place of t
   - **Compress** is one knob: as it goes up the threshold comes down and the ratio rises to 8, and the makeup gain keeps a full-scale sound where it was. It pulls the quiet parts of a loop up towards the loud ones.
   - **Noise** adds noise that follows how loud the loop is, before the drive, so the drive and crush chew on it too. **N decay** is how long it hangs on after the sound (20 ms to 4 s): short, it's grit on the hits; long, it's a bed of hiss that swells with the loop. **N tone** moves the noise's band from dark to bright.
   - Different from Deform: there's no dry/wet knob (the page is full at seven), Crush has one mode, and the noise has one type where the S-4 offers white, pink and dust.
-- **Echo and Space** are one shared effect with two ways in: a tape-style echo that runs on into a reverb with shimmer. It's this looper's answer to the S-4's Vast, as one for all four loops instead of one each. Each loop has an **Echo** send and a **Space** send on its Mix page, and the effect's own knobs are on the Space page (Master twice).
+- **Echo and Space** are one shared effect with two ways in: a tape-style echo that runs on into a reverb with shimmer. It's this looper's answer to the S-4's Vast, as one for all four loops instead of one each. Each loop has an **Echo** send and a **Space** send on its Mix page. The echo's knobs are on Master's first page and the reverb's on its second.
   - **How it's wired.** A loop's Echo send goes to the echo. The echo's repeats are heard, and by as much as **Wash** they go on into the reverb, where the loops' Space sends arrive too. One **Return** sets how loud all of it comes back. So Echo send alone is repeats with a little room on them, Space send alone is the room, and Wash is how much the echo dissolves.
   - **Time**, **Feedback**, **Tone**: divisions of the bar, how long it repeats, and how much each repeat darkens. The line is 16-bit and every repeat passes the tone filter and a soft clip on its way back in, so repeats round off and sink the way tape does. That's the lo-fi half, on purpose.
   - **Size**, **Damp**: the reverb's length and how fast its top goes. It runs in floating point, which is the clean half.
@@ -300,6 +341,7 @@ It's one small number per loop handed to the engine, which uses it in place of t
   - **Linking a knob.** On any effect page, hold the screen key under a knob and turn the encoder. That sets how far the modulator swings that knob, from -100 to +100: at 100 the knob moves half its travel either way from where it's set, and below zero it moves the other way round. Back to 0 unlinks it. While the key is held its label says which modulator is being linked, and **Left** and **Right** pick another of the four. Shift links the same knob on all four loops. A loop's modulators can reach 24 knobs between them.
   - **Which knobs.** The ones that are an amount and that the engine reads once a block: speed and Wow, every Grain amount, cutoff, resonance, Ring, Decay, Slope, Tilt, Waves, Noise and Rate, all of Color, the Echo's mix, feedback, tone, spread and low cut, and level, pan and both sends. The choices (Mode, Scale, Direction, Time) and the grain count can't be linked, and the footer says so.
   - **What a linked knob looks like.** An amber line beside its bar shows how far it's being swung, and an amber mark rides where the knob is right now. At the top of the bar, **M** and the numbers of the modulators on it say which ones. While the knob's key is held that turns white and names the one being set and its depth, the same as the footer does. That's the S-4's indicator on a modulated slider.
+  - **Or do it all on the Motion page (Params).** Key 6, **Moves**, puts the encoder on a list of the loop's knobs: the tape's, the strip's, and those of the two effects the loop has. Key 7, **Depth**, sets how far the modulator on show moves the knob under the cursor; 0 takes the link off. Linked knobs are white with their depth in amber. So a modulator's shape, speed and everything it moves are edited in one place, and hold-and-turn on an effect page is the shortcut for when you're already looking at the knob.
   - **The Motion page** is one modulator at a time. Its first column is the list of the loop's four, picked the way any list on a page is: press its key and turn the encoder, or press one of the first four pads. One with nothing linked to it is greyed. After it come that modulator's knobs, then the list of what it moves with each depth, and the top is its picture. **Reset** puts the modulator back to how it starts and unlinks everything from it. Reset on an effect page also unlinks that page's knobs.
   - **The picture.** A type that repeats is drawn as it is, two turns of it when it runs free or a bar's worth when it's synced, with a line where it is now. Steps, Drift and Follow don't repeat, so they're drawn as the last five seconds of what they did. It's a line strip rebuilt every frame, about 180 of the frame's 2,040 display-list words.
   - **Type**: sine, triangle, square and ramp (the S-4's Wave), steps and drift (its Random), and **Follow**, its envelope follower. The knobs change with the type, as the S-4's do: a wave has **Rate** and **Sync**; Follow has **Follows**, **Rise** and **Fall**.
@@ -309,7 +351,7 @@ It's one small number per loop handed to the engine, which uses it in place of t
   - **Old projects.** A project from before this had one Motion with a Depth and two targets. It loads as modulator 1 linked to those knobs at that depth. Links are saved as `m` lines in `project.txt`. Scenes keep the modulators' knobs but not the links: the links are the patch, and a scene is a setting of it.
   - Different from the S-4: no ADSR, none of the Wave shaping (phase, skew, fold, curve), and Follow has no Delay, input Filter, Hold or Spread. A link's depth is always about the knob's setting; the S-4 can also make it one-sided.
 
-- **Mod** is the CE firmware's own modulation effect, the one on its Perform page's Engine side: chorus, flanger, vibrato, phaser, ring mod, crush and noise. Each loop has a Mod send on the Mix page; the type, rate, depth and return level are on the Mod page (Master three times).
+- **Mod** is the CE firmware's own modulation effect, the one on its Perform page's Engine side: chorus, flanger, vibrato, phaser, ring mod, crush and noise. Each loop has a Mod send on the Mix page; everything about it is on Master's third page. The eighth choice in its list is **Clouds**, below.
 
 **How Mod got here, and why it's a send.** I didn't rewrite it. The looper compiles `core/AudioEngine/performEngine/PerformModules.cpp` exactly as it is in the CE tree, so the two firmwares run the same code and a fix in one is a fix in the other. On the CE side that engine only runs on the Tracker+ and Mini, because the original Tracker's processor doesn't have room for it next to eight tracks of sampler. The looper is a lighter load, but it's the same 180 MHz chip, so there's one Mod for all four loops instead of one each: the cost is fixed no matter how many loops send to it, and it stops running a moment after the last send closes. Of the CE engine's modules, Mod is the only one I took. Its delays, reverb and grains overlap what Echo, Space and Grain already do here, and each would have been more load on the processor for no new sound.
 
@@ -454,26 +496,39 @@ The Loops page is the overview. Press Pattern a second time and the selected loo
 
 This is the part that's borrowed from what the Tracker is. A tracker row has a note and two effects; here a loop is eight steps (the same eighths the pad strip shows) and each step can hold a note and two effects. They're written on a spot in the loop and act every time the loop passes through it. Nothing is rendered into the audio: take a lock off and the step is what you recorded.
 
-- **Note** opens the pitch lane. Press a strip pad to pick the step, turn the encoder for semitones (±24), or use the screen keys for the usual intervals. The same key again takes it off.
+- **Note** opens the pattern: steps run down the screen, the four loops are the columns, and a cell reads note, effect, effect, as a Tracker row does. Up / Down walk the steps; Left / Right cross a loop's three fields and then go on into the next loop, the way the Tracker's own pattern does. An amber mark by a cell is where that loop is playing. This used to be behind Shift + Note; it's the first thing Note shows now, because it's the view a Tracker player already knows.
+- **Shift + Note** turns it on its side: the four loops, faint, cut into their steps, with the locks written on them and the amber line as the tape head. Same data, same keys.
+- In the Note field: press a strip pad to pick the step, turn the encoder for semitones (±24), or use the screen keys for the usual intervals. The same key again takes it off.
 - **FX1** and **FX2** are two effect lanes. Pick the step, press a screen key for the effect, turn the encoder for its amount: Reverse, Repeat (the first 1/2 to 1/16 of the step, stuttered), Cutoff, Crush, Drive, Echo and Space (throws), Level (0 is a cut). If both lanes set the same knob on a step, FX2 wins.
-- Left / Right move the cursor, Delete clears the step, Shift + Delete clears every lock on the track, Shift + a strip pad clears that step directly.
-- The screen is the four loops, faint, cut into their steps, with the locks written on them: a pattern on its side. The amber line is the tape head.
-- **Shift + Note** turns that pattern the right way up: steps run down the screen, the four loops are the columns, and a cell reads note, effect, effect, as a Tracker row does. Up / Down walk the steps and Left / Right cross the loops, the way they do in the Tracker's own pattern. An amber mark by a cell is where that loop is playing; loops of different lengths show their marks on different rows. It's the same data and the same keys, so use whichever view reads better for what you're doing.
+- Delete clears the step, Shift + Delete clears every lock on the track.
+
+### Patterns: eight sets of steps a loop
+
+A loop doesn't have one set of eight steps, it has eight of them: patterns 1 to 8, each with its own notes and effects. One plays at a time, and each loop picks its own, so loop 1 can be on its third pattern while loop 2 stays on its first. It's the Tracker's idea of patterns at the size of this instrument.
+
+- **Shift + a pad in the loop's row** picks pattern 1 to 8 for that loop. **Shift + the encoder** steps through them for the loop the cursor is in. Hold Shift and the overlay names them.
+- **Copy** copies the pattern that's playing into the loop's next empty one and switches to it: the usual way to make a variation is Copy, then change two steps.
+- A pattern picked while the loops run starts **at the next bar line** (the column header shows `1 > 3` in amber until it does); with the transport stopped it changes at once.
+- The header over each column says which pattern that loop is on.
+
+Why eight, and why per loop: a pattern is 24 small words, so eight for four loops is under 2 KB, and nothing about it runs in the audio path until it's picked. Per loop rather than one pattern number for all four because the loops are different lengths and do different jobs; a scene is the thing that names a pattern for every loop at once.
 
 **A note is a tape retouch, not a pitch shifter.** For the length of the step the tape runs faster or slower from the step's start, so +12 gets through twice as much audio and runs on into what follows, and −12 only gets halfway. Reverse plays the step from its end backwards. When the step is over the head is put back on the bar clock, so the loop never drifts. That's deliberate: it's what varispeed on that one spot of tape would do. (The Grain device is still there for pitch that keeps its length.)
 
-Overdubbing isn't affected: recording follows the bar clock, not the retouched head. Locks are saved with the project, copied with Copy, and cleared with the track.
+Overdubbing isn't affected: recording follows the bar clock, not the retouched head. Patterns are saved with the project and cleared with the track.
 
 ## Scenes: Song
 
-A scene is everything about the four tracks except their audio: which loops play, mutes, every knob of every chain, every step lock. There are eight, on the eight screen keys.
+A scene is everything about the four tracks except their audio: which loops play, mutes, every knob of every chain, and which pattern each loop is on. There are eight, on the eight screen keys.
 
-- A key on an empty slot stores what's happening now. A key on a stored scene launches it **at the next bar line** (straight away if the transport is stopped). Shift + key stores over it. Delete empties the last one touched.
+- A key on an empty slot, tapped twice, stores what's happening now. The first tap asks ("Again?" on the key), the second stores; the ask lapses after a couple of seconds or when you touch another slot, so a brushed key can't write a scene. A key on a stored scene launches it **at the next bar line** (straight away if the transport is stopped). Shift + key, twice, stores over it. Delete empties the last one touched.
 - The page shows each scene as a column: a square per track (filled plays, hollow is stopped, grey is muted), the chain devices that are doing something, and marks where the steps have locks.
 
 - **Morph**: the encoder on this page sets how long a launched scene takes to arrive: off, 1, 2, 4 or 8 bars. With it on, the scene still starts on the bar line, and the mutes, play states, step locks and every *choice* (which effect, filter mode, direction, sync) change right there. The knobs that are amounts (cutoffs, mixes, sends, levels, the tape speed) glide from where they are to where the scene has them, over those bars. Turn one of them by hand on the way and it's yours: the glide lets go of it. Morph is saved with the project, and the Song page's scenes morph the same way.
 
 Why it works like that: a scene used to be a hard cut, which is right for a drop and wrong for a build. Gliding everything isn't possible (there's no halfway between Filter and Drive), so the rule is "amounts glide, choices switch". The glide is computed once per audio block for the knobs that differ and costs nothing when no morph is running.
+
+**A scene names patterns, it doesn't keep its own copy of the steps.** That changed with patterns: a scene used to hold a snapshot of every lock, so fixing a step meant storing the scene again. Now the scene says "loop 1 on pattern 3", its cell on the page reads P3, and an edit to pattern 3 is heard in every scene that uses it. Projects from before are brought over when they load: each old scene's locks go into a pattern (one that already matches, or the loop's next empty one) and the scene points at it.
 
 That's how four loops become a song: the verse is one scene, the breakdown is the same loops with two stopped, a filter closed and a reversed step.
 
@@ -498,7 +553,7 @@ What it costs: the ring is 256 KB taken from loop memory, about a second and a h
 
 ## Projects
 
-A project is a folder on the card, `/Looper/01` … `/Looper/32`: one stereo 16-bit WAV per track and a `project.txt` with every knob, step lock and scene. The WAVs are ordinary files: they open in a DAW and load as samples in the tracker firmware. Saving and loading run in slices while the loops keep playing.
+A project is a folder on the card, `/Looper/01` … `/Looper/32`: one stereo 16-bit WAV per track and a `project.txt` with every knob, pattern and scene. (In the file, `s` lines are the playing pattern's steps, `q` lines the other patterns', `r` which pattern a loop is on and `f` which patterns a scene names. A file without them loads as it always did.) The WAVs are ordinary files: they open in a DAW and load as samples in the tracker firmware. Saving and loading run in slices while the loops keep playing.
 
 ## Samples: S.Load
 

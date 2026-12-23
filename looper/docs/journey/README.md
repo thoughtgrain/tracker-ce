@@ -129,6 +129,13 @@ On the chords I put Chorus ("Wide") in slot 1 and Fold ("Warm") in slot 2, then 
 ![Fold](36-fold-warm.png)
 ![Swapped](37-swapped.png)
 
+Every effect has a picture across the top, so the knobs don't jump up and down when I change effect. Drive, Lo-fi and Fold show a sine going in and what comes out; the Resonator shows its eight strings where they're tuned; the Chorus shows how far behind each voice is. Grain draws the loop's real waveform with a mark for every grain.
+
+![Drive](fx-drive.png)
+![Resonator](fx-resonator.png)
+![Lo-fi](fx-lofi.png)
+![Chorus](fx-chorus.png)
+
 ## 7. Modulation
 
 Hold a knob's screen key and turn the encoder: that links a modulator to the knob, and the amount you turn is the depth. The amber mark beside the bar shows the range it sweeps.
@@ -173,10 +180,11 @@ A third press is Mod, a shared chorus/flanger/phaser send, plus the master level
 
 ## 11. Scenes, and morphing between them
 
-**Song** opens Scenes. A scene is everything except the audio: which loops play, mutes, every knob, every lock. A key on an empty slot stores what's happening now.
+**Song** opens Scenes. A scene is everything except the audio: which loops play, mutes, every knob, every lock. A key on an empty slot, tapped twice, stores what's happening now (the first tap asks, the second stores).
 
 I stored scene 1, then muted the pluck and closed a filter and stored that as scene 2.
 
+![First tap asks](58b-scene-asks.png)
 ![Scene 1](59-scene1-stored.png)
 ![Scene 2](60-scene2-stored.png)
 

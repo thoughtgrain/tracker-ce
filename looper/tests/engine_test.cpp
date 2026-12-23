@@ -672,7 +672,9 @@ void testScenes()
     rig.run(800); // a bar line has passed
     CHECK(e.view().scenePending.load() == kNoScene && e.view().scene.load() == 0);
     CHECK(e.param(0, kFilterCutoff) == 100 && !e.track(0).muted.load());
-    CHECK(e.step(0, 3, kLaneNote) == 0);
+    // Both scenes play the loop's first pattern, so the note written on it is still there:
+    // a scene names a pattern and doesn't carry locks of its own (testPatterns).
+    CHECK(e.step(0, 3, kLaneNote) == noteWord(-5));
     CHECK(e.view().settingsSerial.load() != serial);
 
     rig.press(Engine::kSceneLaunch, 0, 1);
@@ -1364,6 +1366,172 @@ void testRing()
 
 // The Grain page's Play grains: a pad holds a loop's cloud to an eighth of the loop.
 // The output recorder's ring: what is taken from it is what was sent to the output, in order.
+void testPatterns()
+{
+    printf("patterns: eight sets of steps a loop, changed on the bar line, named by scenes\n");
+    const std::vector<int16_t> source = lockSource();
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kTransport);
+    rig.run(10);
+    const Engine& e = *rig.engine;
+    auto waitFor = [&](auto done)
+    {
+        int waited = 0;
+        while (!done() && waited < 900)
+        {
+            rig.run(1);
+            waited++;
+        }
+        return waited < 900;
+    };
+
+    const int word = noteWord(7);
+    rig.press(Engine::kSetStep, 0, 2 * kLanes + kLaneNote, word);
+    rig.run(1);
+    CHECK(e.step(0, 2, kLaneNote) == word && e.bankStep(0, 0, 2, kLaneNote) == word);
+    // Pattern 2 is empty; asking for it waits for the bar line, then its steps are the loop's.
+    rig.press(Engine::kSetPattern, 0, 1);
+    rig.run(1);
+    CHECK(e.track(0).pattern.load() == 0 && e.track(0).patternNext.load() == 1);
+    CHECK(e.step(0, 2, kLaneNote) == word);
+    CHECK(waitFor([&] { return e.track(0).pattern.load() == 1; }));
+    CHECK(e.step(0, 2, kLaneNote) == 0 && e.track(0).patternNext.load() == 0xFF);
+    // What is written now goes on pattern 2 and leaves pattern 1 alone.
+    const int other = noteWord(-5);
+    rig.press(Engine::kSetStep, 0, 5 * kLanes + kLaneNote, other);
+    rig.run(1);
+    CHECK(e.bankStep(0, 1, 5, kLaneNote) == other && e.bankStep(0, 0, 5, kLaneNote) == 0);
+    // A copy carries a pattern into another, and a step written from outside lands in the
+    // pattern it names, heard only if that is the one playing.
+    rig.press(Engine::kCopyPattern, 0, 1, 3);
+    rig.run(1);
+    CHECK(e.bankStep(0, 3, 5, kLaneNote) == other);
+    rig.press(Engine::kSetBankStep, 0, 3 * kSteps * kLanes + 0, word);
+    rig.run(1);
+    CHECK(e.bankStep(0, 3, 0, kLaneNote) == word && e.step(0, 0, kLaneNote) == 0);
+
+    // A scene keeps which pattern the loop was on, and plays it as it is when launched.
+    rig.press(Engine::kSceneStore, 0, 0); // scene 1: pattern 2
+    rig.press(Engine::kSetPattern, 0, 0);
+    rig.run(1);
+    CHECK(waitFor([&] { return e.track(0).pattern.load() == 0; }));
+    rig.press(Engine::kSceneStore, 0, 1); // scene 2: pattern 1
+    rig.press(Engine::kSetBankStep, 0, 1 * kSteps * kLanes + 7 * kLanes, word); // on pattern 2
+    rig.press(Engine::kSceneLaunch, 0, 0);
+    rig.run(1);
+    CHECK(waitFor([&] { return e.view().scene.load() == 0 && e.track(0).pattern.load() == 1; }));
+    CHECK(e.step(0, 5, kLaneNote) == other && e.step(0, 7, kLaneNote) == word);
+    CHECK(e.step(0, 2, kLaneNote) == 0);
+
+    // Clearing the loop takes every pattern with it.
+    rig.press(Engine::kClear, 0);
+    rig.run(4);
+    CHECK(e.track(0).pattern.load() == 0);
+    CHECK(e.bankStep(0, 0, 2, kLaneNote) == 0 && e.bankStep(0, 1, 5, kLaneNote) == 0 &&
+          e.bankStep(0, 3, 0, kLaneNote) == 0);
+}
+
+void testClouds()
+{
+    printf("clouds: Mutable Instruments' granular processor as the Mod send's effect\n");
+    const std::vector<int16_t> source = lockSource();
+    auto loudest = [](const std::vector<int16_t>& out)
+    {
+        int peak = 0;
+        for (int16_t v : out)
+            peak = std::max(peak, std::abs((int)v));
+        return peak;
+    };
+    // The same loop with and without its send: the difference is what the shared effect adds.
+    auto render = [&](bool clouds, int send, int blocks)
+    {
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kSetGlobal, 0, kModType, clouds ? kModClouds : 0);
+        rig.press(Engine::kSetParam, 0, kModSend, send);
+        rig.press(Engine::kSetGlobal, 0, kCloudPosition, 10);
+        rig.press(Engine::kSetGlobal, 0, kCloudDensity, 90);
+        rig.press(Engine::kTransport);
+        rig.run(400); // the recording has something in it
+        rig.out.clear();
+        rig.keep = true;
+        rig.run(blocks);
+        return rig.out;
+    };
+    const std::vector<int16_t> dry = render(true, 0, 300), cloud = render(true, 100, 300);
+    std::vector<int16_t> added(cloud.size());
+    for (size_t i = 0; i < cloud.size(); i++)
+        added[i] = (int16_t)(cloud[i] - dry[i]);
+    CHECK(loudest(added) > 300);   // grains of the loop come back
+    CHECK(loudest(cloud) < 32767); // and nothing ran away
+    // With nothing sent there is no cloud: it is the loop alone, as with a chorus and no send.
+    CHECK(dry == render(false, 0, 300));
+    // A chorus on the same send is not the cloud.
+    CHECK(cloud != render(false, 100, 300));
+
+    // Freeze: the recording stops taking in sound, so with the loop stopped the cloud goes on.
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kSetGlobal, 0, kModType, kModClouds);
+    rig.press(Engine::kSetGlobal, 0, kCloudDensity, 90);
+    rig.press(Engine::kSetGlobal, 0, kCloudReverb, 0);
+    rig.press(Engine::kSetParam, 0, kModSend, 100);
+    rig.press(Engine::kTransport);
+    rig.run(400);
+    CHECK(rig.engine->clouds().cell((rig.engine->clouds().headCell() + Clouds::kCells - 1) %
+                                    Clouds::kCells) > 0);
+    rig.press(Engine::kSetGlobal, 0, kCloudFreeze, 1);
+    rig.run(4);
+    rig.press(Engine::kPlayStop, 0);
+    rig.run(2000); // long after anything still in flight has ended
+    rig.out.clear();
+    rig.keep = true;
+    rig.run(300);
+    CHECK(loudest(rig.out) > 300);
+    // Another effect on the send and the cloud is gone with its recording.
+    rig.press(Engine::kSetGlobal, 0, kModType, 0);
+    rig.run(600);
+    rig.out.clear();
+    rig.run(100);
+    CHECK(loudest(rig.out) == 0);
+}
+
+void testSoften()
+{
+    printf("grain soften: a squared window, so a grain starts from nothing with no slope\n");
+    const std::vector<int16_t> source = lockSource();
+    auto roughness = [&](int soften)
+    {
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kSetParam, 0, kFx1Type, kFxGrain);
+        rig.press(Engine::kSetParam, 0, kFx2Type, kFxOff);
+        rig.press(Engine::kSetParam, 0, kGrainMix, 100);
+        rig.press(Engine::kSetParam, 0, kGrainDensity, 10);
+        rig.press(Engine::kSetParam, 0, kGrainSize, 0);
+        rig.press(Engine::kSetParam, 0, kGrainSoften, soften);
+        rig.press(Engine::kTransport);
+        rig.run(20);
+        rig.out.clear();
+        rig.keep = true;
+        rig.run(600);
+        // How sharply the loudness turns: the second difference of the output's envelope is
+        // where a window that starts at an angle shows.
+        double sum = 0.0, energy = 0.0;
+        for (size_t i = 4; i + 4 < rig.out.size(); i += 2)
+        {
+            const double d = (double)rig.out[i + 2] - 2.0 * rig.out[i] + rig.out[i - 2];
+            sum += d * d;
+            energy += (double)rig.out[i] * rig.out[i];
+        }
+        return energy > 0.0 ? sum / energy : 0.0;
+    };
+    const double plain = roughness(0), soft = roughness(100);
+    CHECK(plain > 0.0 && soft > 0.0);
+    CHECK(soft < plain);
+}
+
 void testMorph()
 {
     printf("morph: a scene's knobs glide in, its choices land on the one\n");
@@ -2113,6 +2281,9 @@ int main()
     testGrains();
     testCapture();
     testMorph();
+    testClouds();
+    testSoften();
+    testPatterns();
     testGrainPin();
     testColor();
     testEchoAndMotion();

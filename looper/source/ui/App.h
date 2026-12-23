@@ -72,8 +72,7 @@ class App
     HomePage home_;
     ChainPage chain_;
     SettingsPage input_;
-    SettingsPage space_;
-    SettingsPage mod_;
+    MasterPage master_;
     SettingsPage sync_;
     UsbPage usb_;
     bool usbOn_ = false; // the card is with a computer: nothing here may touch it
@@ -112,6 +111,7 @@ class App
     bool radioOn_ = false;
     static void powerButton(int down);
     uint32_t powerHeldMs_ = 0;     // when the power button went down, 0 while it is up
+    uint32_t powerOffMs_ = 0;      // the pads are out and the power follows; 0 = not switching off
     int codecLevel_ = 0;           // the codec input gain step last set, 0..15
     int tuned_ = -1, wanted_ = -1; // the station the radio is on, and the one last asked for
     uint32_t wantedMs_ = 0;

@@ -21,7 +21,7 @@ press pad12
 wait 2500
 input 0
 screenshot 05-two-loops.png
-press instr
+press sampleplay
 wait 200
 press pad9
 wait 200
@@ -48,14 +48,14 @@ wait 200
 turn -45
 wait 200
 screenshot 08-filter.png
-press params
+press master
 wait 200
 press s1
 wait 200
 turn 2
 wait 200
 screenshot 09-echo.png
-press master
+press instr
 wait 200
 screenshot 10-mix.png
 press master
@@ -167,6 +167,7 @@ screenshot 33-loops-random.png
 # Scenes: store two, launch one on the bar line.
 press song
 press s1
+press s1
 press pad14
 press fx2
 wait 100
@@ -175,6 +176,7 @@ wait 100
 turn -30
 wait 100
 press song
+press s2
 press s2
 wait 300
 screenshot 23-scenes.png

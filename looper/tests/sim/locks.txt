@@ -27,6 +27,7 @@ press pad11
 press s8
 press song
 press s1
+press s1
 wait 200
 # The song: scene 1 twice, the second row for two bars fewer.
 press song
@@ -55,10 +56,6 @@ release shift
 wait 1000
 # Unlink it, so the load has to bring it back.
 press instr
-wait 150
-press right
-wait 150
-press right
 wait 150
 hold s1
 wait 150

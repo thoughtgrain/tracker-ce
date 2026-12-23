@@ -34,8 +34,11 @@ class StepsPage final : public Page
     void drawPattern(Ui&);
     HomePage* home_ = nullptr;
     Lane lane_ = kLaneNote;
-    bool pattern_ = false;
+    // The pattern is what Note opens: it is how a tracker shows this. Shift + Note is the
+    // other view, the steps as lanes along each loop's waveform.
+    bool pattern_ = true;
     int step_ = 0;
+    void pickPattern(Ui&, int track, int pattern);
 };
 
 // One loop, large: the selected track on its own, with its steps written out underneath and a
@@ -78,6 +81,8 @@ class ScenePage final : public Page
 
   private:
     int cursor_ = 0; // the scene last touched: what Delete clears
+    int8_t armed_ = -1; // the slot whose first store tap has been made
+    uint32_t armedMs_ = 0;
 };
 
 // Perform, laid out like the Tracker's own: a column of pads is an effect, its four pads are

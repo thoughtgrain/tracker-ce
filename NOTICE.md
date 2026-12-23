@@ -63,3 +63,9 @@ Polyend Tracker Community Edition (CE) incorporates or links against the followi
 * **Use**: JPEG/PNG decoding for the simulated FT812's `LOADIMAGE`, and PNG screenshots. Not part of any firmware image.
 * **License**: Public domain (Unlicense) or MIT, at the user's choice.
 * **Copyright**: Copyright (c) 2017 Sean Barrett.
+
+## 11. Mutable Instruments Clouds and stmlib (looper firmware only)
+* **Location**: `looper/third_party/mutable/` (`clouds/dsp/`, `clouds/resources.*`, `stmlib/`)
+* **License**: MIT License
+* **Copyright**: Copyright 2012-2015 Emilie Gillet.
+* **Notes**: the granular mode of Clouds, used by the looper's Mod send. One table has a guard entry added; `looper/third_party/mutable/README.md` says which and why.

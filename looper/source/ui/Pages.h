@@ -102,6 +102,7 @@ class ChainPage final : public Page
     Device device() const { return device_; }
     static bool fxOwns(uint8_t kind, int param);
     bool onFx() const { return fx_ >= 0; }
+    void attach(HomePage* home) { home_ = home; }
     bool key(Ui&, int index, bool down) override;
     bool button(Ui&, Button, bool down) override;
     bool encoder(Ui&, int delta) override;
@@ -137,6 +138,15 @@ class ChainPage final : public Page
     void drawMotion(Ui&, int top, int height);
     void drawLinks(Ui&, int top, int height);
     void drawGrains(Ui&, int top, int height);
+    // The loop's own waveform across the picture, as the Loops page draws it.
+    void drawWave(Ui&, int top, int height, uint32_t colour);
+    void drawShape(Ui&, int top, int height);
+    void drawRing(Ui&, int top, int height);
+    void drawChorus(Ui&, int top, int height);
+    void drawRoute(Ui&, int top, int height);
+    HomePage* home_ = nullptr;
+    int8_t waveTrack_ = -1;
+    uint32_t waveSerial_ = 0, waveLength_ = 0, waveMs_ = 0;
     void drawFilter(Ui&, int top, int height);
     void drawTremolo(Ui&, int top, int height);
     // The Motion page's picture of the shapes that don't repeat: the wave, a sample a frame.
@@ -152,6 +162,11 @@ class ChainPage final : public Page
     // The screen key being held, or -1: turning the encoder while one is held sets how far
     // the modulator moves that knob instead of turning the knob.
     int8_t held_ = -1;
+    // The modulator page's two keys for what the modulator moves: 0 neither has the encoder,
+    // 1 the list of knobs does, 2 the depth on the knob under the cursor does.
+    int8_t link_ = 0;
+    uint8_t target_ = 0;
+    int targets(Ui&, Param* out) const;
     Device device_ = kDevTape;
     uint8_t column_[kDeviceCount] = {};
 };
@@ -176,6 +191,43 @@ class SettingsPage final : public Page
     const Global* ids_;
     int count_;
     int column_ = 0;
+};
+
+// The Master key's pages: what the four loops share. The echo, the reverb, and the Mod send's
+// effect (one of the Mod module's seven, or Clouds). Each has a picture of what it does
+// across the top and the master level on the last key, in the same place on all of them.
+class MasterPage final : public Page
+{
+  public:
+    enum View : uint8_t
+    {
+        kEcho,
+        kSpace,
+        kMod,
+        kMore, // Clouds' second page
+        kViewCount
+    };
+    const char* title() const override;
+    void show(View view) { view_ = view; }
+    // Master pressed again: the next of the pages.
+    void next(Ui&);
+    bool key(Ui&, int index, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    bool strip(Ui&, int track, int step, bool down) override;
+    bool padHelp(Ui&, int row, bool shifted, char what[48], char names[8][12]) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    bool values(Ui&, char text[8][14]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+  private:
+    void ids(Ui&, Global out[8]) const;
+    void drawEcho(Ui&, int top, int height);
+    void drawSpace(Ui&, int top, int height);
+    void drawMod(Ui&, int top, int height);
+    void drawClouds(Ui&, int top, int height);
+    View view_ = kEcho;
+    uint8_t column_[kViewCount] = {};
 };
 
 } // namespace looper

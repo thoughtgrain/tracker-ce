@@ -22,12 +22,7 @@ void seekDone()
 {
     gSeekDone.store(true, std::memory_order_relaxed);
 }
-// The shared echo and reverb are one effect and one page: the echo's four, then the reverb's.
-constexpr Global kSpaceSettings[] = { kSharedEchoTime, kSharedEchoFeedback, kSharedEchoTone,
-                                      kEchoWash,       kSpaceSize,          kSpaceDamp,
-                                      kSpaceShimmer,   kSpaceReturn };
 constexpr Global kSyncSettings[] = { kMidiClockOut, kMidiTransportIn, kMidiNotesIn, kMidiChannel };
-constexpr Global kModSettings[] = { kModType, kModRate, kModDepth, kModReturn, kMasterLevel };
 constexpr int kTopBar = 28;
 // The power button changing, for the main loop: 1 went down, 2 came up, 0 nothing new.
 std::atomic<int> gPower{ 0 };
@@ -37,8 +32,6 @@ constexpr uint8_t kNoLed = 0xFF;
 
 App::App()
   : input_("Input", kInputSettings, sizeof(kInputSettings) / sizeof(kInputSettings[0]))
-  , space_("Space", kSpaceSettings, sizeof(kSpaceSettings) / sizeof(kSpaceSettings[0]))
-  , mod_("Mod", kModSettings, sizeof(kModSettings) / sizeof(kModSettings[0]))
   , sync_("MIDI", kSyncSettings, sizeof(kSyncSettings) / sizeof(kSyncSettings[0]))
 {
     for (auto& e : events_)
@@ -68,6 +61,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
 
     gfx_.init(platform->getDisplayDriver(), platform->getTimer(), scratch);
     home_.init(scratch);
+    chain_.attach(&home_);
     steps_.init(&home_);
     focus_.init(&home_);
     edit_.init(&home_);
@@ -356,8 +350,17 @@ void App::update()
     {
         powerHeldMs_ = 0;
         recorder_.stop(); // the file is closed with its length in it
-        ui_.platform->setPowerMode(false);
+        // The pads first. The platform's power-off only sends the light driver the levels
+        // it already holds, so pads that were lit stayed lit with the Tracker off. Put them
+        // all out here and give the driver a moment to send that before the power goes.
+        Leds* leds = ui_.platform->getLeds();
+        for (int i = 0; i < kPads; i++)
+            leds->setLed(i, false, 0);
+        memset(ledShadow_, 0, sizeof(ledShadow_));
+        powerOffMs_ = ui_.nowMs != 0 ? ui_.nowMs : 1;
     }
+    if (powerOffMs_ != 0 && ui_.nowMs - powerOffMs_ >= 250)
+        ui_.platform->setPowerMode(false);
     pager_.update(ui_.nowMs);
     recorder_.update();
     if (ui_.go == Ui::kGoUsb || ui_.go == Ui::kGoUsbEnd)
@@ -494,7 +497,7 @@ void App::handleButton(Button button, bool down)
         return;
     }
     // Delete is the page's first too: on a page with a cursor it deletes what's under it.
-    if (button == kBtnDelete && page_->button(ui_, button, down))
+    if ((button == kBtnDelete || button == kBtnCopy) && page_->button(ui_, button, down))
         return;
     if (!down)
         return;
@@ -505,9 +508,12 @@ void App::handleButton(Button button, bool down)
         case kBtnPattern: show(page_ == &home_ ? static_cast<Page*>(&focus_) : &home_); break;
         // S.Edit is the loop editor: the loop points.
         case kBtnSampleEdit: show(&edit_); break;
-        // Instrument parameters: the echo and reverb every loop sends to, then the shared
-        // modulation effect.
-        case kBtnParams: show(page_ == &space_ ? &mod_ : &space_); break;
+        // Instrument parameters: the loop's modulators, a page of their own, with what each
+        // one moves edited right there.
+        case kBtnParams:
+            chain_.show(kDevMotion);
+            show(&chain_);
+            break;
         // The three keys a tracker writes a row with write on the loop's steps here.
         // Note is the loop's steps: notes first, and pressed again the two lanes of step
         // effects.
@@ -522,12 +528,11 @@ void App::handleButton(Button button, bool down)
             steps_.show(page_ == &steps_ ? (Lane)((steps_.lane() + 1) % kLanes) : kLaneNote);
             show(&steps_);
             break;
-        // Instrument: how the loop itself plays (speed, direction, slices), then its
-        // modulators.
+        // Instrument: the loop's strip, as the Tracker's instrument has its volume, panning
+        // and sends: level, pan and what it sends to the shared echo, reverb and Mod. Next to
+        // Note and before FX1 and FX2, because that's where it comes when a loop is built.
         case kBtnInstr:
-            chain_.show(page_ == &chain_ && chain_.device() == kDevTape && !chain_.onFx()
-                          ? kDevMotion
-                          : kDevTape);
+            chain_.show(kDevMix);
             show(&chain_);
             break;
         // The loop's two effects, in the order it runs through them.
@@ -557,20 +562,14 @@ void App::handleButton(Button button, bool down)
             show(page_ == &scenes_ ? static_cast<Page*>(&song_) : static_cast<Page*>(&scenes_));
             break;
         case kBtnMaster:
-            // Master steps through the mix and the two shared effects' pages.
-            if (page_ == &chain_ && chain_.device() == kDevMix)
-            {
-                show(&space_);
-            }
-            else if (page_ == &space_)
-            {
-                show(&mod_);
-            }
+            // Master is what all four loops share: the echo, the reverb, and the Mod send's
+            // effect, with the master level on the last key of each. Pressed again it walks
+            // them. (A loop's own level and sends are on Instr.)
+            if (page_ == &master_)
+                master_.next(ui_);
             else
-            {
-                chain_.show(kDevMix);
-                show(&chain_);
-            }
+                master_.show(MasterPage::kEcho);
+            show(&master_);
             break;
         // S.Rec is the input; pressed again, what goes in and out over MIDI.
         case kBtnSampleRec: show(page_ == &input_ ? &sync_ : &input_); break;
@@ -610,7 +609,17 @@ void App::handleButton(Button button, bool down)
         case kBtnPerform: show(&perform_); break;
         case kBtnSampleLoad: show(&browser_); break;
         // S.Play: the selected loop on its own; again, everything back.
-        case kBtnSamplePlay: ui_.solo(); break;
+        // S.Play is how the loop plays, as it is how a sample plays in the tracker firmware:
+        // speed, slices, wow, direction. With Shift it solos the loop.
+        case kBtnSamplePlay:
+            if (ui_.shift)
+            {
+                ui_.solo();
+                break;
+            }
+            chain_.show(kDevTape);
+            show(&chain_);
+            break;
         default: break;
     }
 }
@@ -665,6 +674,8 @@ void App::handlePad(int pad, bool down)
 // Lit: on. Bright: happening now. Blinking: waiting for the bar.
 void App::updateLeds()
 {
+    if (powerOffMs_ != 0)
+        return; // switching off: the pads stay dark
     uint8_t want[kPads];
     memset(want, led::kOff, sizeof(want));
     uint8_t strips[kTracks][8];

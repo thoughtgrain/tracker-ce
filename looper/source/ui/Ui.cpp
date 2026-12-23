@@ -1,5 +1,6 @@
 #include "Ui.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -320,10 +321,36 @@ void formatGlobal(Global id, int value, char* out, int size)
         case kModType:
         {
             static const char* const kTypes[] = { "Chorus", "Flange", "Vibrato", "Phaser",
-                                                  "Ring",   "Crush",  "Noise" };
-            snprintf(out, size, "%s", kTypes[value < 0 || value > 6 ? 0 : value]);
+                                                  "Ring",   "Crush",  "Noise",   "Clouds" };
+            snprintf(out, size, "%s", kTypes[value < 0 || value > kModClouds ? 0 : value]);
             break;
         }
+        case kModShape:
+        {
+            static const char* const kShapes[] = { "Sine",   "Tri",   "Ramp", "Saw",
+                                                   "Square", "Steps", "Drift" };
+            snprintf(out, size, "%s", kShapes[value < 0 || value > 6 ? 0 : value]);
+            break;
+        }
+        case kModRate:
+        {
+            // The module's own curve, 0.05 Hz to 12 Hz, in hundredths so no float is printed.
+            const int hundredths = (int)(5.0f * powf(240.0f, (float)value * 0.01f) + 0.5f);
+            snprintf(out, size, "%d.%02d Hz", hundredths / 100, hundredths % 100);
+            break;
+        }
+        case kCloudFreeze: snprintf(out, size, "%s", value ? "Frozen" : "Off"); break;
+        case kCloudPitch: snprintf(out, size, "%+d", value - 24); break;
+        case kCloudDensity:
+            // The middle is silence: to its left grains come evenly, to its right at random.
+            if (value > 47 && value < 53)
+                snprintf(out, size, "none");
+            else
+                snprintf(out,
+                         size,
+                         value < 50 ? "even %d" : "rnd %d",
+                         value < 50 ? (47 - value) * 2 + 6 : (value - 53) * 2 + 6);
+            break;
         case kLatency: snprintf(out, size, "%d.%d ms", value * 10 / 441, (value * 100 / 441) % 10); break;
         default: snprintf(out, size, "%d", value); break;
     }

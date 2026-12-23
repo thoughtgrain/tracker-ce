@@ -140,6 +140,8 @@ enum Param : uint8_t
     kFoldBias, // off centre, so the two halves fold differently: even harmonics
     kFoldTone,
     kFoldMix,
+    // Grain: longer, gentler fades on every grain, so a cloud swells instead of ticking.
+    kGrainSoften,
     kParamCount
 };
 
@@ -184,6 +186,7 @@ inline bool modulatable(Param id)
         case kTremDepth:
         case kChorusMix:
         case kGrainSmear:
+        case kGrainSoften:
         case kFoldAmount:
         case kFoldBias:
         case kFoldMix:
@@ -367,6 +370,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Bias", kDevFold, 0, 100 },
     { "Tone", kDevFold, 100, 100 },
     { "Mix", kDevFold, 100, 100 },
+    { "Soften", kDevGrain2, 0, 100 },
 };
 
 // Loop points: where along a loop of `length` frames a point's two knobs put it.
@@ -424,7 +428,7 @@ enum Global : uint8_t
     kLaneStyle, // how a loop is drawn: 0 rounded bars, 1 the waveform, 2 its outline as a line (not
                 // the engine's)
     // The shared modulation effect: the tracker firmware's own Mod module, on a send.
-    kModType, // chorus, flanger, vibrato, phaser, ring, crush, noise
+    kModType, // chorus, flanger, vibrato, phaser, ring, crush, noise, Clouds (kModClouds)
     kModRate,
     kModDepth,
     kModReturn,
@@ -445,6 +449,22 @@ enum Global : uint8_t
     kMidiNotesIn,        // notes work the loops, program changes launch scenes
     kMidiChannel,        // 0 = any channel, else 1..16, for the notes and program changes
     kSceneMorph, // how long a launched scene takes to arrive: 0 at once, else 1, 2, 4, 8 bars
+    // Clouds, when it is the Mod send's effect (kModType == kModClouds).
+    kCloudPosition, // 0 = what was just heard, 100 = the oldest sound in Clouds' recording
+    kCloudSize,
+    kCloudPitch,   // 0..48: -24..+24 semitones
+    kCloudDensity, // 50 = none; below it grains come evenly, above it at random
+    kCloudTexture, // the grain's window, and past 75 the diffuser
+    kCloudFeedback,
+    kCloudReverb, // how much of the cloud goes on into the shared reverb
+    kCloudSpread,
+    kCloudFreeze, // 1: the recording stops taking in sound and the grains play what it holds
+    // The rest of the Mod module's knobs. Their defaults are the module's own, so a project
+    // from before they were on the page sounds as it did.
+    kModShape,  // the sweep: sine, triangle, ramp, saw, square, steps, drift
+    kModColor,  // by type: feedback (chorus, flanger, phaser), pitch (ring), bits (crush), tone
+                // (noise)
+    kModStereo, // how far apart the two sides sweep
     kGlobalCount
 };
 
@@ -455,6 +475,10 @@ struct GlobalInfo
     int16_t min;
     int16_t max;
 };
+
+// The Mod send's effects are the tracker firmware's Mod module's seven types, and after them
+// Clouds: Mutable Instruments' granular processor in the same place.
+constexpr int kModClouds = 7;
 
 constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Tempo", 120, 40, 240 },
@@ -468,7 +492,7 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Master", 80, 0, 100 },
     { "Latency", 0, 0, 2000 },
     { "Lanes", 1, 0, 2 },
-    { "Mod", 0, 0, 6 },
+    { "Mod", 0, 0, kModClouds },
     { "Mod rate", 30, 0, 100 },
     { "Mod depth", 50, 0, 100 },
     { "Mod level", 80, 0, 100 },
@@ -485,6 +509,18 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Notes in", 1, 0, 1 },
     { "Channel", 0, 0, 16 },
     { "Morph", 0, 0, 4 },
+    { "Position", 20, 0, 100 },
+    { "Size", 50, 0, 100 },
+    { "Pitch", 24, 0, 48 },
+    { "Density", 72, 0, 100 },
+    { "Texture", 50, 0, 100 },
+    { "Feedback", 0, 0, 100 },
+    { "To Space", 30, 0, 100 },
+    { "Spread", 60, 0, 100 },
+    { "Freeze", 0, 0, 1 },
+    { "Shape", 0, 0, 6 },
+    { "Colour", 30, 0, 100 },
+    { "Stereo", 50, 0, 100 },
 };
 
 // -- step locks --------------------------------------------------------------------------------
@@ -492,6 +528,8 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
 // hold what a tracker row holds: a note and two effects. They sit on top of the knobs and the
 // recorded audio and only act while the bar clock is inside their step.
 constexpr int kSteps = 8;
+// A loop has this many patterns: each is a whole set of its steps, and one of them plays.
+constexpr int kPatterns = 8;
 
 enum Lane : uint8_t
 {

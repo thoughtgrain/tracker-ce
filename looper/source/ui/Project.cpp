@@ -195,6 +195,20 @@ bool Project::writeSettings(int slot)
                     i % kLanes,
                     ui_->steps[t][i / kLanes][i % kLanes]);
         }
+        // The loop's other patterns ("q"), and which one it plays ("r"). The "s" lines above
+        // are the playing one, where a build from before patterns looks for the locks.
+        const int playing = ui_->engine->track(t).pattern.load();
+        if (playing != 0)
+            add("r %d %d\n", t, playing);
+        for (int k = 0; k < kPatterns; k++)
+        {
+            for (int i = 0; i < kSteps * kLanes && k != playing; i++)
+            {
+                const int word = ui_->engine->bankStep(t, k, i / kLanes, i % kLanes);
+                if (word != 0)
+                    add("q %d %d %d %d\n", t, k, i, word);
+            }
+        }
     }
     for (int k = 0; k < kScenes; k++)
     {
@@ -207,6 +221,12 @@ bool Project::writeSettings(int slot)
             scene.flags[1].load(),
             scene.flags[2].load(),
             scene.flags[3].load());
+        add("f %d %d %d %d %d\n",
+            k,
+            scene.pattern[0].load(),
+            scene.pattern[1].load(),
+            scene.pattern[2].load(),
+            scene.pattern[3].load());
         for (int t = 0; t < kTracks; t++)
         {
             add("d %d %d", k, t);
@@ -262,6 +282,9 @@ bool Project::readSettings(int slot)
     for (int g = 0; g < kGlobalCount; g++)
         loadedGlobals_[g] = kGlobals[g].def;
     memset(loadedSteps_, 0, sizeof(loadedSteps_));
+    memset(loadedBank_, 0, sizeof(loadedBank_));
+    memset(loadedPattern_, 0, sizeof(loadedPattern_));
+    bool scenePatterns[kScenes] = {}; // the file says which patterns the scene plays
     memset(loadedMods_, 0, sizeof(loadedMods_));
     bool sharedEcho = false; // the file has the shared echo's settings
     Engine& engine = *ui_->engine;
@@ -272,6 +295,7 @@ bool Project::readSettings(int slot)
         for (int t = 0; t < kTracks; t++)
         {
             scene.flags[t].store(0);
+            scene.pattern[t].store(0);
             for (int p = 0; p < kParamCount; p++)
                 scene.params[t][p].store(kParams[p].def);
             for (int i = 0; i < kSteps * kLanes; i++)
@@ -327,6 +351,18 @@ bool Project::readSettings(int slot)
         else if (line[0] == 's' && a >= 0 && a < kTracks && b >= 0 && b < kSteps && c >= 0 &&
                  c < kLanes && d > 0 && d <= 0xFFFF)
             loadedSteps_[a][b][c] = (uint16_t)d;
+        else if (line[0] == 'r' && a >= 0 && a < kTracks && b >= 0 && b < kPatterns)
+            loadedPattern_[a] = (uint8_t)b;
+        else if (line[0] == 'q' && a >= 0 && a < kTracks && b >= 0 && b < kPatterns && c >= 0 &&
+                 c < kSteps * kLanes && d > 0 && d <= 0xFFFF)
+            loadedBank_[a][b][c / kLanes][c % kLanes] = (uint16_t)d;
+        else if (line[0] == 'f' && scene)
+        {
+            const long patterns[kTracks] = { b, c, d, e };
+            for (int t = 0; t < kTracks; t++)
+                engine.scene((int)a).pattern[t].store((uint8_t)(patterns[t] & (kPatterns - 1)));
+            scenePatterns[a] = true;
+        }
         else if (line[0] == 'c' && scene)
         {
             const long flags[kTracks] = { b, c, d, e };
@@ -351,6 +387,44 @@ bool Project::readSettings(int slot)
             }
         }
         line = end != nullptr ? end + 1 : nullptr;
+    }
+    // The "s" lines are the pattern each loop plays.
+    for (int t = 0; t < kTracks; t++)
+        memcpy(loadedBank_[t][loadedPattern_[t]], loadedSteps_[t], sizeof(loadedSteps_[t]));
+    // A project from before patterns: each scene carried its own locks. They become patterns.
+    // A scene whose locks are the same as a pattern the loop already has plays that one; one
+    // that differs gets the first empty pattern. With all eight taken it plays the first.
+    for (int k = 0; k < kScenes; k++)
+    {
+        Scene& old = engine.scene(k);
+        if (old.used.load() == 0 || scenePatterns[k])
+            continue;
+        for (int t = 0; t < kTracks; t++)
+        {
+            uint16_t locks[kSteps][kLanes];
+            for (int i = 0; i < kSteps * kLanes; i++)
+                locks[i / kLanes][i % kLanes] = old.steps[t][i / kLanes][i % kLanes].load();
+            int use = -1, empty = -1;
+            for (int p = 0; p < kPatterns && use < 0; p++)
+            {
+                if (memcmp(loadedBank_[t][p], locks, sizeof(locks)) == 0)
+                    use = p;
+                else if (empty < 0 && p != loadedPattern_[t])
+                {
+                    bool none = true;
+                    for (int i = 0; i < kSteps * kLanes; i++)
+                        none = none && loadedBank_[t][p][i / kLanes][i % kLanes] == 0;
+                    if (none)
+                        empty = p;
+                }
+            }
+            if (use < 0 && empty >= 0)
+            {
+                memcpy(loadedBank_[t][empty], locks, sizeof(locks));
+                use = empty;
+            }
+            old.pattern[t].store((uint8_t)(use < 0 ? 0 : use));
+        }
     }
     // A project from before the echo was shared: each loop had its own Time, Feedback and
     // Tone. The shared echo takes them from the first loop that was using its echo; every
@@ -776,7 +850,8 @@ bool Project::update()
         case kLoadSettings: {
             // A few a pass: the engine's queue holds 64 and empties once per audio block.
             const int knobs = kTracks * kParamCount + kGlobalCount;
-            const int locks = knobs + kTracks * kSteps * kLanes;
+            const int kBank = kPatterns * kSteps * kLanes;
+            const int locks = knobs + kTracks * (kBank + 1);
             const int count = locks + kTracks * kModSlots * kParamCount;
             for (int n = 0; n < 8 && settingsIndex_ < count && engine.queueRoom() > 16; n++)
             {
@@ -801,12 +876,24 @@ bool Project::update()
                 else if (i >= knobs)
                 {
                     // The tracks were just cleared, so only the locks that are set need sending.
-                    const int k = i - knobs, t = k / (kSteps * kLanes),
-                              cell = k % (kSteps * kLanes);
-                    const uint16_t word = loadedSteps_[t][cell / kLanes][cell % kLanes];
-                    if (word != 0 && !engine.post(Engine::kSetStep, (uint8_t)t, cell, word))
-                        break;
-                    ui_->steps[t][cell / kLanes][cell % kLanes] = word;
+                    // Every pattern's locks, then which pattern the loop plays.
+                    const int k = i - knobs, t = k / (kBank + 1), cell = k % (kBank + 1);
+                    if (cell == kBank)
+                    {
+                        if (!engine.post(Engine::kSetPattern, (uint8_t)t, loadedPattern_[t], 1))
+                            break;
+                        memcpy(ui_->steps[t], loadedSteps_[t], sizeof(loadedSteps_[t]));
+                    }
+                    else
+                    {
+                        const int at = cell % (kSteps * kLanes);
+                        const uint16_t word =
+                          loadedBank_[t][cell / (kSteps * kLanes)][at / kLanes][at % kLanes];
+                        if (word != 0 && !engine.post(Engine::kSetBankStep, (uint8_t)t, cell, word))
+                            break;
+                        if (word == 0)
+                            n--; // nothing sent: doesn't count against this pass
+                    }
                 }
                 else if (i < kTracks * kParamCount)
                 {
