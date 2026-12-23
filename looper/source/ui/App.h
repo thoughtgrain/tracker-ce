@@ -93,6 +93,7 @@ class App
     EditPage edit_;
     TemplatePage templates_;
     NamePage name_;
+    bool legendOff_ = false; // Shift was used with a control in this hold
     SongPage song_;
     UserPresets userPresets_;
     Page* nameFrom_ = nullptr;

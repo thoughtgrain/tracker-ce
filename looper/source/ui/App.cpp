@@ -412,11 +412,18 @@ void App::update()
             {
                 ui_.shift = down;
                 ui_.shiftMs = ui_.nowMs;
+                legendOff_ = false;
             }
             else if (busy)
                 ;
             else if (index < kButtonCount)
+            {
+                // Shift with a key or a button is that combination, not a question about
+                // the pads: the page stays on show for the rest of the hold.
+                if (down && ui_.shift)
+                    legendOff_ = true;
                 handleButton((Button)index, down);
+            }
         }
         else if (!busy && index < kPads)
         {
@@ -424,6 +431,8 @@ void App::update()
         }
     }
     const int turned = encoder_.exchange(0, std::memory_order_relaxed);
+    if (turned != 0 && ui_.shift)
+        legendOff_ = true; // Shift + the encoder needs the page it is turning
     if (turned != 0 && !busy && !page_->encoder(ui_, turned))
         ui_.say("The knob has nothing to turn here");
 
@@ -872,7 +881,8 @@ void App::drawFrame()
         // Shift held a moment: the pad legend, in place of the page. (A quick Shift +
         // something never shows it.) Perform has its pads on screen already.
         uint8_t whole[kTracks][12];
-        if (ui_.shift && ui_.nowMs - ui_.shiftMs > 350 && !page_->padLeds(ui_, whole))
+        if (ui_.shift && !legendOff_ && ui_.nowMs - ui_.shiftMs > 350 &&
+            !page_->padLeds(ui_, whole))
         {
             drawPadLegend();
         }
