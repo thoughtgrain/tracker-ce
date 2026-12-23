@@ -489,6 +489,14 @@ void Engine::handle(const Message& m)
                 params_[m.track][m.a].store((uint8_t)(m.b < 0 ? 0 : (m.b > max ? max : m.b)));
             }
             break;
+        case kGrainFreeze:
+            if (m.track < kTracks)
+            {
+                Track& frozen = tracks_[m.track];
+                frozen.grainFrozen = m.a != 0;
+                frozen.grainHold = frozen.head >> 32;
+            }
+            break;
         case kGrainPin:
             if (m.track < kTracks)
                 tracks_[m.track].grainPin = (int8_t)(m.a >= 0 && m.a < 8 ? m.a : -1);
@@ -1662,8 +1670,9 @@ void Engine::addGrains(int index, float mix, float* left, float* right)
                     reach = kSampleRate;
                 // Held to a place by a pad (the Grain page), the cloud is made there instead
                 // of where the loop is playing: the middle of that eighth of the loop.
-                const int64_t from =
-                  t.grainPin >= 0 ? (int64_t)t.length * (2 * t.grainPin + 1) / 16 : (t.head >> 32);
+                const int64_t from = t.grainPin >= 0
+                                       ? (int64_t)t.length * (2 * t.grainPin + 1) / 16
+                                       : (t.grainFrozen ? t.grainHold : (t.head >> 32));
                 int64_t start =
                   from + (int64_t)(int32_t)(t.rng.bipolar() * spread * spread * reach);
                 if (warp > 0.0f)
@@ -2161,7 +2170,10 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                     srcL = feedL;
                     srcR = feedR;
                 }
-                writeRing(t, srcL, srcR);
+                // Frozen, a live track takes nothing new in: its last bar stays, for the
+                // grains to work on.
+                if (!t.grainFrozen)
+                    writeRing(t, srcL, srcR);
                 const bool held = (t.punched & kTapePunches) != 0;
                 const bool grains = t.grainsActive != 0;
                 // One block more than the pad is held puts the head back on the input, and

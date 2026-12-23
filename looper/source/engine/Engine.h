@@ -120,6 +120,8 @@ class Engine
         kSetPunch,    // track, a = PunchKind, b = its value 1..kPunchValues, or 0 for off
         kSetMod,      // track, a = modulator * kParamCount + Param, b = depth -100..100, 0 unlinks
         kGrainPin,    // track, a = the eighth of the loop grains are taken from, or -1: the head
+        kGrainFreeze, // track, a = 1: grains stay where the head is now (a live track stops
+                      // taking in sound); 0: they follow it again
     };
 
     // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
@@ -335,6 +337,8 @@ class Engine
         float grainClock = 0.0f;
         float warp = 0.0f, warpAim = 0.0f;
         int8_t grainPin = -1; // an eighth of the loop the grains are held to, or -1
+        bool grainFrozen = false;
+        int64_t grainHold = 0; // where the head was when the grains were frozen, in frames
         int warpDue = 0;
         Filter filter;
         Ring resonators;

@@ -88,6 +88,10 @@ struct Ui
         named = false;
         go = kGoName;
     }
+    // The song: rows of a scene (1..8, 0 ends the list) and how many bars it plays for.
+    static constexpr int kSongRows = 16;
+    uint8_t song[kSongRows] = {};
+    uint8_t songBars[kSongRows] = {};
     UserPresets* userPresets = nullptr;
     bool shift = false;
     uint32_t shiftMs = 0; // when Shift went down
@@ -159,6 +163,7 @@ struct Ui
         kGoUsbEnd,
         kGoTemplates,
         kGoFile,
+        kGoScenes,
         kGoName, // the keyboard, on what nameTitle, nameTarget and nameMost say
         kGoBack  // from the keyboard, to the page that asked
     };

@@ -90,6 +90,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Pads, columns 5–12 | The track's strip. On most pages: jump to that eighth of the loop, in time. On the step pages: pick the step to write on. On an effect or settings page: eight positions of the selected knob for that track. With an FX page's Effect column chosen: that effect's eight presets. On the Edit page: put the selected loop point on that eighth |
 | Screen keys | What the label above them says, for the selected track |
 | Encoder | The value in focus (on Loops: the track's level, or tempo after tapping) |
+| Shift (held) | The pad legend: the whole grid drawn on screen, a word on each pad for what it does on this page, and in amber what it does with Shift |
 | Up / Down | Select a track (pressing any pad of a row selects it too) |
 | Left / Right | On an FX page: the other effect slot. On the Tape, Motion and Mix pages: the next of those three |
 | Rec | Record / overdub the selected track |
@@ -100,7 +101,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | S.Edit | The loop editor: where the loop starts and ends (see Loop points) |
 | Note | Step locks. Pressed again it walks the three lanes: Note, Fx1, Fx2 (see Step locks) |
 | FX1 / FX2 | The loop's two effect slots (see Two effects a loop). Pressed again: the effect's second page, if it has one. Shift + either: the two effects change places. The keys do what's printed on them: the tracker firmware numbers these two the other way round |
-| Song | Scenes |
+| Song | Scenes. Pressed again: the Song page, which plays scenes in a list |
 | Perform | Play the loops: a column of pads is an effect, its pads are values, and each column is pointed at the loops it acts on (see Perform) |
 | Instr | Tape: speed, slice, wow, and what an empty track plays. Pressed again: Motion, the loop's modulators |
 | Master | Mix (with Mute and Solo for the loop), then Space, then Mod and master level |
@@ -153,7 +154,7 @@ Each loop's sound runs **Tape → FX 1 → FX 2 → Level and Pan**, and from th
 
 Earlier builds ran every effect on every loop, always. I cut that to two slots a loop for three reasons. It's what the original Tracker can afford: by `make cost` the old everything-on case was past 150% of a block, and two slots keeps the worst realistic case near 100%. It's also easier to play, because FX1 and FX2 on the panel are now exactly the two things this loop has. And it stops the gain stacking that made a resonant filter into a dense grain cloud painfully loud.
 
-A slot holds one of six effects:
+A slot holds one of seven effects:
 
 | Effect | What it is | Knobs |
 | :--- | :--- | :--- |
@@ -163,6 +164,7 @@ A slot holds one of six effects:
 | **Resonator** | Eight tuned resonators the loop excites, two pages | Ring, Decay, Pitch, Scale, Tilt, Waves, then Noise, Rate |
 | **Lo-fi** | Sample-rate crush and noise that follows the loop | Crush, Noise, N decay, N tone |
 | **Tremolo** | Level moved in time with the bar | Depth, Rate (1 bar to 1/32), Shape (sine, gate, pluck, swell), Width |
+| **Chorus** | A swept delay line a side, with feedback | Mix, Rate, Depth, Model (Chorus, Ensemble, Flanger, Cross), Feedback (±), Time |
 
 A new loop starts with Filter in FX 1 and Grain in FX 2. The rules:
 
@@ -177,13 +179,32 @@ A new loop starts with Filter in FX 1 and Grain in FX 2. The rules:
 
 **The Mix page is a small desk.** Beside the selected loop's knobs it draws all four loops as strips: how loud each is right now, a mark where its Level is set, and an M when it's muted. I added it because setting one fader without seeing the other three is guessing. It costs four rectangles a frame.
 
+### Chorus
+
+Chorus is built the way the Polyend Synth's MOD effect is described in its manual: short delay lines whose length is swept, feedback around them, and a few models of how they're tapped. I didn't port anything; it's the idea, sized for this processor.
+
+- **Chorus** is one tap a side with the two sides a quarter turn apart, which is where the width comes from. **Ensemble** adds a second tap a side at an unrelated speed, so there's no single wobble to hear. **Flanger** runs at a fifth of the delay and is made for Feedback. **Cross** sends each side's feedback to the other.
+- **Mix** at 50 is the classic half and half; at 100 it's the swept line alone, which is vibrato.
+- **Feedback** goes both ways from the middle. Below it the repeats come back upside down, which hollows a flanger out instead of sharpening it.
+- With Rate and Depth at 0 and Feedback high, the Flanger is a fixed comb: a metallic pitch set by Time.
+
+The delay lines are 16-bit and 512 samples long (11.6 ms), 2 KB a loop, in the Tracker's internal memory because it's read twice a sample. Mix is a crossfade, not an addition, so turning it up doesn't make the loop louder. On a test tone with Feedback up the peak rose 3.6 dB at most.
+
 ### Presets
 
-Every effect has eight starting points. Press the Effect column's key on an FX page and the foot of the page lists them; **pads 5–12 on a loop's row put that preset on that loop**. A preset first puts the effect's knobs back where they start, then moves the few it cares about, so going from one to another never leaves a stray knob behind. The first of each is the effect doing nothing (Open, Dry, Clean, Off).
+Every effect has eight starting points, and eight more slots for your own. On an FX page, press the Effect column's key and:
 
-The shared echo and reverb have eight too, on the Space page: **Shift + pads 5–12** for Room, Hall, Slap, Dub, Tape, Shimmer, Wash and Cathedral. They need Shift because without it the pads on that page set the selected knob.
+- **pads 5–12** on a loop's row put a built-in preset on that loop;
+- **Shift + pads 5–12** are your own. A used slot loads. An empty slot takes that loop's settings for the effect as they are now and opens the keyboard for a name;
+- **Shift + Delete** empties the user slot last touched.
 
-Presets live in flash as small tables (`source/ui/FxPresets.h`), and applying one is the same `setParam` messages a hand on the encoder sends. Nothing is read from the card and the audio interrupt sees nothing new.
+A preset first puts the effect's knobs back where they start, then moves the ones it cares about, so going from one to another never leaves a stray knob behind. The first built-in of each is the effect doing nothing (Open, Dry, Clean, Off).
+
+The shared echo and reverb have eight built-ins too, on the Space page: **Shift + pads 5–12** for Room, Hall, Slap, Dub, Tape, Shimmer, Wash and Church.
+
+I took the names off the page. They were a strip along the foot of every FX page, in the way of the knobs. **Hold Shift for a third of a second on any page and the screen becomes the pad grid**, four rows of twelve, with each pad's word where the pad is, its Shift function under it in amber, and the pad that's lit drawn white. A quick Shift + something never triggers it.
+
+Built-in presets are small tables in flash (`source/ui/FxPresets.h`). Yours are in `/Looper/presets.txt` on the card, a line a preset (`u effect slot name`) and a line a knob (`v effect slot knob value`), so they can be copied between cards or edited over USB. The file is read once at start and rewritten whole when a preset changes, always from the main loop.
 
 ### Templates: all four loops at once
 
@@ -206,6 +227,12 @@ A template changes knobs only. It leaves the audio, the loop points, Level and P
 The Tape page's **Source** knob says what a track plays while it has no loop of its own: **Loop** (nothing), **Input** (the line-in or radio), **Loops** (the other loops), or **Both**.
 
 Loops and Both are what make a track a bus. Set loop 4 to Loops, put Grain on it, and loops 1–3 are granulated together through one engine; turn their Level down and you hear them only through loop 4. The feed is taken after each loop's effects and before its Level, so the fader on the source doesn't change how hard it hits the bus, and a muted loop feeds nothing. A fed track never feeds another fed track, which is what keeps this from howling.
+
+### Freeze
+
+On the Grain effect's second page, key 6 is **Freeze** (Shift: on every loop). It's the one control I took from Mutable Instruments' Clouds as an idea: the grains stop following the loop and stay on what was under the head when you pressed it. On a live track it also stops new sound coming in, so the last bar stays put for the grains to work on while you play something else.
+
+I looked at what a port of Clouds itself would take, since Retrack carries one. Retrack runs it as a single send effect for the whole instrument: Clouds' granular player and diffuser at its own 32 kHz, capped at 12 grains, around a 512 KB record buffer, resampled on the way in and out. That's a sensible shape, and Clouds is MIT-licensed, so it could be ported here from Mutable Instruments' own source. It isn't in yet for two reasons: the buffer would come out of loop memory (about three seconds of it), and I want a `make cost` figure for it before it goes in beside four loops. Until then the per-loop grain engine has Clouds' Position (Play grains), Size, Pitch, Density and Texture (Contour), and Freeze was the missing piece. It costs one comparison a grain.
 
 ### Playing the grains from the pads
 
@@ -365,6 +392,22 @@ Why I wanted it on this hardware: **a resampled loop is a loop whose effects cos
 
 The copy lands on exactly the frames it's a copy of. The engine writes a resampling track at the end of each block, from that block's own mix, and a test plays the source and its copy together and checks they add up to twice the level. A block out, at the test's 220 Hz, they'd nearly cancel. With Both, the loops are the part that's placed exactly; the input is placed as if it had no codec delay, so the Latency setting doesn't apply to it.
 
+## Names
+
+**Name** on the Projects page names the project that's open, and **Name** on the loop editor (S.Edit, key 5) names the selected loop. Either opens a keyboard on the pads: four rows of twelve, drawn on screen as it lies under your hands, the way the tracker firmware does it. The bottom row ends with Space, Delete, abc and OK; the encoder rubs out or repeats the last letter.
+
+A project's name is the second line of its `project.txt`, so the Projects page can show every slot's name by reading the first few bytes of each file. A loop's name is a label on the corner of its waveform on the Loops page. Old projects have no names and load as before.
+
+## Song: Song pressed twice
+
+The Tracker has a Song page that plays patterns in a list. This is the same page with scenes where it has patterns: up to sixteen rows, each a scene and how many bars it lasts, played from the top and round again.
+
+- **Pads 5–12 write it.** Tap a scene's pad and it goes on the row under the cursor, which moves on. Tapping scenes in order is the arrangement.
+- **Encoder**: the row's length, 1 to 32 bars. **Shift + encoder**: the row's scene. **Up / Down** walk the list. **Insert** and **Delete** (keys 2 and 3) open and close a row.
+- **Play song** (key 1) starts from the top at the next bar line. The row that's playing is white with a line for how far through it is; the next one blinks amber in its last bar.
+
+It runs in the main loop, not the audio interrupt. The engine already knew how to bring a scene in on the bar line; the song watches the bar go by and asks for the next row's scene one bar ahead. It's saved with the project as `o row scene bars` lines.
+
 ## Loop points: S.Edit
 
 S.Edit opens the selected loop's waveform with two flags on it, Start and End. What's between them is what plays; the rest is dimmed and kept. Nothing is cut: the points are two knobs saved with the project, and **Whole loop** (key 8) puts them back.
@@ -373,6 +416,7 @@ S.Edit opens the selected loop's waveform with two flags on it, Start and End. W
 - **Snap** (key 3) moves in sixteenths of the loop, or 1/128 with Shift. Off, the encoder moves one pixel of the view, or one unit (1/38400 of the loop) with Shift, which is how you find a zero crossing.
 - **Zoom** (key 4) is ×1, ×4, ×16 around the flag you're moving.
 - **Play** (key 6) starts and stops the loop from here.
+- **Name** (key 5) names the loop.
 
 The engine treats the trimmed region as a window: it already fades the edges of a window and wraps inside it (that's how Slice works), so a trimmed loop gets click-free ends without new code in the interrupt. The shortest region is 512 samples.
 

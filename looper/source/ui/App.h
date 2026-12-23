@@ -15,6 +15,7 @@
 #include "NamePage.h"
 #include "Pages.h"
 #include "Project.h"
+#include "SongPage.h"
 #include "StepPages.h"
 #include "SystemPages.h"
 #include "TemplatePage.h"
@@ -92,6 +93,7 @@ class App
     EditPage edit_;
     TemplatePage templates_;
     NamePage name_;
+    SongPage song_;
     UserPresets userPresets_;
     Page* nameFrom_ = nullptr;
     Page* page_ = nullptr;

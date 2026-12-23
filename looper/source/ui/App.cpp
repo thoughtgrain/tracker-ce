@@ -329,6 +329,7 @@ void App::update()
         ui_.pull();
     }
     midi_.update();
+    song_.run(ui_);
     // Power: hold the button. A press that is let go again does nothing but say so, since
     // loops that are not saved are gone once it is off.
     const int power = gPower.exchange(0);
@@ -366,6 +367,8 @@ void App::update()
             to = &templates_;
         else if (ui_.go == Ui::kGoFile)
             to = &file_;
+        else if (ui_.go == Ui::kGoScenes)
+            to = &scenes_;
         else if (ui_.go == Ui::kGoName)
         {
             nameFrom_ = page_;
@@ -521,7 +524,10 @@ void App::handleButton(Button button, bool down)
             chain_.showFx(ui_, button == kBtnFx1 ? 0 : 1, page_ == &chain_ && !ui_.shift);
             show(&chain_);
             break;
-        case kBtnSong: show(&scenes_); break;
+        case kBtnSong:
+            // Scenes, and pressed again the song that chains them.
+            show(page_ == &scenes_ ? static_cast<Page*>(&song_) : static_cast<Page*>(&scenes_));
+            break;
         case kBtnMaster:
             // Master steps through the mix and the two shared effects' pages.
             if (page_ == &chain_ && chain_.device() == kDevMix)

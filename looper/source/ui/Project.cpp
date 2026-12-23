@@ -160,6 +160,8 @@ bool Project::writeSettings(int slot)
                   "looper 1\nn %s\nbar %u\n",
                   ui_->projectName,
                   (unsigned)ui_->engine->view().barFrames.load());
+    for (int r = 0; r < Ui::kSongRows && ui_->song[r] != 0; r++)
+        add("o %d %d %d\n", r, ui_->song[r], ui_->songBars[r]);
     for (int t = 0; t < kTracks; t++)
     {
         if (ui_->loopName[t][0] != 0 && n < room - 48)
@@ -248,6 +250,8 @@ bool Project::readSettings(int slot)
 
     loadedBar_ = 0;
     ui_->projectName[0] = 0;
+    memset(ui_->song, 0, sizeof(ui_->song));
+    memset(ui_->songBars, 0, sizeof(ui_->songBars));
     for (int t = 0; t < kTracks; t++)
     {
         ui_->loopName[t][0] = 0;
@@ -302,6 +306,12 @@ bool Project::readSettings(int slot)
         const bool scene = a >= 0 && a < kScenes;
         if (strncmp(line, "bar ", 4) == 0)
             loadedBar_ = (uint32_t)strtoul(line + 4, nullptr, 10);
+        else if (line[0] == 'o' && a >= 0 && a < Ui::kSongRows && b >= 1 && b <= kScenes &&
+                 c >= 1 && c <= 32)
+        {
+            ui_->song[a] = (uint8_t)b;
+            ui_->songBars[a] = (uint8_t)c;
+        }
         else if (line[0] == 'g' && a >= 0 && a < kGlobalCount && b >= kGlobals[a].min && b <= kGlobals[a].max)
         {
             loadedGlobals_[a] = (int16_t)b;

@@ -1397,6 +1397,26 @@ void testGrainPin()
     CHECK(differ(second, seventh) > 1000);      // the 2nd and 7th eighths are different sound
     CHECK(differ(free, render(6, true)) == 0);  // let go, the grains follow the head as before
     CHECK(differ(free, render(8, false)) == 0); // a place that isn't one of the eight is no hold
+    // Freeze: the grains stay where the head was.
+    auto frozen = [&](bool thaw)
+    {
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kTransport);
+        rig.press(Engine::kSetParam, 0, kGrainMix, 100);
+        rig.press(Engine::kSetParam, 0, kGrainSize, 20);
+        rig.press(Engine::kSetParam, 0, kGrainDensity, 100);
+        rig.press(Engine::kSetParam, 0, kGrainSpread, 0);
+        rig.press(Engine::kGrainFreeze, 0, 1);
+        if (thaw)
+            rig.press(Engine::kGrainFreeze, 0, 0);
+        rig.keep = true;
+        rig.run((int)(2 * L / 128));
+        return rig.out;
+    };
+    CHECK(rmsOf(frozen(false)) > 50.0);        // frozen grains still sound
+    CHECK(differ(free, frozen(false)) > 1000); // and aren't following the head
+    CHECK(differ(free, frozen(true)) == 0);    // thawed, it's as if it never froze
 }
 
 void testGrains()

@@ -124,6 +124,7 @@ class ChainPage final : public Page
     bool pinMode_ = false;
     int8_t pinned_[kTracks] = { -1, -1, -1, -1 };
     bool pinLatched_[kTracks] = {};
+    bool frozen_[kTracks] = {};
     static Device fxDevice(uint8_t kind);
     void applyPreset(Ui&, int track, int preset);
     // Your own presets: Shift + a pad loads one, or saves the loop's settings into an empty
