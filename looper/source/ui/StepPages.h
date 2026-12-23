@@ -78,6 +78,8 @@ class ScenePage final : public Page
 
   private:
     int cursor_ = 0; // the scene last touched: what Delete clears
+    int8_t armed_ = -1; // the slot whose first store tap has been made
+    uint32_t armedMs_ = 0;
 };
 
 // Perform, laid out like the Tracker's own: a column of pads is an effect, its four pads are

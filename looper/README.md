@@ -180,6 +180,18 @@ A new loop starts with Filter in FX 1 and Grain in FX 2. The rules:
 
 **The Mix page is a small desk.** Beside the selected loop's knobs it draws all four loops as strips: how loud each is right now, a mark where its Level is set, and an M when it's muted. I added it because setting one fader without seeing the other three is guessing. It costs four rectangles a frame.
 
+### A picture for every effect
+
+Every effect page has a picture across the top, the empty slot included, so the knobs sit at the same height whichever effect is showing and nothing jumps when I swap one for another. What each shows:
+
+- **Off**: the loop's waveform, untouched.
+- **Filter**: the response curve, 30 Hz to 18 kHz.
+- **Grain**: the loop's real waveform (the same picture the Loops page draws, measured from the samples) with the play head and a mark for every grain sounding, placed on the bit of the loop it was cut from.
+- **Drive, Lo-fi, Fold**: two cycles of a sine going in, dim, and what comes out, in white, worked out with the same sums the effect uses.
+- **Resonator**: its eight strings as lines where they're tuned, taller for louder.
+- **Tremolo**: one bar of loudness for each side.
+- **Chorus**: how far behind the loop each voice is as its sweep goes round.
+
 ### Chorus
 
 Chorus is built the way the Polyend Synth's MOD effect is described in its manual: short delay lines whose length is swept, feedback around them, and a few models of how they're tapped. I didn't port anything; it's the idea, sized for this processor.
@@ -468,7 +480,7 @@ Overdubbing isn't affected: recording follows the bar clock, not the retouched h
 
 A scene is everything about the four tracks except their audio: which loops play, mutes, every knob of every chain, every step lock. There are eight, on the eight screen keys.
 
-- A key on an empty slot stores what's happening now. A key on a stored scene launches it **at the next bar line** (straight away if the transport is stopped). Shift + key stores over it. Delete empties the last one touched.
+- A key on an empty slot, tapped twice, stores what's happening now. The first tap asks ("Again?" on the key), the second stores; the ask lapses after a couple of seconds or when you touch another slot, so a brushed key can't write a scene. A key on a stored scene launches it **at the next bar line** (straight away if the transport is stopped). Shift + key, twice, stores over it. Delete empties the last one touched.
 - The page shows each scene as a column: a square per track (filled plays, hollow is stopped, grey is muted), the chain devices that are doing something, and marks where the steps have locks.
 
 - **Morph**: the encoder on this page sets how long a launched scene takes to arrive: off, 1, 2, 4 or 8 bars. With it on, the scene still starts on the bar line, and the mutes, play states, step locks and every *choice* (which effect, filter mode, direction, sync) change right there. The knobs that are amounts (cutoffs, mixes, sends, levels, the tape speed) glide from where they are to where the scene has them, over those bars. Turn one of them by hand on the way and it's yours: the glide lets go of it. Morph is saved with the project, and the Song page's scenes morph the same way.

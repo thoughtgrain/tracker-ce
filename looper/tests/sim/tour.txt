@@ -167,6 +167,7 @@ screenshot 33-loops-random.png
 # Scenes: store two, launch one on the bar line.
 press song
 press s1
+press s1
 press pad14
 press fx2
 wait 100
@@ -175,6 +176,7 @@ wait 100
 turn -30
 wait 100
 press song
+press s2
 press s2
 wait 300
 screenshot 23-scenes.png

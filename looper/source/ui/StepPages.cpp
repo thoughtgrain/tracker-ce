@@ -661,12 +661,27 @@ bool ScenePage::key(Ui& ui, int index, bool down)
     const bool used = ui.engine->scene(index).used.load() != 0;
     if (ui.shift || !used)
     {
-        // An empty slot takes what's playing now, so building a set is one press a scene.
+        // Storing takes two taps on the same slot: the first asks, the second stores. One
+        // tap was enough to write a scene by brushing a key, and to write over one with
+        // Shift. The ask lapses after a few seconds or when another slot is touched.
+        if (armed_ != index || ui.nowMs - armedMs_ > 2500)
+        {
+            armed_ = (int8_t)index;
+            armedMs_ = ui.nowMs;
+            snprintf(text,
+                     sizeof(text),
+                     used ? "Tap again to store over scene %d" : "Tap again to store scene %d",
+                     index + 1);
+            ui.say(text);
+            return true;
+        }
+        armed_ = -1;
         ui.engine->post(Engine::kSceneStore, 0, index);
         snprintf(text, sizeof(text), used ? "Scene %d stored again" : "Scene %d stored", index + 1);
     }
     else
     {
+        armed_ = -1;
         ui.engine->post(Engine::kSceneLaunch, 0, index);
         ui.sceneByHand = true;
         const EngineView& view = ui.engine->view();
@@ -840,8 +855,10 @@ void ScenePage::labels(Ui& ui, char text[8][14], bool lit[8])
     for (int k = 0; k < kScenes; k++)
     {
         const bool used = ui.engine->scene(k).used.load() != 0;
-        snprintf(text[k], 14, ui.shift || !used ? "Store %d" : "Scene %d", k + 1);
-        lit[k] = k == current;
+        const bool asking = k == armed_ && ui.nowMs - armedMs_ <= 2500;
+        snprintf(
+          text[k], 14, asking ? "Again?" : (ui.shift || !used ? "Store %d" : "Scene %d"), k + 1);
+        lit[k] = k == current || asking;
     }
 }
 

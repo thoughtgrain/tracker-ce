@@ -102,6 +102,7 @@ class ChainPage final : public Page
     Device device() const { return device_; }
     static bool fxOwns(uint8_t kind, int param);
     bool onFx() const { return fx_ >= 0; }
+    void attach(HomePage* home) { home_ = home; }
     bool key(Ui&, int index, bool down) override;
     bool button(Ui&, Button, bool down) override;
     bool encoder(Ui&, int delta) override;
@@ -137,6 +138,14 @@ class ChainPage final : public Page
     void drawMotion(Ui&, int top, int height);
     void drawLinks(Ui&, int top, int height);
     void drawGrains(Ui&, int top, int height);
+    // The loop's own waveform across the picture, as the Loops page draws it.
+    void drawWave(Ui&, int top, int height, uint32_t colour);
+    void drawShape(Ui&, int top, int height);
+    void drawRing(Ui&, int top, int height);
+    void drawChorus(Ui&, int top, int height);
+    HomePage* home_ = nullptr;
+    int8_t waveTrack_ = -1;
+    uint32_t waveSerial_ = 0, waveLength_ = 0, waveMs_ = 0;
     void drawFilter(Ui&, int top, int height);
     void drawTremolo(Ui&, int top, int height);
     // The Motion page's picture of the shapes that don't repeat: the wave, a sample a frame.

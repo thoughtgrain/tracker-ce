@@ -68,6 +68,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
 
     gfx_.init(platform->getDisplayDriver(), platform->getTimer(), scratch);
     home_.init(scratch);
+    chain_.attach(&home_);
     steps_.init(&home_);
     focus_.init(&home_);
     edit_.init(&home_);

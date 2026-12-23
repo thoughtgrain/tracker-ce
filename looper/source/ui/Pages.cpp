@@ -1189,8 +1189,9 @@ void ChainPage::draw(Ui& ui)
     // Motion gives the top of its page to a picture of what it's doing.
     constexpr int kScope = 96;
     const bool grainPage = device_ == kDevGrain || device_ == kDevGrain2;
-    const bool curvePage = fx_ >= 0 && (device_ == kDevFilter || device_ == kDevTrem);
-    const int scope = device_ == kDevMotion || grainPage || curvePage ? kScope : 0;
+    // Every effect has its picture, the empty slot too, so the knobs sit at the same height
+    // whichever effect is on show and nothing jumps when one is swapped for another.
+    const int scope = device_ == kDevMotion || grainPage || fx_ >= 0 ? kScope : 0;
     const bool off = ui.track >= ui.trackCount();
     const int top = kBodyTop + 36 + scope, height = 356 - scope;
 
@@ -1372,14 +1373,34 @@ void ChainPage::draw(Ui& ui)
 
     if (scope != 0 && !off)
     {
+        const int y = top - scope, tall = scope - 6;
         if (grainPage)
-            drawGrains(ui, top - scope, scope - 6);
-        else if (device_ == kDevFilter)
-            drawFilter(ui, top - scope, scope - 6);
-        else if (device_ == kDevTrem)
-            drawTremolo(ui, top - scope, scope - 6);
+            drawGrains(ui, y, tall);
+        else if (device_ == kDevMotion)
+            drawMotion(ui, y, tall);
+        else if (kind_ == kFxFilter)
+            drawFilter(ui, y, tall);
+        else if (kind_ == kFxTrem)
+            drawTremolo(ui, y, tall);
+        else if (kind_ == kFxRing)
+            drawRing(ui, y, tall);
+        else if (kind_ == kFxChorus)
+            drawChorus(ui, y, tall);
+        else if (kind_ == kFxOff)
+        {
+            // Nothing in the slot: the loop as it goes through, untouched.
+            ui.gfx->colour(colour::kPanel);
+            ui.gfx->rect(8, y, 684, tall);
+            drawWave(ui, y, tall, colour::kMid);
+            // The words on a patch of the panel, so the waveform doesn't run through them.
+            ui.gfx->colour(colour::kPanel);
+            ui.gfx->rect(8 + 684 - 196, y + 2, 194, 18);
+            ui.gfx->colour(colour::kLabel);
+            ui.gfx->text(
+              kFontRegular12, 8 + 684 - 8, y + 4, "no effect: the loop as it is", kRight);
+        }
         else
-            drawMotion(ui, top - scope, scope - 6);
+            drawShape(ui, y, tall);
     }
     if (device_ == kDevMotion && !off)
         drawLinks(ui, top, height);
@@ -1682,24 +1703,18 @@ void ChainPage::drawGrains(Ui& ui, int top, int height)
     Gfx& g = *ui.gfx;
     const Engine& engine = *ui.engine;
     const TrackView& view = engine.track(ui.track);
-    constexpr int kLeft = 8, kWidth = 684, kBars = 114;
-    const int middle = top + height / 2;
+    constexpr int kLeft = 8, kWidth = 684;
 
     g.colour(colour::kPanel);
     g.rect(kLeft, top, kWidth, height);
 
     const uint32_t length = view.length.load();
-    const uint32_t cells = length >> Engine::kPeakShift;
-    if (cells != 0)
+    if (length != 0)
     {
-        const uint8_t* peaks = engine.peaks(ui.track);
-        g.colour(colour::kDim);
-        for (int i = 0; i < kBars; i++)
-        {
-            const int tall = 2 + peaks[(uint32_t)i * cells / kBars] * (height - 16) / 255;
-            g.rect(kLeft + i * 6 + 1, middle - tall / 2, 4, tall);
-        }
-        g.colour(colour::kMid);
+        // The loop itself, sample for sample as the Loops page shows it, so a grain's mark
+        // sits on the sound it was cut from.
+        drawWave(ui, top, height, colour::kMid);
+        g.colour(colour::kText);
         g.rect(kLeft + (int)((uint64_t)(view.position.load() % length) * (kWidth - 1) / length),
                top + 2,
                1,
@@ -1726,6 +1741,185 @@ void ChainPage::drawGrains(Ui& ui, int top, int height)
     g.text(kFontRegular12, kLeft + kWidth - 8, top + 4, text, kRight);
     if (ui.params[ui.track][kGrainMix] == 0)
         g.text(kFontRegular12, kLeft + 8, top + 4, "Mix is 0: no grains");
+}
+
+// The loop's waveform, measured the way the Loops page measures it and kept in the display's
+// memory after the pictures the other pages keep there. Measured again only when the loop
+// on show or its audio changes, and a few times a second at most while a take is running.
+void ChainPage::drawWave(Ui& ui, int top, int height, uint32_t tint)
+{
+    constexpr uint32_t kPicture = Gfx::kBitmapBase + 6 * HomePage::kLaneBytes;
+    if (home_ == nullptr || ui.track >= kTracks)
+        return;
+    const TrackView& view = ui.engine->track(ui.track);
+    const uint32_t length = view.length.load();
+    if (length == 0)
+    {
+        waveTrack_ = -1;
+        return;
+    }
+    const uint32_t serial = view.peakSerial.load();
+    const bool other = waveTrack_ != ui.track || waveLength_ != length;
+    if (other || (serial != waveSerial_ && ui.nowMs - waveMs_ > 250))
+    {
+        waveTrack_ = (int8_t)ui.track;
+        waveLength_ = length;
+        waveSerial_ = serial;
+        waveMs_ = ui.nowMs;
+        HomePage::measureWave(*ui.engine, ui.track, 0, length, length, home_->scratch());
+        ui.gfx->upload(kPicture, home_->scratch(), HomePage::kLaneBytes);
+    }
+    ui.gfx->colour(tint);
+    ui.gfx->bitmap1(kPicture,
+                    10,
+                    top + (height - HomePage::kLaneHeight) / 2,
+                    HomePage::kLaneWidth,
+                    HomePage::kLaneHeight,
+                    HomePage::kLaneStride);
+}
+
+// Drive, Lo-fi and Fold bend the wave itself, so their picture is two cycles of a sine going
+// in (dim) and what comes out (white), worked out with the same sums the effect uses.
+void ChainPage::drawShape(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    constexpr int kEdge = 8, kWide = 684, kPoints = 172;
+    g.colour(colour::kPanel);
+    g.rect(kEdge, top, kWide, height);
+    const uint8_t* p = ui.params[ui.track];
+    const int middle = top + height / 2, reach = height / 2 - 8;
+    float held = 0.0f, since = 1e9f;
+    for (int pass = 0; pass < 2; pass++)
+    {
+        g.colour(pass == 0 ? colour::kDim : colour::kWhite);
+        g.beginStrip(14);
+        for (int i = 0; i < kPoints; i++)
+        {
+            const float in = sinf(6.2832f * 2.0f * (float)i / (kPoints - 1));
+            float out = in;
+            if (pass == 1 && kind_ == kFxColor)
+            {
+                const float drive = (float)p[kColorDrive] * 0.01f;
+                const float pre = 1.0f + drive * drive * 15.0f;
+                out = tanhf(pre * in * 0.8f);
+            }
+            else if (pass == 1 && kind_ == kFxFold)
+            {
+                const float a = (float)p[kFoldAmount] * 0.01f;
+                const float gain = 1.0f + a * (1.0f + 7.0f * a);
+                const float level = 0.5f + 0.5f / (gain * gain);
+                float turn = (gain * in * 0.8f + (float)p[kFoldBias] * 0.01f) * 0.25f + 0.25f;
+                turn -= floorf(turn);
+                const float folded = level * (1.0f - fabsf(4.0f * turn - 2.0f));
+                const float mix = (float)p[kFoldMix] * 0.01f;
+                out = in * 0.8f * (1.0f - mix) + folded * mix;
+            }
+            else if (pass == 1)
+            {
+                // Lo-fi holds each sample: up to 48 frames, and a cycle here is 44 of them.
+                const float crush = (float)p[kColorCrush] * 0.01f;
+                const float hold = (1.0f + crush * crush * 47.0f) * (kPoints - 1) / 88.0f;
+                since += 1.0f;
+                if (since >= hold)
+                {
+                    since = 0.0f;
+                    held = in * 0.8f;
+                }
+                out = held;
+            }
+            else
+            {
+                out = in * 0.8f;
+            }
+            g.point(kEdge + i * (kWide - 1) / (kPoints - 1), middle - (int)(out * (float)reach));
+        }
+        g.endStrip();
+    }
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kEdge + kWide - 8, top + 4, "a sine in, and what comes out", kRight);
+}
+
+// The resonator's eight strings, each where it is tuned on the filter page's scale: taller
+// rings louder, and Tilt leans them towards the low or the high ones.
+void ChainPage::drawRing(Ui& ui, int top, int height)
+{
+    static const float kScales[6][8] = {
+        { 0.0f, 12.0f, 19.02f, 24.0f, 27.86f, 31.02f, 33.69f, 36.0f },
+        { 0.0f, 7.0f, 12.0f, 19.0f, 24.0f, 31.0f, 36.0f, 43.0f },
+        { 0.0f, 7.0f, 12.0f, 16.0f, 19.0f, 24.0f, 28.0f, 31.0f },
+        { 0.0f, 7.0f, 12.0f, 15.0f, 19.0f, 24.0f, 27.0f, 31.0f },
+        { 0.0f, 12.0f, 14.0f, 16.0f, 19.0f, 21.0f, 24.0f, 28.0f },
+        { 0.0f, 12.0f, 14.0f, 16.0f, 18.0f, 20.0f, 22.0f, 24.0f },
+    };
+    Gfx& g = *ui.gfx;
+    constexpr int kEdge = 8, kWide = 684;
+    g.colour(colour::kPanel);
+    g.rect(kEdge, top, kWide, height);
+    const uint8_t* p = ui.params[ui.track];
+    const float tilt = ((float)p[kFilterTilt] * 0.01f - 0.5f) * 2.0f;
+    const float decay = (float)p[kFilterDecay] * 0.01f;
+    const float ring = (float)p[kFilterRing] * 0.01f;
+    const int floorY = top + height - 8;
+    g.colour(colour::kDim);
+    g.rect(kEdge, floorY, kWide, 1);
+    for (int k = 0; k < 8; k++)
+    {
+        // C2 is 65.4 Hz; the picture runs 30 Hz to 18 kHz, 9.23 octaves, as the filter's does.
+        const float semis = (float)p[kFilterPitch] - 24.0f + kScales[p[kFilterScale] % 6][k];
+        const float octaves = 1.1245f + semis / 12.0f;
+        const int x = kEdge + (int)(octaves / 9.23f * (float)(kWide - 1));
+        if (x < kEdge + 2 || x > kEdge + kWide - 4)
+            continue;
+        float loud = 1.0f + tilt * ((float)k / 7.0f - 0.5f) * 1.6f;
+        loud = (loud < 0.1f ? 0.1f : (loud > 1.8f ? 1.8f : loud)) / 1.8f;
+        const int tall = 4 + (int)(loud * (0.35f + 0.65f * decay) * (float)(height - 26));
+        g.colour(ring > 0.0f ? colour::kWhite : colour::kMid);
+        g.rect(x - 1, floorY - tall, 3, tall);
+    }
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kEdge + 6, top + 4, "30 Hz");
+    g.text(kFontRegular12,
+           kEdge + kWide - 6,
+           top + 4,
+           ring > 0.0f ? "18 kHz" : "Ring is 0   18 kHz",
+           kRight);
+}
+
+// The chorus's voices: how far behind the loop each one is as its sweep goes round. Depth is
+// how far they swing, Rate how often, Time where they sit.
+void ChainPage::drawChorus(Ui& ui, int top, int height)
+{
+    static const uint8_t kVoices[4] = { 2, 3, 1, 2 };
+    Gfx& g = *ui.gfx;
+    constexpr int kEdge = 8, kWide = 684, kPoints = 115;
+    g.colour(colour::kPanel);
+    g.rect(kEdge, top, kWide, height);
+    const uint8_t* p = ui.params[ui.track];
+    const int model = p[kChorusModel] & 3;
+    const float depth = (float)p[kChorusDepth] * 0.01f;
+    const float cycles = 1.0f + (float)p[kChorusRate] * 0.05f;
+    const float sits = (float)p[kChorusTime] * 0.01f;
+    // The loop itself is the line along the bottom: no delay.
+    g.colour(colour::kDim);
+    g.rect(kEdge, top + height - 8, kWide, 1);
+    const int reach = height - 30;
+    for (int v = 0; v < kVoices[model]; v++)
+    {
+        g.colour(v == 0 ? colour::kWhite : (v == 1 ? colour::kAmber : colour::kText));
+        g.beginStrip(14);
+        for (int i = 0; i < kPoints; i++)
+        {
+            const float phase =
+              (float)i / (kPoints - 1) * cycles + (float)v / (float)kVoices[model];
+            float behind = 0.15f + 0.6f * sits + 0.22f * depth * sinf(6.2832f * phase);
+            behind = behind < 0.0f ? 0.0f : (behind > 1.0f ? 1.0f : behind);
+            g.point(kEdge + i * (kWide - 1) / (kPoints - 1),
+                    top + height - 10 - (int)(behind * (float)reach));
+        }
+        g.endStrip();
+    }
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, kEdge + kWide - 8, top + 4, "how far behind each voice is", kRight);
 }
 
 void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
