@@ -194,13 +194,13 @@ bool FilePage::strip(Ui&, int track, int step, bool down)
     }
     return true;
 }
-bool FilePage::padHelp(Ui&, bool shifted, char what[48], char names[8][12])
+bool FilePage::padHelp(Ui&, int row, bool shifted, char what[48], char names[8][12])
 {
     if (shifted)
         return false;
-    snprintf(what, 48, "Pads 5-12, all four rows: the 32 slots");
+    snprintf(what, 48, "The 32 slots, eight to a row");
     for (int n = 0; n < 8; n++)
-        snprintf(names[n], 12, "%02d", (slot_ / 8) * 8 + n + 1);
+        snprintf(names[n], 12, "%02d", row * 8 + n + 1);
     return true;
 }
 void FilePage::leds(Ui&, uint8_t level[kTracks][8])

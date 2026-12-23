@@ -186,7 +186,7 @@ class Machine:
 # Engine::Command, Param and Global, as the engine numbers them (checked against the ELF's
 # behaviour below: a scenario that doesn't end up in the state it expects stops the run).
 RECORD, PLAYSTOP, SETPARAM, SETGLOBAL, SETPUNCH, SETMOD = 0, 1, 6, 7, 21, 22
-PARAMS = 82  # kParamCount: a modulator's link is posted as modulator * PARAMS + knob
+PARAMS = 88  # kParamCount: a modulator's link is posted as modulator * PARAMS + knob
 P = dict(speed=0, slice=1, wow=2, grain=3, cutoff=8, reso=9, drive=11, crush=12, echo=14, feedback=16,
          motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27, ring=29, ring_decay=30,
          density=5, size=4, grain_pitch=7, grains=38, compress=43, noise=44)
@@ -258,7 +258,7 @@ def chain(rig, tracks, *names):
                   grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40), ring=('ring', 70), compress=('compress', 60), noise=('noise', 50))
     # A loop runs two effects, FX 1 then FX 2 (kFx1Type and kFx2Type, 72 and 73): the first
     # two kinds the names ask for go in, and any more are left out, as on the device.
-    kinds = dict(filter=1, reso=1, grain=2, drive=3, compress=3, ring=4, crush=5, noise=5)
+    kinds = dict(filter=1, reso=1, grain=2, drive=3, compress=3, ring=4, crush=5, noise=5, chorus=7)
     wanted = []
     for name in names:
         if name in kinds and kinds[name] not in wanted:

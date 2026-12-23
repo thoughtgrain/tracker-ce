@@ -149,11 +149,11 @@ bool TemplatePage::strip(Ui&, int, int step, bool down)
     return true;
 }
 
-bool TemplatePage::padHelp(Ui&, bool shifted, char what[48], char names[8][12])
+bool TemplatePage::padHelp(Ui&, int, bool shifted, char what[48], char names[8][12])
 {
     if (shifted)
         return false;
-    snprintf(what, 48, "Pads 5-12: choose a template");
+    snprintf(what, 48, "Choose a template");
     static const char* const kShort[] = {
         "Four", "Dub", "Radio", "Bus", "Worn", "Drones", "Chopper"
     };

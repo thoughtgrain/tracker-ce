@@ -62,7 +62,7 @@ class ScenePage final : public Page
     const char* title() const override { return "Scenes"; }
     bool key(Ui&, int index, bool down) override;
     bool strip(Ui&, int track, int step, bool down) override;
-    bool padHelp(Ui&, bool shifted, char what[48], char names[8][12]) override;
+    bool padHelp(Ui&, int row, bool shifted, char what[48], char names[8][12]) override;
 
     bool button(Ui&, Button, bool down) override;
     void draw(Ui&) override;

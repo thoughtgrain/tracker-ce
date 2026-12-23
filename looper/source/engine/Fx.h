@@ -208,6 +208,36 @@ class Echo
     uint32_t quiet_ = 0xFFFFFFFFu, tail_ = 0; // blocks since anything came in; blocks it rings for
 };
 
+// Chorus: a short delay line a side whose length is swept, in the line of the Polyend Synth's
+// MOD effect (delay lines with feedback, a few models of how they're tapped and fed).
+// The lines are 16-bit and live in the Tracker's own fast memory: 2 KB a loop.
+class Chorus
+{
+  public:
+    static constexpr int kFrames = 512; // 11.6 ms, a power of two
+    enum Model : uint8_t
+    {
+        kChorus,   // one tap a side, the two sides a quarter turn apart
+        kEnsemble, // two taps a side at unrelated speeds: thicker, no single wobble to hear
+        kFlanger,  // a fifth of the delay, made for feedback
+        kCross,    // each side's feedback goes to the other
+    };
+    // mix, rate, depth and time 0..1; feedback -1..1
+    void set(float mix, float rate, float depth, int model, float feedback, float time);
+    void process(float* left, float* right);
+
+  private:
+    int16_t line_[2][kFrames];
+    uint32_t write_ = 0;
+    float phase_ = 0.0f, phase2_ = 0.0f;
+    float step_ = 0.0f, depth_ = 0.0f, base_ = 200.0f, feedback_ = 0.0f;
+    float mix_ = 0.0f, lastMix_ = 0.0f;
+    float at_[2][2] = { { 200.0f, 200.0f }, { 200.0f, 200.0f } }; // each side's taps, in frames
+    float fbL_ = 0.0f, fbR_ = 0.0f;
+    uint8_t model_ = kChorus;
+    bool cleared_ = false;
+};
+
 // Slow modulation source: one per track.
 class Motion
 {

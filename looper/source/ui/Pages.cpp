@@ -503,12 +503,11 @@ void HomePage::draw(Ui& ui)
             g.rect(kWaveX - 8, y + 17 + kLaneHeight - tall, 3, tall);
         }
 
-        // Which devices of the chain are doing something: T G F C E M.
         // (Its two effects by name, in order, lit when they're doing something; then a
         // mark for a tape that's been changed and one for modulators.)
         static const char* const kShort[kFxKindCount] = { "-",    "Filt", "Grain", "Drive",
-                                                          "Reso", "Lofi", "Trem" };
-        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3 };
+                                                          "Reso", "Lofi", "Trem",  "Chor" };
+        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3, 3 };
         bool active[6];
         chainActivity(ui.params[i], active);
         int at = 16;
@@ -716,7 +715,7 @@ void ChainPage::followFx(Ui& ui)
 Device ChainPage::fxDevice(uint8_t kind)
 {
     static constexpr Device kOf[kFxKindCount] = { kDevNone,    kDevFilter, kDevGrain, kDevColor,
-                                                  kDevFilter2, kDevLofi,   kDevTrem };
+                                                  kDevFilter2, kDevLofi,   kDevTrem,  kDevChorus };
     return kOf[kind % kFxKindCount];
 }
 
@@ -1653,7 +1652,7 @@ bool ChainPage::values(Ui& ui, char text[8][14])
     return true;
 }
 
-bool ChainPage::padHelp(Ui& ui, bool shifted, char what[48], char names[8][12])
+bool ChainPage::padHelp(Ui& ui, int, bool shifted, char what[48], char names[8][12])
 {
     followFx(ui);
     if (shifted)
@@ -1661,21 +1660,21 @@ bool ChainPage::padHelp(Ui& ui, bool shifted, char what[48], char names[8][12])
     const Param id = selected();
     if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
     {
-        snprintf(what, 48, "Pads 5-12: hold the grains at that place");
+        snprintf(what, 48, "Hold the grains at that place");
         for (int n = 0; n < 8; n++)
             snprintf(names[n], 12, "%d/8", n + 1);
         return true;
     }
     if ((id == kFx1Type || id == kFx2Type) && kind_ != kFxOff)
     {
-        snprintf(what, 48, "Pads 5-12: %s presets", kFxNames[kind_]);
+        snprintf(what, 48, "%s presets", kFxNames[kind_]);
         for (int n = 0; n < 8; n++)
             snprintf(names[n], 12, "%s", kFxPresetTable[kind_][n].name);
         return true;
     }
     if (id == kSlotColumn || id >= kParamCount)
         return false;
-    snprintf(what, 48, "Pads 5-12: set %s", kParams[id].name);
+    snprintf(what, 48, "Set %s", kParams[id].name);
     const int max = kParams[id].max;
     for (int n = 0; n < 8; n++)
     {
@@ -1688,6 +1687,17 @@ bool ChainPage::padHelp(Ui& ui, bool shifted, char what[48], char names[8][12])
 
 void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
 {
+    followFx(ui);
+    if (fx_ >= 0 && column_[device_] == 0 && kind_ != kFxOff && !(kind_ == kFxGrain && pinMode_))
+    {
+        // The Effect column: the pads are presets, and a preset isn't a state to show.
+        for (int t = 0; t < kTracks; t++)
+        {
+            for (int s = 0; s < 8; s++)
+                level[t][s] = led::kDim;
+        }
+        return;
+    }
     if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
     {
         for (int t = 0; t < kTracks; t++)
@@ -1783,7 +1793,7 @@ constexpr SpacePreset kSpacePresets[8] = {
     { "Room", 1, 20, 60, 10, 30, 55, 0 },  { "Hall", 3, 30, 55, 30, 70, 40, 0 },
     { "Slap", 0, 15, 70, 0, 20, 60, 0 },   { "Dub", 2, 62, 40, 20, 50, 50, 0 },
     { "Tape", 3, 75, 32, 10, 40, 60, 0 },  { "Shimmer", 5, 45, 60, 50, 80, 30, 60 },
-    { "Wash", 4, 55, 50, 85, 85, 35, 20 }, { "Cathedral", 7, 35, 45, 60, 100, 25, 35 },
+    { "Wash", 4, 55, 50, 85, 85, 35, 20 }, { "Church", 7, 35, 45, 60, 100, 25, 35 },
 };
 
 void SettingsPage::draw(Ui& ui)
@@ -1876,13 +1886,13 @@ bool SettingsPage::strip(Ui& ui, int, int step, bool down)
     return true;
 }
 
-bool SettingsPage::padHelp(Ui&, bool shifted, char what[48], char names[8][12])
+bool SettingsPage::padHelp(Ui&, int, bool shifted, char what[48], char names[8][12])
 {
     if (shifted)
     {
         if (ids_[0] != kSharedEchoTime)
             return false;
-        snprintf(what, 48, "Shift + pads 5-12: Echo and Space presets");
+        snprintf(what, 48, "Echo and Space presets");
         for (int n = 0; n < 8; n++)
             snprintf(names[n], 12, "%s", kSpacePresets[n].name);
         return true;
@@ -1890,7 +1900,7 @@ bool SettingsPage::padHelp(Ui&, bool shifted, char what[48], char names[8][12])
     const Global id = ids_[column_];
     if (!padSetting(id))
         return false;
-    snprintf(what, 48, "Pads 5-12: set %s", kGlobals[id].name);
+    snprintf(what, 48, "Set %s", kGlobals[id].name);
     const int low = kGlobals[id].min, range = kGlobals[id].max - low;
     for (int n = 0; n < 8; n++)
     {

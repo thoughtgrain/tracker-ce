@@ -325,6 +325,110 @@ void Ring::process(float* left, float* right)
     last_ = amount_;
 }
 
+// -- Chorus ------------------------------------------------------------------------------------
+namespace
+{
+// A sine near enough for sweeping a delay, phase 0..1, -1..1.
+inline float sweep(float phase)
+{
+    phase -= (float)(int)phase;
+    const float x = 4.0f * phase - 2.0f;              // -2..2
+    const float y = x * (2.0f - (x < 0.0f ? -x : x)); // a parabola each half
+    return -y;
+}
+} // namespace
+
+void Chorus::set(float mix, float rate, float depth, int model, float feedback, float time)
+{
+    mix_ = mix;
+    model_ = (uint8_t)(model < 0 ? 0 : (model > kCross ? kCross : model));
+    // 0.05 Hz .. 8 Hz, per block
+    step_ = 0.05f * pitchRatio(rate * 88.0f) * ((float)kBlock / kSampleRate);
+    // 1 .. 7 ms in the middle of the sweep; the flanger a fifth of that.
+    const float scale = model_ == kFlanger ? 0.2f : 1.0f;
+    base_ = (44.0f + time * 280.0f) * scale;
+    // The sweep is up to 80% of the delay, so it never reaches the write head, and never
+    // more than 3 ms: with the delay that keeps every tap inside the line.
+    float reach = base_ * 0.8f;
+    reach = reach > 132.0f ? 132.0f : reach;
+    depth_ = depth * reach;
+    feedback_ = feedback * 0.9f;
+}
+
+void Chorus::process(float* left, float* right)
+{
+    if (mix_ <= 0.001f && lastMix_ <= 0.001f)
+    {
+        cleared_ = false;
+        return;
+    }
+    if (!cleared_)
+    {
+        // Back on after a rest: what the lines held is from another time.
+        for (int i = 0; i < kFrames; i++)
+            line_[0][i] = line_[1][i] = 0;
+        fbL_ = fbR_ = 0.0f;
+        cleared_ = true;
+        for (int side = 0; side < 2; side++)
+            at_[side][0] = at_[side][1] = base_;
+    }
+    phase_ += step_;
+    phase_ -= (float)(int)phase_;
+    phase2_ += step_ * 1.37f;
+    phase2_ -= (float)(int)phase2_;
+    const int taps = model_ == kEnsemble ? 2 : 1;
+    // Where each tap is heading by the end of the block; it glides there a sample at a time.
+    float to[2][2], step[2][2];
+    for (int side = 0; side < 2; side++)
+    {
+        const float turn = side ? 0.25f : 0.0f;
+        to[side][0] = base_ + depth_ * sweep(phase_ + turn);
+        to[side][1] = base_ * 1.15f + depth_ * sweep(phase2_ + turn + 0.5f);
+        for (int tap = 0; tap < 2; tap++)
+        {
+            if (to[side][tap] > (float)(kFrames - 4))
+                to[side][tap] = (float)(kFrames - 4);
+            step[side][tap] = (to[side][tap] - at_[side][tap]) * (1.0f / kBlock);
+        }
+    }
+    const float level = taps == 2 ? 0.7f : 1.0f;
+    const bool cross = model_ == kCross;
+    float mix = lastMix_;
+    const float mixStep = (mix_ - lastMix_) * (1.0f / kBlock);
+    float fbL = fbL_, fbR = fbR_;
+    uint32_t write = write_;
+    for (int i = 0; i < kBlock; i++)
+    {
+        const float inL = left[i] + feedback_ * (cross ? fbR : fbL);
+        const float inR = right[i] + feedback_ * (cross ? fbL : fbR);
+        line_[0][write] = (int16_t)(clampf(inL, -1.0f, 1.0f) * 32767.0f);
+        line_[1][write] = (int16_t)(clampf(inR, -1.0f, 1.0f) * 32767.0f);
+        float wet[2] = { 0.0f, 0.0f };
+        for (int side = 0; side < 2; side++)
+        {
+            for (int tap = 0; tap < taps; tap++)
+            {
+                const float delay = (at_[side][tap] += step[side][tap]);
+                const uint32_t whole = (uint32_t)delay;
+                const float part = delay - (float)whole;
+                const float a = (float)line_[side][(write - whole) & (kFrames - 1)];
+                const float b = (float)line_[side][(write - whole - 1) & (kFrames - 1)];
+                wet[side] += a + part * (b - a);
+            }
+        }
+        fbL = wet[0] * (level / 32768.0f);
+        fbR = wet[1] * (level / 32768.0f);
+        mix += mixStep;
+        left[i] += mix * (fbL - left[i]);
+        right[i] += mix * (fbR - right[i]);
+        write = (write + 1) & (kFrames - 1);
+    }
+    write_ = write;
+    fbL_ = fbL;
+    fbR_ = fbR;
+    lastMix_ = mix_;
+}
+
 // -- Color -------------------------------------------------------------------------------------
 void Color::set(float drive, float crush, float tilt)
 {

@@ -106,7 +106,7 @@ class ChainPage final : public Page
     bool button(Ui&, Button, bool down) override;
     bool encoder(Ui&, int delta) override;
     bool strip(Ui&, int track, int step, bool down) override;
-    bool padHelp(Ui&, bool shifted, char what[48], char names[8][12]) override;
+    bool padHelp(Ui&, int row, bool shifted, char what[48], char names[8][12]) override;
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
     bool values(Ui&, char text[8][14]) override;
@@ -158,7 +158,7 @@ class SettingsPage final : public Page
     bool key(Ui&, int index, bool down) override;
     bool encoder(Ui&, int delta) override;
     bool strip(Ui&, int track, int step, bool down) override;
-    bool padHelp(Ui&, bool shifted, char what[48], char names[8][12]) override;
+    bool padHelp(Ui&, int row, bool shifted, char what[48], char names[8][12]) override;
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
     bool values(Ui&, char text[8][14]) override;

@@ -365,6 +365,7 @@ void fxFor(R& rig, int track, int param)
                      : d == kDevColor   ? kFxColor
                      : d == kDevLofi    ? kFxLofi
                      : d == kDevTrem    ? kFxTrem
+                     : d == kDevChorus  ? kFxChorus
                                         : -1;
     if (kind >= 0)
         rig.press(Engine::kSetParam, track, kFx1Type, kind);
@@ -386,7 +387,7 @@ void testEachEffectDoesSomething()
                            { "tilt", kColorTilt, 10 },       { "echo", kEchoMix, 70 },
                            { "space", kSpaceSend, 80 },      { "compress", kColorCompress, 80 },
                            { "noise", kColorNoise, 80 },     { "pan", kPan, 0 },
-                           { "tremolo", kTremDepth, 100 } };
+                           { "tremolo", kTremDepth, 100 },   { "chorus", kChorusMix, 50 } };
     std::vector<int16_t> reference;
     for (int c = -1; c < (int)(sizeof(cases) / sizeof(cases[0])); c++)
     {

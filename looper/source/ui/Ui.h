@@ -183,7 +183,11 @@ class Page
     // What pads 5-12 of a row do on this page right now, for the legend Shift brings up:
     // a line saying what they are and a word for each. `shifted` asks for what they do
     // with Shift held. False if they do nothing special that way.
-    virtual bool padHelp(Ui&, bool /*shifted*/, char /*what*/[48], char /*names*/[8][12])
+    virtual bool padHelp(Ui&,
+                         int /*row*/,
+                         bool /*shifted*/,
+                         char /*what*/[48],
+                         char /*names*/[8][12])
     {
         return false;
     }

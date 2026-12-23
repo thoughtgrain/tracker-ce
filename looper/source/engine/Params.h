@@ -25,6 +25,7 @@ enum Device : uint8_t
     kDevNone, // an effect slot with nothing in it
     kDevLofi,
     kDevTrem,
+    kDevChorus,
     kDeviceCount
 };
 
@@ -125,6 +126,13 @@ enum Param : uint8_t
     kTrimStartFine,
     kTrimEnd,
     kTrimEndFine,
+    // Chorus: two delay lines a loop, their length swept. Mix 50 is the classic half and half.
+    kChorusMix,
+    kChorusRate,
+    kChorusDepth,
+    kChorusModel,    // 0 chorus, 1 ensemble, 2 flanger, 3 cross
+    kChorusFeedback, // 50 is none; below it the repeats come back upside down
+    kChorusTime,
     kParamCount
 };
 
@@ -167,6 +175,10 @@ inline bool modulatable(Param id)
         case kGrainPitch:
         case kGrainContour:
         case kTremDepth:
+        case kChorusMix:
+        case kChorusRate:
+        case kChorusDepth:
+        case kChorusFeedback:
         case kGrainWarp:
         case kGrainDetune:
         case kFilterCutoff:
@@ -212,10 +224,11 @@ enum FxKind : uint8_t
     kFxRing,  // the bank of tuned resonators
     kFxLofi,  // crush and noise
     kFxTrem,
+    kFxChorus,
     kFxKindCount
 };
-constexpr const char* kFxNames[kFxKindCount] = { "Off",       "Filter", "Grain",  "Drive",
-                                                 "Resonator", "Lo-fi",  "Tremolo" };
+constexpr const char* kFxNames[kFxKindCount] = { "Off",       "Filter", "Grain",   "Drive",
+                                                 "Resonator", "Lo-fi",  "Tremolo", "Chorus" };
 
 // What a track records. Stored in project files: add at the end.
 enum RecordFrom : uint8_t
@@ -331,6 +344,12 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Start", kDevNone, 0, 199 },
     { "End", kDevNone, 192, 192 },
     { "End", kDevNone, 0, 199 },
+    { "Mix", kDevChorus, 0, 100 },
+    { "Rate", kDevChorus, 30, 100 },
+    { "Depth", kDevChorus, 40, 100 },
+    { "Model", kDevChorus, 0, 3 },
+    { "Feedback", kDevChorus, 50, 100 },
+    { "Time", kDevChorus, 40, 100 },
 };
 
 // Loop points: where along a loop of `length` frames a point's two knobs put it.
@@ -349,7 +368,8 @@ constexpr uint32_t kTrimMinFrames = 512;
 
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",    "Grain",  "Filter", "Drive",
                                                      "Echo",    "Motion", "Mix",    "Resonator",
-                                                     "Grain 2", "Off",    "Lo-fi",  "Tremolo" };
+                                                     "Grain 2", "Off",    "Lo-fi",  "Tremolo",
+                                                     "Chorus" };
 
 // All the grains there are, shared by the four loops: each loop's Grains knob is its share.
 constexpr int kGrainPool = 64;

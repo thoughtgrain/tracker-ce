@@ -689,12 +689,9 @@ bool ScenePage::strip(Ui& ui, int, int step, bool down)
 {
     return key(ui, step, down);
 }
-bool ScenePage::padHelp(Ui& ui, bool shifted, char what[48], char names[8][12])
+bool ScenePage::padHelp(Ui& ui, int, bool shifted, char what[48], char names[8][12])
 {
-    snprintf(what,
-             48,
-             shifted ? "Shift + pads 5-12: store what plays now"
-                     : "Pads 5-12: scenes, at the bar line");
+    snprintf(what, 48, shifted ? "store what plays now" : "scenes, at the bar line");
     for (int n = 0; n < kScenes && n < 8; n++)
     {
         const bool used = ui.engine->scene(n).used.load() != 0;

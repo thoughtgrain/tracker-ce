@@ -707,51 +707,69 @@ void App::drawTopBar()
     gfx_.rect(0, kTopBar - 1, Gfx::kWidth, 1);
 }
 
-// One row of the grid, drawn as its twelve pads with a word on each: what the pads do on
-// this page, and under it what they do with Shift. Every row of pads is the same, for its loop.
+// The pad grid drawn over the page, four rows of twelve as it is under the hands, with a
+// word on each pad for what it does here and, smaller, what it does with Shift. A label is
+// where its pad is, so nothing has to say which pad it means.
 void App::drawPadLegend()
 {
-    char what[2][48], names[2][8][12];
-    memset(what, 0, sizeof(what));
-    memset(names, 0, sizeof(names));
-    bool has[2];
-    for (int shifted = 0; shifted < 2; shifted++)
-        has[shifted] = page_->padHelp(ui_, shifted != 0, what[shifted], names[shifted]);
     uint8_t whole[kTracks][12];
     if (page_->padLeds(ui_, whole))
         return; // a page that takes the whole grid draws its own pads (Perform)
-    if (!has[0])
-    {
-        has[0] = true;
-        snprintf(what[0], sizeof(what[0]), "Pads 5-12: jump to that eighth of the loop");
-        for (int n = 0; n < 8; n++)
-            snprintf(names[0][n], sizeof(names[0][n]), "%d/8", n + 1);
-    }
-    const int rows = has[1] ? 2 : 1;
-    constexpr int kCell = 64, kLeft = 16, kTall = 30;
-    const int height = 14 + rows * (kTall + 24), top = 426 - height;
+    uint8_t level[kTracks][8];
+    memset(level, 0, sizeof(level));
+    page_->leds(ui_, level);
+    constexpr int kCell = 64, kTall = 76, kLeft = 19, kTop = 84;
     gfx_.colour(colour::kBlack);
-    gfx_.rect(0, top - 6, Gfx::kWidth, height + 6);
-    gfx_.colour(colour::kWhite);
-    gfx_.rect(0, top - 6, Gfx::kWidth, 1);
+    gfx_.rect(0, kTopBar, Gfx::kWidth, Gfx::kHeight - kTopBar);
     static const char* const kFixed[4] = { "Rec", "Play", "Mute", "Undo" };
-    for (int r = 0; r < rows; r++)
+    char said[2][48];
+    memset(said, 0, sizeof(said));
+    for (int row = 0; row < kTracks; row++)
     {
-        const int y = top + 4 + r * (kTall + 24);
-        gfx_.colour(colour::kLabel);
-        gfx_.text(kFontRegular12, kLeft, y, r == 0 ? "Each row is a loop" : "With Shift");
-        gfx_.colour(colour::kWhite);
-        gfx_.text(kFontRegular12, kLeft + 4 * kCell, y, what[r]);
+        char what[2][48], names[2][8][12];
+        memset(what, 0, sizeof(what));
+        memset(names, 0, sizeof(names));
+        bool has[2];
+        for (int shifted = 0; shifted < 2; shifted++)
+            has[shifted] = page_->padHelp(ui_, row, shifted != 0, what[shifted], names[shifted]);
+        if (!has[0])
+        {
+            snprintf(what[0], sizeof(what[0]), "Jump to that eighth of the loop");
+            for (int n = 0; n < 8; n++)
+                snprintf(names[0][n], sizeof(names[0][n]), "%d/8", n + 1);
+        }
+        if (row == 0)
+            memcpy(said, what, sizeof(said));
+        const int y = kTop + row * (kTall + 8);
         for (int c = 0; c < 12; c++)
         {
-            const char* word = c < 4 ? (r == 0 ? kFixed[c] : "") : names[r][c - 4];
-            if (word[0] == 0)
-                continue;
-            gfx_.colour(c < 4 ? colour::kPanel : colour::kDim);
-            gfx_.rect(kLeft + c * kCell, y + 16, kCell - 4, kTall);
-            gfx_.colour(c < 4 ? colour::kText : colour::kWhite);
-            gfx_.text(kFontRegular12, kLeft + c * kCell + (kCell - 4) / 2, y + 24, word, kCentre);
+            const int x = kLeft + c * kCell;
+            const char* word = c < 4 ? kFixed[c] : names[0][c - 4];
+            const char* more = c < 4 || !has[1] ? "" : names[1][c - 4];
+            const bool lit = c >= 4 && level[row][c - 4] == led::kBright;
+            const bool blank = word[0] == 0 && more[0] == 0;
+            gfx_.colour(lit ? colour::kWhite : colour::kPanel);
+            gfx_.rect(x, y, kCell - 6, kTall);
+            if (!lit)
+            {
+                gfx_.colour(blank ? colour::kPanel : (c < 4 ? colour::kDim : colour::kMid));
+                gfx_.outline(x, y, kCell - 6, kTall);
+            }
+            gfx_.colour(lit ? colour::kBlack : (c < 4 ? colour::kText : colour::kWhite));
+            gfx_.text(kFontRegular12, x + (kCell - 6) / 2, y + 18, word, kCentre);
+            gfx_.colour(lit ? colour::kDim : colour::kAmber);
+            gfx_.text(kFontRegular12, x + (kCell - 6) / 2, y + 48, more, kCentre);
         }
+    }
+    // What the right-hand eight are, and in amber what they are with Shift.
+    gfx_.colour(colour::kLabel);
+    gfx_.text(kFontRegular12, kLeft, kTop - 22, "The loop on that row");
+    gfx_.colour(colour::kWhite);
+    gfx_.text(kFontRegular14, kLeft + 4 * kCell, kTop - 24, said[0]);
+    if (said[1][0] != 0)
+    {
+        gfx_.colour(colour::kAmber);
+        gfx_.text(kFontRegular14, Gfx::kWidth - kLeft - 6, kTop - 24, said[1], kRight);
     }
 }
 
@@ -816,11 +834,18 @@ void App::drawFrame()
     }
     else
     {
-        page_->draw(ui_);
-        drawLabels();
-        // Shift held a moment: the pad legend. (A quick Shift + something never shows it.)
-        if (ui_.shift && ui_.nowMs - ui_.shiftMs > 350)
+        // Shift held a moment: the pad legend, in place of the page. (A quick Shift +
+        // something never shows it.) Perform has its pads on screen already.
+        uint8_t whole[kTracks][12];
+        if (ui_.shift && ui_.nowMs - ui_.shiftMs > 350 && !page_->padLeds(ui_, whole))
+        {
             drawPadLegend();
+        }
+        else
+        {
+            page_->draw(ui_);
+            drawLabels();
+        }
     }
     gfx_.end();
 }

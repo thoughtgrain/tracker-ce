@@ -2273,6 +2273,17 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                     t.lofi.process(l, r);
                     continue;
                 }
+                if (kind == kFxChorus)
+                {
+                    t.chorus.set(value(index, kChorusMix),
+                                 value(index, kChorusRate),
+                                 value(index, kChorusDepth),
+                                 params_[index][kChorusModel].load(std::memory_order_relaxed),
+                                 value(index, kChorusFeedback) * 2.0f - 1.0f,
+                                 value(index, kChorusTime));
+                    t.chorus.process(l, r);
+                    continue;
+                }
                 if (kind == kFxTrem)
                 {
                     const float depth = value(index, kTremDepth);
