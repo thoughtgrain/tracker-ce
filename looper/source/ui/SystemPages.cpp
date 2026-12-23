@@ -56,12 +56,24 @@ bool FilePage::key(Ui& ui, int index, bool down)
             // thing recorded came out through the old project's chain.) One command, because
             // a knob at a time would be several hundred of them through a queue of 64.
             ui.engine->post(Engine::kNewProject);
+            // The song's shared settings go back to how they start as well. What belongs to
+            // the machine and the room stays: the input, monitoring, latency, MIDI, how
+            // loops are drawn and how many there are.
+            static const Global kSongGlobals[] = {
+                kTempo,          kSpaceSize,          kSpaceDamp,
+                kSpaceReturn,    kMasterLevel,        kModType,
+                kModRate,        kModDepth,           kModReturn,
+                kSharedEchoTime, kSharedEchoFeedback, kSharedEchoTone,
+                kEchoWash,       kSpaceShimmer,       kSceneMorph
+            };
+            for (Global id : kSongGlobals)
+                ui.setGlobal(id, kGlobals[id].def);
             ui.projectName[0] = 0;
             for (int t = 0; t < kTracks; t++)
                 ui.loopName[t][0] = 0;
             memset(ui.song, 0, sizeof(ui.song));
             memset(ui.songBars, 0, sizeof(ui.songBars));
-            ui.say("New project: loops, effects, scenes and song cleared");
+            ui.say("New project: everything cleared, the card untouched");
         }
         return true;
     }

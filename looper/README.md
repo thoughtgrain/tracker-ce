@@ -109,7 +109,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | S.Rec | Input: source, gain, monitoring, metronome, tempo, latency. Pressed again: MIDI |
 | S.Play | Solo: the selected loop on its own. Again: everything back |
 | Insert | What Rec records into the selected loop: the input, the other loops (a bounce), or both |
-| File | Projects: 32 slots. New starts a clean project (loops, effects, modulators, step locks, scenes and song all go; what's saved on the card stays); Samples opens the browser; USB turns the Tracker into a card reader; Templates sets up all four loops in one go |
+| File | Projects: 32 slots. New starts a clean project: loops, names, effects, modulators, step locks, scenes, song, tempo, echo, reverb, Mod and Morph all go back to how they start. Only the machine's own settings stay (input, monitor, latency, MIDI, loop count), and what's saved on the card is untouched; Samples opens the browser; USB turns the Tracker into a card reader; Templates sets up all four loops in one go |
 | Config | System: card test, memory, shortcuts to MIDI and Input, the way back to the tracker firmware |
 
 S.Load is the sample browser (below). Every key on the panel has a job, and no key answers with "later".

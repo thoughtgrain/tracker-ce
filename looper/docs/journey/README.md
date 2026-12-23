@@ -254,7 +254,7 @@ Save again, then **New** (twice to confirm).
 
 ![New asks](88-new-asks.png)
 
-**Gap:** New only emptied the loops. The old project's effects, modulators, locks, scenes and song were all still there, so the next thing I recorded would have come out through DUSK's filter and grains. New now gives a clean project.
+**Gap:** New only emptied the loops. The old project's effects, modulators, locks, scenes and song were all still there, so the next thing I recorded would have come out through DUSK's filter and grains. New now gives a clean project: the shared echo, reverb, Mod, tempo and Morph go back to their defaults too. Only the machine's own settings stay (input, monitor, latency, MIDI, loop count).
 
 ![Empty](89-new-empty.png)
 ![Effects clean](89b-new-effects-clean.png)
