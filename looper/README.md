@@ -260,7 +260,7 @@ Loops and Both are what make a track a bus. Set loop 4 to Loops, put Grain on it
 
 ### Freeze and Smear: two ideas from Clouds
 
-**Shift + Play grains** (key 7 on the Grain effect's second page) is **Freeze**. The grains stop following the loop and stay on what was under the head when you pressed it. On a live track it also stops new sound coming in, so the last bar stays put for the grains to work on while you play something else. The key reads "Frozen" while it's on.
+**Shift + Play grains** (the last key on the Grain effect's second page) is **Freeze**. The grains stop following the loop and stay on what was under the head when you pressed it. On a live track it also stops new sound coming in, so the last bar stays put for the grains to work on while you play something else. The key reads "Frozen" while it's on.
 
 **Smear** (the last knob on that page) sends the grains, and only the grains, through a diffuser: two all-pass filters a side, one after the other. An all-pass keeps every frequency as loud as it was and changes when each one arrives, so a grain's hard edge turns into a breath and a dense cloud turns into something close to a reverb tail. It sits before the grains join the loop, so the loop underneath stays sharp.
 
