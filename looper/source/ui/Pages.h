@@ -161,6 +161,11 @@ class ChainPage final : public Page
     // The screen key being held, or -1: turning the encoder while one is held sets how far
     // the modulator moves that knob instead of turning the knob.
     int8_t held_ = -1;
+    // The modulator page's two keys for what the modulator moves: 0 neither has the encoder,
+    // 1 the list of knobs does, 2 the depth on the knob under the cursor does.
+    int8_t link_ = 0;
+    uint8_t target_ = 0;
+    int targets(Ui&, Param* out) const;
     Device device_ = kDevTape;
     uint8_t column_[kDeviceCount] = {};
 };

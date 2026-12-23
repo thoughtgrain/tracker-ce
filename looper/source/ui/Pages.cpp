@@ -924,6 +924,14 @@ bool ChainPage::key(Ui& ui, int index, bool down)
     {
         column_[device_] = (uint8_t)index;
         held_ = (int8_t)index;
+        link_ = 0;
+        return true;
+    }
+    if (device_ == kDevMotion && (index == 5 || index == 6))
+    {
+        // What the modulator moves, set here where the modulator is: key 6 has the list of
+        // the loop's knobs, key 7 how far this modulator moves the one under the cursor.
+        link_ = (int8_t)(index - 4);
         return true;
     }
     if (fx_ >= 0 && kind_ == kFxGrain && index == 6 && count <= 6 && ui.shift && ui.track < kTracks)
@@ -1033,6 +1041,29 @@ bool ChainPage::encoder(Ui& ui, int delta)
         {
             if (ui.shift || t == ui.track)
                 ui.setMod(t, slot_, knob, ui.mods[t][slot_][knob] + delta);
+        }
+        return true;
+    }
+    if (device_ == kDevMotion && link_ != 0)
+    {
+        Param knobs[kParamCount];
+        const int offered = targets(ui, knobs);
+        if (offered == 0)
+            return true;
+        if (target_ >= offered)
+            target_ = (uint8_t)(offered - 1);
+        if (link_ == 1)
+        {
+            const int to = target_ + (delta > 0 ? 1 : -1);
+            target_ = (uint8_t)(to < 0 ? 0 : (to >= offered ? offered - 1 : to));
+        }
+        else
+        {
+            for (int t = 0; t < kTracks; t++)
+            {
+                if (ui.shift || t == ui.track)
+                    ui.setMod(t, slot_, knobs[target_], ui.mods[t][slot_][knobs[target_]] + delta);
+            }
         }
         return true;
     }
@@ -1473,7 +1504,7 @@ void ChainPage::draw(Ui& ui)
         }
     }
 
-    if (!off && column_[device_] < count)
+    if (!off && column_[device_] < count && !(device_ == kDevMotion && link_ != 0))
     {
         g.colour(colour::kFrame);
         g.outline(column_[device_] * 100, top, 98, height);
@@ -1564,48 +1595,77 @@ void ChainPage::drawMotion(Ui& ui, int top, int height)
 
 // What the modulator on show moves, down the right of the Motion page: each knob it's linked
 // to and how far. The links are made on the knobs, so with none this says how.
+// The knobs a modulator can move on this loop: the tape's, the mix's, and those of the two
+// effects the loop has. A knob it already moves stays in the list whatever happens to the
+// effect, so a link can always be found and taken off.
+int ChainPage::targets(Ui& ui, Param* out) const
+{
+    const uint8_t* p = ui.params[ui.track];
+    const uint8_t one = p[kFx1Type] % kFxKindCount, two = p[kFx2Type] % kFxKindCount;
+    int count = 0;
+    for (int id = 0; id < kParamCount; id++)
+    {
+        if (!modulatable((Param)id))
+            continue;
+        bool anEffects = false;
+        for (int kind = 1; kind < kFxKindCount && !anEffects; kind++)
+            anEffects = fxOwns((uint8_t)kind, id);
+        if (!anEffects || fxOwns(one, id) || fxOwns(two, id) || ui.mods[ui.track][slot_][id] != 0)
+            out[count++] = (Param)id;
+    }
+    return count;
+}
+
+// What the modulator on show moves, as a list of the loop's knobs with how far it moves
+// each. Key 6 walks the list, key 7 sets the depth: the whole of a modulator is on its page.
 void ChainPage::drawLinks(Ui& ui, int top, int height)
 {
     Gfx& g = *ui.gfx;
-    constexpr int kX = 512, kEdge = 686;
-    const int rows = (height - 40) / 38;
+    constexpr int kX = 512, kEdge = 686, kRow = 38;
+    const int rows = (height - 34) / kRow;
+    Param knobs[kParamCount];
+    const int offered = targets(ui, knobs);
+    if (target_ >= offered && offered > 0)
+        target_ = (uint8_t)(offered - 1);
     char text[24];
     snprintf(text, sizeof(text), "Mod %d moves", slot_ + 1);
     g.colour(colour::kLabel);
     g.text(kFontRegular12, kX, top + 8, text);
-    int count = 0;
-    for (int p = 0; p < kParamCount; p++)
+    int first = target_ - rows / 2;
+    first = first > offered - rows ? offered - rows : first;
+    first = first < 0 ? 0 : first;
+    for (int n = first; n < offered && n < first + rows; n++)
     {
-        const int depth = ui.mods[ui.track][slot_][p];
-        if (depth == 0)
-            continue;
-        if (count < rows)
+        const Param id = knobs[n];
+        const int depth = ui.mods[ui.track][slot_][id];
+        const int y = top + 40 + (n - first) * kRow;
+        // The device small above the knob's name: several devices have a Mix or a Tilt.
+        g.colour(colour::kLabel);
+        g.text(kFontRegular12, kX, y - 9, kDeviceNames[chainGroup(kParams[id].device)]);
+        g.colour(depth != 0 ? colour::kWhite : colour::kMid);
+        g.text(kFontLight17, kX, y + 4, kParams[id].name);
+        if (depth != 0)
         {
-            const int y = top + 40 + count * 38;
-            // The device small above the knob's name: several devices have a Mix or a Tilt.
-            g.colour(colour::kLabel);
-            g.text(kFontRegular12, kX, y - 9, kDeviceNames[chainGroup(kParams[p].device)]);
-            g.colour(colour::kText);
-            g.text(kFontLight17, kX, y + 4, kParams[p].name);
             snprintf(text, sizeof(text), "%+d", depth);
-            g.colour(colour::kWhite);
+            g.colour(colour::kAmber);
             g.text(kFontLight17, kEdge, y + 4, text, kRight);
         }
-        count++;
+        if (n == target_)
+        {
+            // The frame the Tracker puts on what the encoder turns, when it has the list or
+            // the depth; a plain one otherwise, so the cursor is never lost.
+            g.colour(link_ != 0 ? colour::kFrame : colour::kDim);
+            if (link_ == 2)
+                g.outline(kEdge - 52, y - 2, 56, 30);
+            else
+                g.outline(kX - 8, y - 12, kEdge - kX + 14, kRow);
+        }
     }
-    g.colour(colour::kLabel);
-    if (count == 0)
-    {
-        g.text(kFontLight17, kX, top + 30, "Nothing yet");
-        g.text(kFontRegular12, kX, top + 62, "On an effect page, hold");
-        g.text(kFontRegular12, kX, top + 80, "the key under a knob");
-        g.text(kFontRegular12, kX, top + 98, "and turn the encoder.");
-    }
-    else if (count > rows)
-    {
-        snprintf(text, sizeof(text), "and %d more", count - rows);
-        g.text(kFontRegular12, kEdge, top + 8, text, kRight);
-    }
+    g.colour(colour::kMid);
+    if (first > 0)
+        g.rect(kEdge - 10, top + 12, 10, 2);
+    if (first + rows < offered)
+        g.rect(kEdge - 10, top + 34 + rows * kRow, 10, 2);
 }
 
 // Where the grains are, across the top of the Grain pages. The loop is laid out left to
@@ -1930,6 +1990,13 @@ void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
         copyLabel(text[c], list[c] == kSlotColumn ? "Modulator" : kParams[list[c]].name);
     if (device_ != kDevMotion && held_ >= 0 && held_ < count && modulatable(list[held_]))
         snprintf(text[held_], 14, "Mod %d on it", slot_ + 1);
+    if (device_ == kDevMotion)
+    {
+        copyLabel(text[5], "Moves");
+        copyLabel(text[6], "Depth");
+        lit[5] = link_ == 1;
+        lit[6] = link_ == 2;
+    }
     if (device_ == kDevMix)
     {
         copyLabel(text[5], "Mute");
@@ -1963,6 +2030,21 @@ bool ChainPage::values(Ui& ui, char text[8][14])
     if (device_ != kDevMotion && held_ >= 0 && held_ < count && modulatable(list[held_]) &&
         ui.track < ui.trackCount())
         snprintf(text[held_], 14, "%+d", ui.mods[ui.track][slot_][list[held_]]);
+    if (device_ == kDevMotion && ui.track < ui.trackCount())
+    {
+        Param knobs[kParamCount];
+        const int offered = targets(ui, knobs);
+        if (offered > 0)
+        {
+            const Param id = knobs[target_ < offered ? target_ : offered - 1];
+            copyLabel(text[5], kParams[id].name);
+            const int depth = ui.mods[ui.track][slot_][id];
+            if (depth != 0)
+                snprintf(text[6], 14, "%+d", depth);
+            else
+                copyLabel(text[6], "off");
+        }
+    }
     return true;
 }
 

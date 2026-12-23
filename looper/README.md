@@ -103,20 +103,22 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | FX1 / FX2 | The loop's two effect slots (see Two effects a loop). Pressed again: the effect's second page, if it has one. Shift + either: the two effects change places. The keys do what's printed on them: the tracker firmware numbers these two the other way round |
 | Song | Scenes. Pressed again: the Song page, which plays scenes in a list |
 | Perform | Play the loops: a column of pads is an effect, its pads are values, and each column is pointed at the loops it acts on (see Perform) |
-| Instr | Tape: speed, slice, wow, and what an empty track plays. Pressed again: Motion, the loop's modulators |
-| Master | Mix (with Mute and Solo for the loop), then Space, then Mod and master level |
-| Params | Space: the echo and reverb every loop sends to. Pressed again: Mod |
+| Instr | The loop's strip: level, pan, and its sends to the shared echo, reverb and Mod, with Mute and Solo. Where the tracker firmware keeps an instrument's volume, panning and sends |
+| Master | What all four loops share: Space (the echo and reverb), then Mod and the master level |
+| Params | Motion: the loop's four modulators, and what each one moves |
 | S.Rec | Input: source, gain, monitoring, metronome, tempo, latency. Pressed again: MIDI |
-| S.Play | Solo: the selected loop on its own. Again: everything back |
+| S.Play | Tape: how the loop plays. Speed, slice, wow, direction, and what an empty loop plays. Shift + S.Play: solo the selected loop |
 | Insert | What Rec records into the selected loop: the input, the other loops (a bounce), or both |
 | File | Projects: 32 slots. New starts a clean project: loops, names, effects, modulators, step locks, scenes, song, tempo, echo, reverb, Mod and Morph all go back to how they start. Only the machine's own settings stay (input, monitor, latency, MIDI, loop count), and what's saved on the card is untouched; Samples opens the browser; USB turns the Tracker into a card reader; Templates sets up all four loops in one go |
 | Config | System: card test, memory, shortcuts to MIDI and Input, the way back to the tracker firmware |
 
 S.Load is the sample browser (below). Every key on the panel has a job, and no key answers with "later".
 
+**The keys follow the order a loop gets built in.** The middle row first, left to right: S.Load gets a sound in, S.Play sets how it plays, S.Edit trims and names it, S.Rec is the input for recording your own. Then the row above: Note sequences it, Instr sets its level and sends, FX1 and FX2 shape it. After that it's the song: Params for movement, Master for the shared echo and reverb, Song for scenes, Perform for playing it. I moved three pages to make that true: Tape used to be on Instr, the loop's level and sends on Master, and the modulators behind a second press of Instr, which meant setting a send took a trip to Master and back.
+
 Pad lights mean one thing each: off is nothing there, dim is there and idle, lit is on, bright is happening now, blinking is waiting for the bar line.
 
-**The first loop sets the bar.** With the metronome off, whatever you record becomes 1, 2, 4… bars at a playable tempo. With it on, you get a one-bar count-in and whole-bar takes at the tempo you set. Every later take is rounded to the nearest whole bar and keeps recording up to the bar line if you press early, so loops can't drift: there is one clock, and a loop's position is derived from it.
+**The first loop sets the bar.** With the metronome off, whatever you record becomes 1, 2, 4… bars at a playable tempo. A sample loaded as the first loop is measured the same way: a four-second break is two bars at 120, not one at 60. With it on, you get a one-bar count-in and whole-bar takes at the tempo you set. Every later take is rounded to the nearest whole bar and keeps recording up to the bar line if you press early, so loops can't drift: there is one clock, and a loop's position is derived from it.
 
 ## USB: samples and firmware without taking the card out
 
@@ -312,6 +314,7 @@ It's one small number per loop handed to the engine, which uses it in place of t
   - **Linking a knob.** On any effect page, hold the screen key under a knob and turn the encoder. That sets how far the modulator swings that knob, from -100 to +100: at 100 the knob moves half its travel either way from where it's set, and below zero it moves the other way round. Back to 0 unlinks it. While the key is held its label says which modulator is being linked, and **Left** and **Right** pick another of the four. Shift links the same knob on all four loops. A loop's modulators can reach 24 knobs between them.
   - **Which knobs.** The ones that are an amount and that the engine reads once a block: speed and Wow, every Grain amount, cutoff, resonance, Ring, Decay, Slope, Tilt, Waves, Noise and Rate, all of Color, the Echo's mix, feedback, tone, spread and low cut, and level, pan and both sends. The choices (Mode, Scale, Direction, Time) and the grain count can't be linked, and the footer says so.
   - **What a linked knob looks like.** An amber line beside its bar shows how far it's being swung, and an amber mark rides where the knob is right now. At the top of the bar, **M** and the numbers of the modulators on it say which ones. While the knob's key is held that turns white and names the one being set and its depth, the same as the footer does. That's the S-4's indicator on a modulated slider.
+  - **Or do it all on the Motion page (Params).** Key 6, **Moves**, puts the encoder on a list of the loop's knobs: the tape's, the strip's, and those of the two effects the loop has. Key 7, **Depth**, sets how far the modulator on show moves the knob under the cursor; 0 takes the link off. Linked knobs are white with their depth in amber. So a modulator's shape, speed and everything it moves are edited in one place, and hold-and-turn on an effect page is the shortcut for when you're already looking at the knob.
   - **The Motion page** is one modulator at a time. Its first column is the list of the loop's four, picked the way any list on a page is: press its key and turn the encoder, or press one of the first four pads. One with nothing linked to it is greyed. After it come that modulator's knobs, then the list of what it moves with each depth, and the top is its picture. **Reset** puts the modulator back to how it starts and unlinks everything from it. Reset on an effect page also unlinks that page's knobs.
   - **The picture.** A type that repeats is drawn as it is, two turns of it when it runs free or a bar's worth when it's synced, with a line where it is now. Steps, Drift and Follow don't repeat, so they're drawn as the last five seconds of what they did. It's a line strip rebuilt every frame, about 180 of the frame's 2,040 display-list words.
   - **Type**: sine, triangle, square and ramp (the S-4's Wave), steps and drift (its Random), and **Follow**, its envelope follower. The knobs change with the type, as the S-4's do: a wave has **Rate** and **Sync**; Follow has **Follows**, **Rise** and **Fall**.

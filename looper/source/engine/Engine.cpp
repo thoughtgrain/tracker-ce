@@ -473,7 +473,16 @@ void Engine::handle(const Message& m)
             t.state = TrackState::kStopped;
             rescan_[m.track].store(1);
             if (barFrames_ == 0 || !anyOtherLoop(m.track))
-                setBar(m.b > 0 ? (uint32_t)m.b : length);
+            {
+                // A file that comes with no bar of its own sets it the way a free first take
+                // does: it is 1, 2, 4... bars, whichever puts the tempo in a playable range.
+                // (A four-second break is two bars at 120, not one at 60.)
+                uint32_t bars = 1;
+                while (m.b <= 0 && bars < 64 &&
+                       kSampleRate * 240.0f * (float)bars / (float)length < 75.0f)
+                    bars *= 2;
+                setBar(m.b > 0 ? (uint32_t)m.b : length / bars);
+            }
         }
         else if (m.command == kClear)
         {

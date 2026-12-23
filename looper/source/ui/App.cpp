@@ -506,9 +506,12 @@ void App::handleButton(Button button, bool down)
         case kBtnPattern: show(page_ == &home_ ? static_cast<Page*>(&focus_) : &home_); break;
         // S.Edit is the loop editor: the loop points.
         case kBtnSampleEdit: show(&edit_); break;
-        // Instrument parameters: the echo and reverb every loop sends to, then the shared
-        // modulation effect.
-        case kBtnParams: show(page_ == &space_ ? &mod_ : &space_); break;
+        // Instrument parameters: the loop's modulators, a page of their own, with what each
+        // one moves edited right there.
+        case kBtnParams:
+            chain_.show(kDevMotion);
+            show(&chain_);
+            break;
         // The three keys a tracker writes a row with write on the loop's steps here.
         // Note is the loop's steps: notes first, and pressed again the two lanes of step
         // effects.
@@ -523,12 +526,11 @@ void App::handleButton(Button button, bool down)
             steps_.show(page_ == &steps_ ? (Lane)((steps_.lane() + 1) % kLanes) : kLaneNote);
             show(&steps_);
             break;
-        // Instrument: how the loop itself plays (speed, direction, slices), then its
-        // modulators.
+        // Instrument: the loop's strip, as the Tracker's instrument has its volume, panning
+        // and sends: level, pan and what it sends to the shared echo, reverb and Mod. Next to
+        // Note and before FX1 and FX2, because that's where it comes when a loop is built.
         case kBtnInstr:
-            chain_.show(page_ == &chain_ && chain_.device() == kDevTape && !chain_.onFx()
-                          ? kDevMotion
-                          : kDevTape);
+            chain_.show(kDevMix);
             show(&chain_);
             break;
         // The loop's two effects, in the order it runs through them.
@@ -558,20 +560,9 @@ void App::handleButton(Button button, bool down)
             show(page_ == &scenes_ ? static_cast<Page*>(&song_) : static_cast<Page*>(&scenes_));
             break;
         case kBtnMaster:
-            // Master steps through the mix and the two shared effects' pages.
-            if (page_ == &chain_ && chain_.device() == kDevMix)
-            {
-                show(&space_);
-            }
-            else if (page_ == &space_)
-            {
-                show(&mod_);
-            }
-            else
-            {
-                chain_.show(kDevMix);
-                show(&chain_);
-            }
+            // Master is what all four loops share: the echo and reverb they send to, then the
+            // Mod effect and the master level. (A loop's own level and sends are on Instr.)
+            show(page_ == &space_ ? &mod_ : &space_);
             break;
         // S.Rec is the input; pressed again, what goes in and out over MIDI.
         case kBtnSampleRec: show(page_ == &input_ ? &sync_ : &input_); break;
@@ -611,7 +602,17 @@ void App::handleButton(Button button, bool down)
         case kBtnPerform: show(&perform_); break;
         case kBtnSampleLoad: show(&browser_); break;
         // S.Play: the selected loop on its own; again, everything back.
-        case kBtnSamplePlay: ui_.solo(); break;
+        // S.Play is how the loop plays, as it is how a sample plays in the tracker firmware:
+        // speed, slices, wow, direction. With Shift it solos the loop.
+        case kBtnSamplePlay:
+            if (ui_.shift)
+            {
+                ui_.solo();
+                break;
+            }
+            chain_.show(kDevTape);
+            show(&chain_);
+            break;
         default: break;
     }
 }

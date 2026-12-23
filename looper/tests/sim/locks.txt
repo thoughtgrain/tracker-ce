@@ -57,10 +57,6 @@ wait 1000
 # Unlink it, so the load has to bring it back.
 press instr
 wait 150
-press right
-wait 150
-press right
-wait 150
 hold s1
 wait 150
 turn -30
