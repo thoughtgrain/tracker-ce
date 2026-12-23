@@ -64,7 +64,11 @@ bool FilePage::key(Ui& ui, int index, bool down)
                 kSpaceReturn,    kMasterLevel,        kModType,
                 kModRate,        kModDepth,           kModReturn,
                 kSharedEchoTime, kSharedEchoFeedback, kSharedEchoTone,
-                kEchoWash,       kSpaceShimmer,       kSceneMorph
+                kEchoWash,       kSpaceShimmer,       kSceneMorph,
+                kCloudPosition,  kCloudSize,          kCloudPitch,
+                kCloudDensity,   kCloudTexture,       kCloudFeedback,
+                kCloudReverb,    kCloudSpread,        kCloudFreeze,
+                kModShape,       kModColor,           kModStereo
             };
             for (Global id : kSongGlobals)
                 ui.setGlobal(id, kGlobals[id].def);

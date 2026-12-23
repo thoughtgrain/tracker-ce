@@ -186,11 +186,11 @@ class Machine:
 # Engine::Command, Param and Global, as the engine numbers them (checked against the ELF's
 # behaviour below: a scenario that doesn't end up in the state it expects stops the run).
 RECORD, PLAYSTOP, SETPARAM, SETGLOBAL, SETPUNCH, SETMOD = 0, 1, 6, 7, 21, 22
-PARAMS = 93  # kParamCount: a modulator's link is posted as modulator * PARAMS + knob
+PARAMS = 94  # kParamCount: a modulator's link is posted as modulator * PARAMS + knob
 P = dict(speed=0, slice=1, wow=2, grain=3, cutoff=8, reso=9, drive=11, crush=12, echo=14, feedback=16,
          motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27, ring=29, ring_decay=30,
          density=5, size=4, grain_pitch=7, grains=38, compress=43, noise=44, chorus=82, chorus_model=85, smear=88, fold=89)
-G = dict(metronome=1, monitor=4, mod_type=11)
+G = dict(metronome=1, monitor=4, mod_type=11, cloud_density=31)
 PLAYING, OVERDUBBING = 3, 4
 
 
@@ -297,6 +297,12 @@ def scenarios():
     def four_space(r): r.loops(4); chain(r, 4, 'space')
     def four_mod(r): r.loops(4); chain(r, 4, 'mod')
     def four_grain(r): r.loops(4); chain(r, 4, 'grain')
+    # Clouds in place of the Mod module (type 7), at its default density and with every grain it has.
+    def clouds(density, *more):
+        def go(r):
+            r.loops(4); r.post(SETGLOBAL, 0, G['mod_type'], 7); r.post(SETGLOBAL, 0, G['cloud_density'], density)
+            chain(r, 4, 'mod', *more)
+        return go
     def one_grain(r): r.loops(1); chain(r, 1, 'grain')
     def cloud(tracks, each, pitch=24):
         def go(r):
@@ -369,7 +375,10 @@ def scenarios():
         ('4 loops, Chorus on each', four_chorus),
         ('4 loops, Chorus as Ensemble on each', four_ensemble),
         ('4 loops, all sending to Echo', four_echo), ('4 loops, all sending to Space', four_space),
-        ('4 loops, all sending to Mod', four_mod), ('1 loop, Grain', one_grain), ('4 loops, Grain on each', four_grain),
+        ('4 loops, all sending to Mod', four_mod),
+        ('4 loops, all sending to Clouds', clouds(72)), ('4 loops, Clouds at full density', clouds(100)),
+        ('4 loops, Clouds with Echo and Space too', clouds(72, 'echo', 'space')),
+        ('4 loops, Filter Color Echo Space and Clouds', clouds(72, 'filter', 'reso', 'drive', 'crush', 'echo', 'space')), ('1 loop, Grain', one_grain), ('4 loops, Grain on each', four_grain),
         ('1 loop, 16 grains at once', cloud(1, 16)), ('1 loop, 48 grains at once', cloud(1, 48)),
         ('4 loops, 16 grains each (all 64)', cloud(4, 16)),
         ('1 loop, 16 grains pitched up 7', cloud(1, 16, 31)),

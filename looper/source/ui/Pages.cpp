@@ -1222,7 +1222,8 @@ void ChainPage::draw(Ui& ui)
     const bool grainPage = device_ == kDevGrain || device_ == kDevGrain2;
     // Every effect has its picture, the empty slot too, so the knobs sit at the same height
     // whichever effect is on show and nothing jumps when one is swapped for another.
-    const int scope = device_ == kDevMotion || grainPage || fx_ >= 0 ? kScope : 0;
+    // Tape and Mix have theirs as well: the loop's whole route, from the tape to the output.
+    const int scope = kScope;
     const bool off = ui.track >= ui.trackCount();
     const int top = kBodyTop + 36 + scope, height = 356 - scope;
 
@@ -1407,6 +1408,8 @@ void ChainPage::draw(Ui& ui)
         const int y = top - scope, tall = scope - 6;
         if (grainPage)
             drawGrains(ui, y, tall);
+        else if (fx_ < 0 && (device_ == kDevTape || device_ == kDevMix))
+            drawRoute(ui, y, tall);
         else if (device_ == kDevMotion)
             drawMotion(ui, y, tall);
         else if (kind_ == kFxFilter)
@@ -1840,6 +1843,124 @@ void ChainPage::drawWave(Ui& ui, int top, int height, uint32_t tint)
 
 // Drive, Lo-fi and Fold bend the wave itself, so their picture is two cycles of a sine going
 // in (dim) and what comes out (white), worked out with the same sums the effect uses.
+// The loop's route: the tape, its two effects, its level, and what it sends to the three
+// shared effects, left to right as the sound goes. A box that is doing nothing to the loop is
+// grey; a send's line is as bright as the send is open; an amber M marks what a modulator is
+// moving. It's the map the other pages are places on.
+void ChainPage::drawRoute(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    constexpr int kEdge = 8, kWide = 684;
+    g.colour(colour::kPanel);
+    g.rect(kEdge, top, kWide, height);
+    const uint8_t* p = ui.params[ui.track];
+    // Which stage has a modulator on one of its knobs.
+    bool moved[kDeviceCount] = {};
+    for (int id = 0; id < kParamCount; id++)
+    {
+        for (int m = 0; m < kModSlots; m++)
+        {
+            if (ui.mods[ui.track][m][id] != 0)
+                moved[chainGroup(kParams[id].device)] = true;
+        }
+    }
+    const auto fxDevice = [](int kind) -> Device
+    {
+        switch (kind)
+        {
+            case kFxFilter: return kDevFilter;
+            case kFxGrain: return kDevGrain;
+            case kFxColor: return kDevColor;
+            case kFxRing: return kDevFilter2;
+            case kFxLofi: return kDevLofi;
+            case kFxTrem: return kDevTrem;
+            case kFxChorus: return kDevChorus;
+            case kFxFold: return kDevFold;
+            default: return kDevNone;
+        }
+    };
+    char speed[16];
+    formatParam(kTapeSpeed, p[kTapeSpeed], speed, sizeof(speed));
+    char level[16];
+    snprintf(level, sizeof(level), "%d", p[kLevel]);
+    struct Box
+    {
+        const char* name;
+        const char* value;
+        bool on, here, moved;
+    };
+    const Box boxes[4] = {
+        { "Tape", speed, true, device_ == kDevTape, moved[kDevTape] },
+        { kFxNames[p[kFx1Type]],
+          "FX 1",
+          p[kFx1Type] != kFxOff,
+          false,
+          moved[fxDevice(p[kFx1Type])] },
+        { kFxNames[p[kFx2Type]],
+          "FX 2",
+          p[kFx2Type] != kFxOff,
+          false,
+          moved[fxDevice(p[kFx2Type])] },
+        { "Level", level, p[kLevel] != 0, device_ == kDevMix, moved[kDevMix] },
+    };
+    constexpr int kBoxWide = 104, kBoxTall = 50, kStep = 124;
+    const int y = top + 20, x0 = kEdge + 10;
+    for (int b = 0; b < 4; b++)
+    {
+        const int x = x0 + b * kStep;
+        g.colour(boxes[b].on ? colour::kFaint : colour::kBlack);
+        g.rect(x, y, kBoxWide, kBoxTall);
+        g.colour(boxes[b].here ? colour::kWhite : colour::kDim);
+        g.outline(x, y, kBoxWide, kBoxTall);
+        g.colour(boxes[b].on ? colour::kWhite : colour::kMid);
+        g.text(kFontRegular14, x + 8, y + 5, boxes[b].name);
+        g.colour(colour::kMid);
+        g.text(kFontRegular12, x + 8, y + 26, boxes[b].value);
+        if (boxes[b].moved)
+        {
+            g.colour(colour::kAmber);
+            g.text(kFontRegular12, x + kBoxWide - 8, y + 26, "M", kRight);
+        }
+        // On to the next stage.
+        g.colour(colour::kText);
+        g.rect(x + kBoxWide, y + kBoxTall / 2, kStep - kBoxWide, 2);
+    }
+    // After the level the loop goes to the output, and by its sends to the shared effects.
+    const int split = x0 + 4 * kStep - 8;
+    g.colour(colour::kText);
+    g.rect(split, y + kBoxTall / 2, kEdge + kWide - 60 - split, 2);
+    g.text(kFontRegular12, kEdge + kWide - 10, y + kBoxTall / 2 - 7, "out", kRight);
+    const bool clouds = ui.globals[kModType] == kModClouds;
+    const struct
+    {
+        const char* name;
+        Param send;
+    } sends[3] = { { "Echo", kEchoMix },
+                   { "Space", kSpaceSend },
+                   { clouds ? "Clouds" : "Mod", kModSend } };
+    for (int s = 0; s < 3; s++)
+    {
+        const int amount = p[sends[s].send];
+        const int x = split + 18 + s * 60, down = y + kBoxTall / 2;
+        const int shade = amount == 0 ? 0x38 : 0x60 + amount * 0x9F / 100;
+        g.colour((uint32_t)(shade << 16 | shade << 8 | shade));
+        g.rect(x, top + 16, 2, down - top - 16);
+        g.text(kFontRegular12, x - 14, top + 2, sends[s].name);
+        if (amount != 0)
+        {
+            char text[8];
+            snprintf(text, sizeof(text), "%d", amount);
+            g.text(kFontRegular12, x + 6, top + 20, text);
+        }
+        if (ui.mods[ui.track][0][sends[s].send] != 0 || ui.mods[ui.track][1][sends[s].send] != 0 ||
+            ui.mods[ui.track][2][sends[s].send] != 0 || ui.mods[ui.track][3][sends[s].send] != 0)
+        {
+            g.colour(colour::kAmber);
+            g.text(kFontRegular12, x + 30, top + 20, "M");
+        }
+    }
+}
+
 void ChainPage::drawShape(Ui& ui, int top, int height)
 {
     Gfx& g = *ui.gfx;
@@ -1987,7 +2108,12 @@ void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
     Param list[8];
     const int count = columns(list);
     for (int c = 0; c < count; c++)
+    {
         copyLabel(text[c], list[c] == kSlotColumn ? "Modulator" : kParams[list[c]].name);
+        // The third send is named after what it goes into.
+        if (list[c] == kModSend && ui.globals[kModType] == kModClouds)
+            copyLabel(text[c], "Clouds");
+    }
     if (device_ != kDevMotion && held_ >= 0 && held_ < count && modulatable(list[held_]))
         snprintf(text[held_], 14, "Mod %d on it", slot_ + 1);
     if (device_ == kDevMotion)
@@ -2337,4 +2463,543 @@ void SettingsPage::leds(Ui& ui, uint8_t level[kTracks][8])
     }
 }
 
+} // namespace looper
+
+// -- Master: the echo, the reverb, the Mod send's effect ---------------------------------------
+namespace looper
+{
+namespace
+{
+constexpr Global kNone = kGlobalCount;
+constexpr int kPicTop = kBodyTop + 8, kPicTall = 118, kPicEdge = 8, kPicWide = 784;
+constexpr int kKnobTop = kBodyTop + 134, kKnobTall = 268;
+constexpr const char* kMasterTitles[MasterPage::kViewCount] = { "Echo", "Space", "Mod", "Clouds" };
+
+// The Mod module's sweep shapes, as the module draws them: phase 0..1 in, -1..1 out.
+float modShape(int shape, float phase)
+{
+    phase -= floorf(phase);
+    switch (shape)
+    {
+        case 1: return phase < 0.5f ? 4.0f * phase - 1.0f : 3.0f - 4.0f * phase;
+        case 2: return 2.0f * phase - 1.0f;
+        case 3: return 1.0f - 2.0f * phase;
+        case 4: return phase < 0.5f ? 1.0f : -1.0f;
+        case 5:
+        {
+            // Steps: eight held values a sweep, the same ones every time so it stands still.
+            static const int8_t kHeld[8] = { 60, -90, 20, 100, -40, -70, 85, -10 };
+            return (float)kHeld[(int)(phase * 8.0f) & 7] * 0.01f;
+        }
+        case 6: return 0.6f * sinf(6.2832f * phase) + 0.4f * sinf(6.2832f * 2.7f * phase + 1.0f);
+        default: return sinf(6.2832f * phase);
+    }
+}
+
+void picturePanel(Gfx& g, int top, int height, const char* caption)
+{
+    g.colour(colour::kPanel);
+    g.rect(kPicEdge, top, kPicWide, height);
+    g.colour(colour::kMid);
+    g.text(kFontRegular12, kPicEdge + kPicWide - 8, top + 6, caption, kRight);
+}
+} // namespace
+
+const char* MasterPage::title() const
+{
+    return kMasterTitles[view_];
+}
+
+void MasterPage::next(Ui& ui)
+{
+    const bool clouds = ui.globals[kModType] == kModClouds;
+    view_ = (View)((view_ + 1) % (clouds ? kViewCount : kMore));
+}
+
+// What each key holds on the page showing. The level of the page's effect is always key 7
+// and the master level key 8, so a hand finds them without looking.
+void MasterPage::ids(Ui& ui, Global out[8]) const
+{
+    static constexpr Global kEchoIds[8] = { kSharedEchoTime, kSharedEchoFeedback,
+                                            kSharedEchoTone, kEchoWash,
+                                            kNone,           kNone,
+                                            kSpaceReturn,    kMasterLevel };
+    static constexpr Global kSpaceIds[8] = { kSpaceSize, kSpaceDamp, kSpaceShimmer, kNone,
+                                             kNone,      kNone,      kSpaceReturn,  kMasterLevel };
+    static constexpr Global kModIds[8] = { kModType,  kModRate,   kModDepth,  kModShape,
+                                           kModColor, kModStereo, kModReturn, kMasterLevel };
+    static constexpr Global kCloudIds[8] = {
+        kModType,      kCloudPosition, kCloudSize, kCloudPitch,
+        kCloudDensity, kCloudTexture,  kModReturn, kMasterLevel
+    };
+    static constexpr Global kMoreIds[8] = { kCloudFeedback, kCloudSpread, kCloudReverb,
+                                            kCloudFreeze,   kNone,        kNone,
+                                            kModReturn,     kMasterLevel };
+    const bool clouds = ui.globals[kModType] == kModClouds;
+    const Global* from =
+      view_ == kEcho ? kEchoIds
+                     : (view_ == kSpace
+                          ? kSpaceIds
+                          : (view_ == kMore && clouds ? kMoreIds : (clouds ? kCloudIds : kModIds)));
+    for (int k = 0; k < 8; k++)
+        out[k] = from[k];
+    // Vibrato has no feedback, and a ring modulator's carrier doesn't sweep in a shape the
+    // ear would name: a knob that does nothing is left off the page.
+    if (from == kModIds && ui.globals[kModType] == 2)
+        out[4] = kNone;
+}
+
+bool MasterPage::key(Ui& ui, int index, bool down)
+{
+    if (!down)
+        return true;
+    Global id[8];
+    ids(ui, id);
+    if (id[index] == kNone)
+        return false;
+    if (kGlobals[id[index]].max - kGlobals[id[index]].min == 1)
+        ui.setGlobal(id[index], ui.globals[id[index]] ? 0 : 1);
+    column_[view_] = (uint8_t)index;
+    return true;
+}
+
+bool MasterPage::encoder(Ui& ui, int delta)
+{
+    Global id[8];
+    ids(ui, id);
+    const Global at = id[column_[view_]];
+    if (at == kNone)
+        return true;
+    const int range = kGlobals[at].max - kGlobals[at].min;
+    ui.setGlobal(at, ui.globals[at] + delta * (ui.shift && range > 20 ? 10 : 1));
+    return true;
+}
+
+bool MasterPage::strip(Ui& ui, int, int step, bool down)
+{
+    if ((view_ == kEcho || view_ == kSpace) && ui.shift)
+    {
+        if (down)
+        {
+            const SpacePreset& p = kSpacePresets[step & 7];
+            ui.setGlobal(kSharedEchoTime, p.time);
+            ui.setGlobal(kSharedEchoFeedback, p.feedback);
+            ui.setGlobal(kSharedEchoTone, p.tone);
+            ui.setGlobal(kEchoWash, p.wash);
+            ui.setGlobal(kSpaceSize, p.size);
+            ui.setGlobal(kSpaceDamp, p.damp);
+            ui.setGlobal(kSpaceShimmer, p.shimmer);
+            char text[40];
+            snprintf(text, sizeof(text), "Echo and Space: %s", p.name);
+            ui.say(text);
+        }
+        return true;
+    }
+    Global id[8];
+    ids(ui, id);
+    const Global at = id[column_[view_]];
+    if (at == kNone)
+        return false;
+    if (down)
+    {
+        const int low = kGlobals[at].min, range = kGlobals[at].max - low;
+        ui.setGlobal(at,
+                     low + (range < 8 ? (step > range ? range : step) : (step * range + 3) / 7));
+    }
+    return true;
+}
+
+bool MasterPage::padHelp(Ui& ui, int, bool shifted, char what[48], char names[8][12])
+{
+    if (shifted)
+    {
+        if (view_ != kEcho && view_ != kSpace)
+            return false;
+        snprintf(what, 48, "Echo and Space presets");
+        for (int n = 0; n < 8; n++)
+            snprintf(names[n], 12, "%s", kSpacePresets[n].name);
+        return true;
+    }
+    Global id[8];
+    ids(ui, id);
+    const Global at = id[column_[view_]];
+    if (at == kNone)
+        return false;
+    char text[8][14];
+    bool lit[8];
+    labels(ui, text, lit);
+    snprintf(what, 48, "Set %s", text[column_[view_]]);
+    const int low = kGlobals[at].min, range = kGlobals[at].max - low;
+    for (int n = 0; n < 8; n++)
+    {
+        if (range < 8 && n > range)
+            continue;
+        formatGlobal(at, low + (range < 8 ? n : (n * range + 3) / 7), names[n], 12);
+    }
+    return true;
+}
+
+void MasterPage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    Global id[8];
+    ids(ui, id);
+    const Global at = id[column_[view_]];
+    if (at == kNone)
+    {
+        loopLeds(ui, level);
+        return;
+    }
+    const int low = kGlobals[at].min, range = kGlobals[at].max - low;
+    const int value = ui.globals[at] - low;
+    const int lit = range < 8 ? value : (value * 7 + range / 2) / range;
+    for (int t = 0; t < kTracks; t++)
+    {
+        for (int s = 0; s < 8; s++)
+            level[t][s] = range < 8 && s > range
+                            ? led::kOff
+                            : (s == lit ? led::kBright : (s < lit ? led::kLit : led::kDim));
+    }
+}
+
+void MasterPage::labels(Ui& ui, char text[8][14], bool[8])
+{
+    Global id[8];
+    ids(ui, id);
+    // The Mod module's Colour is a different knob on each of its effects.
+    static const char* const kColour[] = { "Feedback", "Feedback", "",    "Feedback",
+                                           "Pitch",    "Bits",     "Tone" };
+    for (int k = 0; k < 8; k++)
+    {
+        if (id[k] == kNone)
+            text[k][0] = 0;
+        else if (id[k] == kModColor)
+            copyLabel(text[k], kColour[ui.globals[kModType] > 6 ? 0 : ui.globals[kModType]]);
+        else if (id[k] == kModReturn)
+            copyLabel(text[k], "Level");
+        else if (id[k] == kModType)
+            copyLabel(text[k], "Effect");
+        else
+            copyLabel(text[k], kGlobals[id[k]].name);
+    }
+}
+
+bool MasterPage::values(Ui& ui, char text[8][14])
+{
+    Global id[8];
+    ids(ui, id);
+    for (int k = 0; k < 8; k++)
+    {
+        if (id[k] == kNone)
+            text[k][0] = 0;
+        else
+            formatGlobal(id[k], ui.globals[id[k]], text[k], 14);
+    }
+    return true;
+}
+
+// One bar, and the repeats falling across it: each as loud as Feedback leaves it and as
+// bright as Tone leaves it.
+void MasterPage::drawEcho(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    picturePanel(g, top, height, "two bars: the hit, then its repeats");
+    static constexpr float kBars[8] = {
+        0.0625f, 0.125f, 0.1875f, 0.25f, 0.375f, 0.5f, 0.75f, 1.0f
+    };
+    const float time = kBars[ui.globals[kSharedEchoTime] & 7];
+    const float feedback = (float)ui.globals[kSharedEchoFeedback] * 0.01f;
+    const float tone = (float)ui.globals[kSharedEchoTone] * 0.01f;
+    const int left = kPicEdge + 14, wide = kPicWide - 28, floor = top + height - 12,
+              reach = height - 34;
+    // The beats of the two bars.
+    g.colour(colour::kDim);
+    for (int beat = 0; beat <= 8; beat++)
+        g.rect(left + beat * wide / 8, floor, 1, beat % 4 == 0 ? 8 : 4);
+    g.colour(colour::kWhite);
+    g.rect(left, floor - reach, 4, reach);
+    float level = 1.0f, bright = 1.0f;
+    for (int n = 1; n < 40; n++)
+    {
+        level *= feedback;
+        bright *= 0.45f + 0.55f * tone;
+        const float at = time * (float)n * 0.5f; // of the two bars
+        if (at > 1.0f || level < 0.03f)
+            break;
+        const int tall = (int)(level * (float)reach);
+        const int shade = 0x40 + (int)(bright * 175.0f);
+        g.colour((uint32_t)(shade << 16 | shade << 8 | shade));
+        g.rect(left + (int)(at * (float)wide), floor - tall, 4, tall < 2 ? 2 : tall);
+    }
+    // What goes on into the reverb.
+    const int wash = ui.globals[kEchoWash] * (wide / 2) / 100;
+    if (wash > 0)
+    {
+        g.colour(colour::kAmber);
+        g.rect(left, top + 8, wash, 2);
+        g.text(kFontRegular12, left + wash + 6, top + 2, "to Space");
+    }
+}
+
+// The reverb's tail: how long it rings, how much sooner its top end goes, and with Shimmer
+// the octave above coming up inside it.
+void MasterPage::drawSpace(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    picturePanel(g, top, height, "the tail: white the body, grey the top end");
+    const float size = (float)ui.globals[kSpaceSize] * 0.01f;
+    const float damp = (float)ui.globals[kSpaceDamp] * 0.01f;
+    const float shimmer = (float)ui.globals[kSpaceShimmer] * 0.01f;
+    const int left = kPicEdge + 14, wide = kPicWide - 28, floor = top + height - 12,
+              reach = height - 34;
+    constexpr int kPoints = 96;
+    const float body = 0.04f + size * size * 0.55f; // of the picture's width
+    for (int pass = 0; pass < 3; pass++)
+    {
+        if (pass == 2 && shimmer <= 0.0f)
+            break;
+        const float decay = pass == 1 ? body * (1.0f - damp * 0.8f) : body;
+        g.colour(pass == 0 ? colour::kWhite : (pass == 1 ? colour::kMid : colour::kAmber));
+        g.beginStrip(pass == 0 ? 16 : 12);
+        for (int i = 0; i < kPoints; i++)
+        {
+            const float t = (float)i / (kPoints - 1);
+            float level = expf(-t / decay);
+            if (pass == 2)
+                level = shimmer * (t / body) * expf(1.0f - t / body) * 0.6f;
+            g.point(left + (int)(t * (float)wide), floor - (int)(level * (float)reach));
+        }
+        g.endStrip();
+    }
+    g.colour(colour::kDim);
+    g.rect(left, floor + 1, wide, 1);
+}
+
+// The Mod send's effect. The three that sweep a delay draw the sweep, a side a line; the
+// phaser draws where its notch is going; the rest draw a sine going in and what comes out.
+void MasterPage::drawMod(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    const int type = ui.globals[kModType];
+    static const char* const kCaption[] = { "the delay being swept: white left, grey right",
+                                            "the delay being swept: white left, grey right",
+                                            "the delay being swept: white left, grey right",
+                                            "the notch moving up and down the spectrum",
+                                            "a sine in, and what comes out",
+                                            "a sine in, and what comes out",
+                                            "a sine in, and what comes out" };
+    picturePanel(g, top, height, kCaption[type > 6 ? 0 : type]);
+    const float depth = (float)ui.globals[kModDepth] * 0.01f;
+    const float colour = (float)ui.globals[kModColor] * 0.01f;
+    const float stereo = (float)ui.globals[kModStereo] * 0.01f;
+    const int shape = ui.globals[kModShape];
+    const float hz = 0.05f * powf(240.0f, (float)ui.globals[kModRate] * 0.01f);
+    const int left = kPicEdge + 14, wide = kPicWide - 28, middle = top + height / 2 + 6,
+              reach = height / 2 - 16;
+    constexpr int kPoints = 160;
+    // Four seconds across, so a faster sweep is visibly more waves.
+    constexpr float kSeconds = 4.0f;
+    const float now = (float)(ui.nowMs % 400000u) * 0.001f;
+    g.colour(colour::kDim);
+    g.rect(left, middle, wide, 1);
+    if (type <= 2)
+    {
+        for (int side = 1; side >= 0; side--)
+        {
+            g.colour(side == 0 ? colour::kWhite : colour::kMid);
+            g.beginStrip(side == 0 ? 16 : 12);
+            for (int i = 0; i < kPoints; i++)
+            {
+                const float t = (float)i / (kPoints - 1) * kSeconds;
+                const float y = modShape(shape, t * hz + (side ? stereo * 0.5f : 0.0f)) * depth;
+                g.point(left + i * wide / (kPoints - 1), middle - (int)(y * (float)reach));
+            }
+            g.endStrip();
+        }
+        // Where the sweep is now.
+        const float at = now * hz;
+        const float phase = (at - floorf(at)) / (hz * kSeconds);
+        if (phase <= 1.0f)
+        {
+            g.colour(colour::kAmber);
+            g.rect(left + (int)(phase * (float)wide), top + 22, 2, height - 30);
+        }
+        return;
+    }
+    if (type == 3)
+    {
+        // The spectrum left to right, 20 Hz to 20 kHz, with the notch where the sweep has it.
+        const float sweep = modShape(shape, now * hz);
+        const float centre = 0.25f + colour * 0.5f + sweep * depth * 0.2f;
+        g.colour(colour::kWhite);
+        g.beginStrip(16);
+        for (int i = 0; i < kPoints; i++)
+        {
+            const float f = (float)i / (kPoints - 1);
+            float level = 1.0f;
+            for (int notch = 0; notch < 2; notch++)
+            {
+                const float d = (f - centre - (float)notch * 0.22f) * 14.0f;
+                level *= d * d / (1.0f + d * d);
+            }
+            g.point(left + i * wide / (kPoints - 1),
+                    middle + reach - (int)(level * 2.0f * (float)reach));
+        }
+        g.endStrip();
+        return;
+    }
+    float held = 0.0f, since = 1e9f;
+    uint32_t seed = 0x1234567u;
+    for (int pass = 0; pass < 2; pass++)
+    {
+        g.colour(pass == 0 ? colour::kDim : colour::kWhite);
+        g.beginStrip(14);
+        for (int i = 0; i < kPoints; i++)
+        {
+            const float x = (float)i / (kPoints - 1);
+            const float in = sinf(6.2832f * 2.0f * x) * 0.8f;
+            float out = in;
+            if (pass == 1 && type == 4)
+                out = in * sinf(6.2832f * (3.0f + colour * 28.0f) * x) * (0.3f + 0.7f * depth) +
+                      in * (1.0f - (0.3f + 0.7f * depth));
+            else if (pass == 1 && type == 5)
+            {
+                since += 1.0f;
+                if (since >= 1.0f + depth * 9.0f)
+                {
+                    const float steps = 2.0f + (1.0f - colour) * 30.0f;
+                    held = floorf(in * steps + 0.5f) / steps;
+                    since = 0.0f;
+                }
+                out = held;
+            }
+            else if (pass == 1)
+            {
+                seed = seed * 1664525u + 1013904223u;
+                out = in + ((float)(seed >> 16) * (1.0f / 32768.0f) - 1.0f) * depth * 0.5f;
+            }
+            g.point(left + i * wide / (kPoints - 1), middle - (int)(out * (float)reach));
+        }
+        g.endStrip();
+    }
+}
+
+// Clouds' recording, the newest sound at the right, and the place the grains are being cut
+// from: Position moves the bracket back in time, Size makes it wider.
+void MasterPage::drawClouds(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    const bool frozen = ui.globals[kCloudFreeze] != 0;
+    picturePanel(g,
+                 top,
+                 height,
+                 frozen ? "frozen: the grains play what is held"
+                        : "the last three seconds, now at the right");
+    const Clouds& clouds = ui.engine->clouds();
+    const int left = kPicEdge + 14, wide = kPicWide - 28, floor = top + height - 14,
+              reach = height - 40;
+    const int cellWide = wide / Clouds::kCells;
+    const int head = clouds.headCell();
+    g.colour(frozen ? colour::kAmber : colour::kText);
+    for (int n = 0; n < Clouds::kCells; n++)
+    {
+        // Oldest first: the cell after the one being written is the oldest there is.
+        const int cell = (head + 1 + n) % Clouds::kCells;
+        const int tall = 2 + clouds.cell(cell) * (reach - 2) / 255;
+        g.rect(left + n * cellWide, floor - tall, cellWide - 2, tall);
+    }
+    const float position = (float)ui.globals[kCloudPosition] * 0.01f;
+    const float size = (float)ui.globals[kCloudSize] * 0.01f;
+    // The module's grain runs from about a sixtieth of a second to a second.
+    const float grain = 0.016f * powf(60.0f, size) / 2.97f;
+    const int grainWide = (int)(grain * (float)wide) < 6 ? 6 : (int)(grain * (float)wide);
+    const int at = left + wide - grainWide - (int)(position * (float)(wide - grainWide));
+    g.colour(colour::kWhite);
+    g.outline(at, top + 22, grainWide, height - 30);
+    char text[16];
+    snprintf(text, sizeof(text), "%+d st", ui.globals[kCloudPitch] - 24);
+    g.text(kFontRegular12, at + 4, top + 24, ui.globals[kCloudPitch] != 24 ? text : "");
+}
+
+void MasterPage::draw(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    const bool clouds = ui.globals[kModType] == kModClouds;
+    if (view_ == kMore && !clouds)
+        view_ = kMod;
+    // The effects, named along the top with the one on show in white: Master walks them.
+    // Clouds has two pages and says so the way the effect pages do: two dots after its name,
+    // this page's lit. It stays one name, not a second label.
+    for (int v = 0; v < kMore; v++)
+    {
+        const bool shown = v == view_ || (v == kMod && view_ == kMore);
+        const char* name = v == kMod && clouds ? "Clouds" : kMasterTitles[v];
+        const Font font = shown ? kFontBold17 : kFontLight17;
+        const int x = 16 + v * 110;
+        g.colour(shown ? colour::kWhite : colour::kMid);
+        g.text(font, x, kBodyTop + 2, name);
+        if (v == kMod && clouds)
+        {
+            const int width = g.textWidth(font, name);
+            for (int n = 0; n < 2; n++)
+            {
+                g.colour(shown && (view_ == kMore) == (n == 1) ? colour::kWhite : colour::kMid);
+                g.rect(x + width + 7 + n * 9, kBodyTop + 11, 5, 5);
+            }
+        }
+    }
+    const int top = kPicTop + 26, tall = kPicTall - 26;
+    if (view_ == kEcho)
+        drawEcho(ui, top, tall);
+    else if (view_ == kSpace)
+        drawSpace(ui, top, tall);
+    else if (clouds)
+        drawClouds(ui, top, tall);
+    else
+        drawMod(ui, top, tall);
+
+    Global id[8];
+    ids(ui, id);
+    char text[16];
+    for (int c = 0; c < 8; c++)
+    {
+        if (id[c] == kNone)
+            continue;
+        const int x = c * 100;
+        const int range = kGlobals[id[c]].max - kGlobals[id[c]].min,
+                  value = ui.globals[id[c]] - kGlobals[id[c]].min;
+        if (range > 8)
+        {
+            // Pitch rests in the middle and fills away from it, as the Tracker's Tune does.
+            bar(g,
+                x,
+                kKnobTop + 8,
+                kKnobTall - 16,
+                value,
+                range,
+                id[c] == kCloudPitch || id[c] == kCloudDensity ? range / 2 : -1,
+                colour::kWhite);
+            continue;
+        }
+        for (int i = 0; i <= range; i++)
+        {
+            formatGlobal(id[c], kGlobals[id[c]].min + i, text, sizeof(text));
+            g.colour(i == value ? colour::kWhite : colour::kText);
+            g.text(kFontLight17, x + 13, kKnobTop + 9 + i * 27, text);
+        }
+        g.colour(colour::kWhite);
+        g.outline(x + 4, kKnobTop + 5 + value * 27, 90, 27);
+    }
+    if (id[column_[view_]] == kNone)
+        column_[view_] = 7;
+    g.colour(colour::kFrame);
+    g.outline(column_[view_] * 100, kKnobTop, 98, kKnobTall);
+
+    // The output meter, beside the master level it answers to.
+    const int meter = ui.engine->view().outputLevel.load() * (kKnobTall - 16) / 255;
+    if (meter > 0)
+    {
+        g.colour(meter > kKnobTall - 36 ? colour::kRed : colour::kText);
+        g.rect(Gfx::kWidth - 6, kKnobTop + kKnobTall - 8 - meter, 3, meter);
+    }
+}
 } // namespace looper

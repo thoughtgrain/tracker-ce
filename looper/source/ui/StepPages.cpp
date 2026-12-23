@@ -14,6 +14,14 @@ constexpr int kCell = HomePage::kLaneWidth / kSteps;
 constexpr int kNotePresets[8] = { -12, -7, -5, -2, 2, 5, 7, 12 };
 constexpr const char* kLaneNames[kLanes] = { "Note", "FX 1", "FX 2" };
 
+template<typename... Args>
+void sayf(Ui& ui, const char* format, Args... args)
+{
+    char text[64];
+    snprintf(text, sizeof(text), format, args...);
+    ui.say(text);
+}
+
 void copyLabel(char dest[14], const char* text)
 {
     strncpy(dest, text, 13);
@@ -65,9 +73,39 @@ bool StepsPage::button(Ui& ui, Button button, bool down)
             step_ = (step_ + (button == kBtnDown ? 1 : kSteps - 1)) % kSteps;
         else
         {
+            // Across a loop's three fields (note, effect, effect) and on into the next loop.
             const int count = ui.trackCount();
-            ui.track = (ui.track + (button == kBtnRight ? 1 : count - 1)) % count;
+            int lane = (int)lane_ + (button == kBtnRight ? 1 : -1);
+            if (lane < 0 || lane >= kLanes)
+            {
+                ui.track = (ui.track + (lane < 0 ? count - 1 : 1)) % count;
+                lane = lane < 0 ? kLanes - 1 : 0;
+            }
+            lane_ = (Lane)lane;
         }
+        return true;
+    }
+    if (button == kBtnCopy)
+    {
+        if (!down)
+            return true;
+        // The pattern carried on into the loop's next empty one, and that one played: the
+        // way a variation is started.
+        const int from = ui.engine->track(ui.track).pattern.load();
+        for (int n = 1; n < kPatterns; n++)
+        {
+            const int to = (from + n) % kPatterns;
+            bool empty = true;
+            for (int i = 0; i < kSteps * kLanes && empty; i++)
+                empty = ui.engine->bankStep(ui.track, to, i / kLanes, i % kLanes) == 0;
+            if (!empty)
+                continue;
+            ui.engine->post(Engine::kCopyPattern, (uint8_t)ui.track, from, to);
+            ui.engine->post(Engine::kSetPattern, (uint8_t)ui.track, to);
+            sayf(ui, "Pattern %d copied to %d on loop %d", from + 1, to + 1, ui.track + 1);
+            return true;
+        }
+        ui.say("All eight patterns of this loop are in use");
         return true;
     }
     if (button == kBtnLeft || button == kBtnRight)
@@ -98,10 +136,31 @@ bool StepsPage::button(Ui& ui, Button button, bool down)
     return true;
 }
 
+void StepsPage::pickPattern(Ui& ui, int track, int pattern)
+{
+    const TrackView& view = ui.engine->track(track);
+    ui.engine->post(Engine::kSetPattern, (uint8_t)track, pattern);
+    if (pattern == view.pattern.load())
+        sayf(ui, "Loop %d stays on pattern %d", track + 1, pattern + 1);
+    else if (ui.engine->view().running.load() && ui.engine->view().barFrames.load() != 0)
+        sayf(ui, "Loop %d: pattern %d on the next bar", track + 1, pattern + 1);
+    else
+        sayf(ui, "Loop %d: pattern %d", track + 1, pattern + 1);
+}
+
 bool StepsPage::encoder(Ui& ui, int delta)
 {
     if (!hasLoop(ui))
         return true;
+    if (ui.shift)
+    {
+        // Shift: through the loop's patterns.
+        const TrackView& view = ui.engine->track(ui.track);
+        const int next = view.patternNext.load();
+        const int from = next != 0xFF ? next : view.pattern.load();
+        pickPattern(ui, ui.track, (from + (delta > 0 ? 1 : kPatterns - 1)) % kPatterns);
+        return true;
+    }
     const int now = ui.steps[ui.track][step_][lane_];
     if (lane_ == kLaneNote)
     {
@@ -135,10 +194,16 @@ bool StepsPage::strip(Ui& ui, int track, int step, bool down)
 {
     if (!down)
         return true;
-    step_ = step;
-    // Shift + pad wipes the step's lock without having to go there first.
+    // Shift + pad: the loop's patterns, one to eight along its row.
     if (ui.shift)
-        ui.setStep(track, step, lane_, 0);
+    {
+        if (ui.engine->track(track).length.load() == 0)
+            ui.say("Nothing recorded on this loop yet");
+        else
+            pickPattern(ui, track, step);
+        return true;
+    }
+    step_ = step;
     return true;
 }
 
@@ -148,16 +213,13 @@ bool StepsPage::padHelp(Ui& ui, int row, bool shifted, char what[48], char names
 {
     if (row < 0 || row >= kTracks)
         return false;
-    snprintf(what, 48, shifted ? "Take the lock off that step" : "Pick the step to write on");
+    snprintf(what, 48, shifted ? "Which pattern the loop plays" : "Pick the step to write on");
     for (int s = 0; s < kSteps; s++)
     {
         char value[16];
         formatStep(lane_, ui.steps[row][s][lane_], value, sizeof(value));
         if (shifted)
-        {
-            if (value[0] != 0)
-                snprintf(names[s], 12, "Clear");
-        }
+            snprintf(names[s], 12, "Pattern %d", s + 1);
         else if (value[0] != 0)
             snprintf(names[s], 12, "%.11s", value);
         else
@@ -186,6 +248,15 @@ void StepsPage::drawPattern(Ui& ui)
             snprintf(text, sizeof(text), "Loop %d", t + 1);
         g.colour(selected ? colour::kWhite : colour::kMid);
         g.text(selected ? kFontBold17 : kFontLight17, x + 10, kBodyTop + 32, text);
+        // Which of its patterns the loop plays, and the one waiting for the bar line.
+        const TrackView& view = ui.engine->track(t);
+        const int next = view.patternNext.load();
+        if (next != 0xFF)
+            snprintf(text, sizeof(text), "%d > %d", view.pattern.load() + 1, next + 1);
+        else
+            snprintf(text, sizeof(text), "Pat %d", view.pattern.load() + 1);
+        g.colour(next != 0xFF ? colour::kAmber : (selected ? colour::kText : colour::kMid));
+        g.text(kFontRegular14, x + kColWide - 14, kBodyTop + 36, text, kRight);
     }
     for (int s = 0; s < kSteps; s++)
     {
@@ -829,13 +900,23 @@ void ScenePage::draw(Ui& ui)
                 if (active[d])
                     g.text(kFontRegular12, x + 34 + d * 10, y + 24, letter);
             }
+            // Which of the loop's patterns the scene plays.
+            {
+                char pat[8];
+                snprintf(pat, sizeof(pat), "P%d", scene.pattern[t].load() % kPatterns + 1);
+                g.colour(colour::kMid);
+                g.text(kFontRegular12, x + 10, y + 36, pat);
+            }
             // Its step locks, as one mark for each run of locked steps.
             for (int s = 0; s < kSteps; s++)
             {
                 auto locked = [&](int step)
                 {
-                    return (scene.steps[t][step][0].load() | scene.steps[t][step][1].load() |
-                            scene.steps[t][step][2].load()) != 0;
+                    // The scene plays one of the loop's patterns: that pattern as it is now.
+                    const int k = scene.pattern[t].load() % kPatterns;
+                    return (ui.engine->bankStep(t, k, step, 0) |
+                            ui.engine->bankStep(t, k, step, 1) |
+                            ui.engine->bankStep(t, k, step, 2)) != 0;
                 };
                 if (!locked(s))
                     continue;

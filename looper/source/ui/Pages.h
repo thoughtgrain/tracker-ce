@@ -143,6 +143,7 @@ class ChainPage final : public Page
     void drawShape(Ui&, int top, int height);
     void drawRing(Ui&, int top, int height);
     void drawChorus(Ui&, int top, int height);
+    void drawRoute(Ui&, int top, int height);
     HomePage* home_ = nullptr;
     int8_t waveTrack_ = -1;
     uint32_t waveSerial_ = 0, waveLength_ = 0, waveMs_ = 0;
@@ -190,6 +191,43 @@ class SettingsPage final : public Page
     const Global* ids_;
     int count_;
     int column_ = 0;
+};
+
+// The Master key's pages: what the four loops share. The echo, the reverb, and the Mod send's
+// effect (one of the Mod module's seven, or Clouds). Each has a picture of what it does
+// across the top and the master level on the last key, in the same place on all of them.
+class MasterPage final : public Page
+{
+  public:
+    enum View : uint8_t
+    {
+        kEcho,
+        kSpace,
+        kMod,
+        kMore, // Clouds' second page
+        kViewCount
+    };
+    const char* title() const override;
+    void show(View view) { view_ = view; }
+    // Master pressed again: the next of the pages.
+    void next(Ui&);
+    bool key(Ui&, int index, bool down) override;
+    bool encoder(Ui&, int delta) override;
+    bool strip(Ui&, int track, int step, bool down) override;
+    bool padHelp(Ui&, int row, bool shifted, char what[48], char names[8][12]) override;
+    void draw(Ui&) override;
+    void labels(Ui&, char text[8][14], bool lit[8]) override;
+    bool values(Ui&, char text[8][14]) override;
+    void leds(Ui&, uint8_t level[kTracks][8]) override;
+
+  private:
+    void ids(Ui&, Global out[8]) const;
+    void drawEcho(Ui&, int top, int height);
+    void drawSpace(Ui&, int top, int height);
+    void drawMod(Ui&, int top, int height);
+    void drawClouds(Ui&, int top, int height);
+    View view_ = kEcho;
+    uint8_t column_[kViewCount] = {};
 };
 
 } // namespace looper

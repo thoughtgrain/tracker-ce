@@ -111,6 +111,8 @@ class Project
     uint8_t loadedParams_[kTracks][kParamCount];
     int8_t loadedMods_[kTracks][kModSlots][kParamCount];
     uint16_t loadedSteps_[kTracks][kSteps][kLanes];
+    uint16_t loadedBank_[kTracks][kPatterns][kSteps][kLanes];
+    uint8_t loadedPattern_[kTracks];
     int16_t loadedGlobals_[kGlobalCount];
     bool loadedTrack_[kTracks] = {};
     int skipped_ = 0;

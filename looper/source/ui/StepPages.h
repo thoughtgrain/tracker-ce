@@ -34,8 +34,11 @@ class StepsPage final : public Page
     void drawPattern(Ui&);
     HomePage* home_ = nullptr;
     Lane lane_ = kLaneNote;
-    bool pattern_ = false;
+    // The pattern is what Note opens: it is how a tracker shows this. Shift + Note is the
+    // other view, the steps as lanes along each loop's waveform.
+    bool pattern_ = true;
     int step_ = 0;
+    void pickPattern(Ui&, int track, int pattern);
 };
 
 // One loop, large: the selected track on its own, with its steps written out underneath and a

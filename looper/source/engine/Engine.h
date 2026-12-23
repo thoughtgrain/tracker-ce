@@ -13,6 +13,7 @@
 #ifndef LOOPER_ENGINE_H_
 #define LOOPER_ENGINE_H_
 
+#include "Clouds.h"
 #include "Fx.h"
 #include "Params.h"
 // The tracker firmware's modulation module (core/AudioEngine/performEngine), used as it is.
@@ -50,6 +51,8 @@ struct TrackView
     std::atomic<bool> live{ false };       // no loop: the input is playing through the chain
     std::atomic<bool> backward{ false };   // the head is moving towards the loop's start
     std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
+    std::atomic<uint8_t> pattern{ 0 }; // which of its patterns the loop is playing
+    std::atomic<uint8_t> patternNext{ 0xFF }; // the one waiting for the bar line, else 0xFF
     // The four modulators as they are this block, for the pages that draw them: the wave
     // before any depth scales it (-127..127; Follow is 0..127) and how far round its cycle
     // it is (0..255).
@@ -87,7 +90,10 @@ struct Scene
     std::atomic<uint8_t> used{ 0 };
     std::atomic<uint8_t> flags[kTracks];
     std::atomic<uint8_t> params[kTracks][kParamCount];
+    // The locks as they were when the scene was stored. Only projects from before patterns
+    // use them: a scene now says which pattern each loop plays, and the pattern holds them.
     std::atomic<uint16_t> steps[kTracks][kSteps][kLanes];
+    std::atomic<uint8_t> pattern[kTracks];
 };
 
 class Engine
@@ -122,6 +128,9 @@ class Engine
         kGrainPin,    // track, a = the eighth of the loop grains are taken from, or -1: the head
         kGrainFreeze, // track, a = 1: grains stay where the head is now (a live track stops
                       // taking in sound); 0: they follow it again
+        kSetPattern,  // track, a = pattern: the loop plays it from the next bar line (b = 1: now)
+        kSetBankStep, // track, a = pattern * kSteps * kLanes + step * kLanes + lane, b = the word
+        kCopyPattern, // track, a = from, b = to: one of the loop's patterns copied over another
         kNewProject,  // every loop cleared and every knob, modulator, lock and scene back to how it
                       // starts
     };
@@ -216,6 +225,12 @@ class Engine
     {
         return steps_[track][step][lane].load(std::memory_order_relaxed);
     }
+    uint16_t bankStep(int track, int pattern, int step, int lane) const
+    {
+        return bank_[track][pattern][step][lane].load(std::memory_order_relaxed);
+    }
+    // Clouds' recording as the page draws it (main loop, read-only).
+    const Clouds& clouds() const { return clouds_; }
     // A project load fills scenes from the main loop; nothing else writes them from there.
     Scene& scene(int index) { return scenes_[index]; }
     const Scene& scene(int index) const { return scenes_[index]; }
@@ -268,6 +283,7 @@ class Engine
         uint32_t age = 0, length = 0;
         float panL = 0.5f, panR = 0.5f;
         float up = 0.0f, down = 0.0f; // window rise and fall, a frame
+        float soft = 0.0f; // Soften: how much of the window is squared, which rounds off both ends
     };
 
     struct Track
@@ -420,7 +436,13 @@ class Engine
     std::atomic<uint8_t> params_[kTracks][kParamCount];
     std::atomic<int8_t> mods_[kTracks][kModSlots][kParamCount];
     std::atomic<int16_t> globals_[kGlobalCount];
+    // steps_ is the pattern each loop is playing: always a copy of bank_[track][pattern_[track]],
+    // kept apart so the block reads one table whatever the pattern.
     std::atomic<uint16_t> steps_[kTracks][kSteps][kLanes];
+    std::atomic<uint16_t> bank_[kTracks][kPatterns][kSteps][kLanes];
+    uint8_t pattern_[kTracks] = {};
+    uint8_t patternNext_[kTracks] = { 0xFF, 0xFF, 0xFF, 0xFF };
+    void usePattern(int track, int pattern);
     Scene scenes_[kScenes];
     uint8_t pendingScene_ = kNoScene;
     perform::ModModule mod_;
@@ -437,6 +459,8 @@ class Engine
     uint32_t rescanCell_[kTracks] = {};
 
     Space space_;
+    Clouds clouds_;
+    bool cloudsWas_ = false; // Clouds was the shared effect last block
     Echo echo_; // one for all the loops, on a send, running on into the reverb
     float spaceFast_[Space::kFastFloats];
 

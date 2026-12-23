@@ -103,7 +103,7 @@ void Engine::morphStep()
 uint32_t Engine::reservedBytes()
 {
     return kTracks * kPeakCells + kEchoBytes + kSpaceBytes + modBytes() + kPreviewFrames * 4 +
-           kCaptureFrames * 4;
+           kCaptureFrames * 4 + Clouds::kBytes;
 }
 
 void Engine::init(uint8_t* memory, uint32_t bytes)
@@ -141,6 +141,8 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
     capture_ = reinterpret_cast<int16_t*>(next);
     next += kCaptureFrames * 4;
     captureOn_.store(false);
+    clouds_.init(next, kSampleRate);
+    next += Clouds::kBytes;
     pool_.init(next, bytes - reservedBytes());
 
     for (int i = 0; i < kTracks; i++)
@@ -160,7 +162,11 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
         for (uint32_t c = 0; c < kMaxChunks; c++)
             dirty_[i][c].store(0);
         for (int n = 0; n < kSteps * kLanes; n++)
+        {
             steps_[i][n / kLanes][n % kLanes].store(0);
+            for (int k = 0; k < kPatterns; k++)
+                bank_[i][k][n / kLanes][n % kLanes].store(0);
+        }
     }
     for (int g = 0; g < kGlobalCount; g++)
         globals_[g].store(kGlobals[g].def);
@@ -170,6 +176,7 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
         for (int i = 0; i < kTracks; i++)
         {
             scene.flags[i].store(0);
+            scene.pattern[i].store(0);
             for (int p = 0; p < kParamCount; p++)
                 scene.params[i][p].store(kParams[p].def);
             for (int n = 0; n < kSteps * kLanes; n++)
@@ -394,8 +401,15 @@ void Engine::handle(const Message& m)
                     mods_[i][slot][p].store(0, std::memory_order_relaxed);
             }
             for (int n = 0; n < kSteps * kLanes; n++)
+            {
                 steps_[i][n / kLanes][n % kLanes].store(0, std::memory_order_relaxed);
+                for (int k = 0; k < kPatterns; k++)
+                    bank_[i][k][n / kLanes][n % kLanes].store(0, std::memory_order_relaxed);
+            }
+            pattern_[i] = 0;
+            patternNext_[i] = 0xFF;
         }
+        cloudsWas_ = false; // Clouds forgets its recording too
         for (int k = 0; k < kScenes; k++)
             scenes_[k].used.store(0);
         pendingScene_ = kNoScene;
@@ -436,6 +450,7 @@ void Engine::handle(const Message& m)
                 for (int n = 0; n < kSteps * kLanes; n++)
                     scene.steps[i][n / kLanes][n % kLanes].store(
                       steps_[i][n / kLanes][n % kLanes].load());
+                scene.pattern[i].store(pattern_[i]);
             }
             scene.used.store(1);
             view_.scene.store((uint8_t)m.a);
@@ -598,7 +613,40 @@ void Engine::handle(const Message& m)
             break;
         case kSetStep:
             if (m.a >= 0 && m.a < kSteps * kLanes)
+            {
                 steps_[m.track][m.a / kLanes][m.a % kLanes].store((uint16_t)m.b);
+                bank_[m.track][pattern_[m.track]][m.a / kLanes][m.a % kLanes].store((uint16_t)m.b);
+            }
+            break;
+        case kSetBankStep:
+            if (m.a >= 0 && m.a < kPatterns * kSteps * kLanes)
+            {
+                const int k = m.a / (kSteps * kLanes), n = m.a % (kSteps * kLanes);
+                bank_[m.track][k][n / kLanes][n % kLanes].store((uint16_t)m.b);
+                if (k == pattern_[m.track])
+                    steps_[m.track][n / kLanes][n % kLanes].store((uint16_t)m.b);
+            }
+            break;
+        case kSetPattern:
+            if (m.a >= 0 && m.a < kPatterns)
+            {
+                // On the bar line, like a scene; with nothing running there is no line to
+                // wait for.
+                if (!running_ || barFrames_ == 0 || m.b != 0) // b: now (a project loading)
+                    usePattern(m.track, m.a);
+                else
+                    patternNext_[m.track] = (uint8_t)(m.a == pattern_[m.track] ? 0xFF : m.a);
+            }
+            break;
+        case kCopyPattern:
+            if (m.a >= 0 && m.a < kPatterns && m.b >= 0 && m.b < kPatterns && m.a != m.b)
+            {
+                for (int n = 0; n < kSteps * kLanes; n++)
+                    bank_[m.track][m.b][n / kLanes][n % kLanes].store(
+                      bank_[m.track][m.a][n / kLanes][n % kLanes].load());
+                if (m.b == pattern_[m.track])
+                    usePattern(m.track, m.b);
+            }
             break;
         case kAdopt:
             if (t.state == TrackState::kEmpty)
@@ -948,7 +996,14 @@ void Engine::clear(int index)
     // Locks belong to the audio they were set on, so they go with it.
     bool hadLocks = false;
     for (int n = 0; n < kSteps * kLanes; n++)
+    {
         hadLocks = steps_[index][n / kLanes][n % kLanes].exchange(0) != 0 || hadLocks;
+        for (int k = 0; k < kPatterns; k++)
+            hadLocks = bank_[index][k][n / kLanes][n % kLanes].exchange(0) != 0 || hadLocks;
+    }
+    hadLocks = hadLocks || pattern_[index] != 0;
+    pattern_[index] = 0;
+    patternNext_[index] = 0xFF;
     if (hadLocks)
         view_.settingsSerial.fetch_add(1);
     t.dubbing = false;
@@ -1196,6 +1251,16 @@ void Engine::readStep(int index)
         t.stepRepeat = punchRepeat;
 }
 
+void Engine::usePattern(int track, int pattern)
+{
+    pattern_[track] = (uint8_t)pattern;
+    for (int n = 0; n < kSteps * kLanes; n++)
+        steps_[track][n / kLanes][n % kLanes].store(
+          bank_[track][pattern][n / kLanes][n % kLanes].load(std::memory_order_relaxed),
+          std::memory_order_relaxed);
+    view_.settingsSerial.fetch_add(1);
+}
+
 void Engine::applyScene(int index)
 {
     const Scene& scene = scenes_[index];
@@ -1221,8 +1286,10 @@ void Engine::applyScene(int index)
             if (!glides)
                 params_[i][p].store(to, std::memory_order_relaxed);
         }
-        for (int n = 0; n < kSteps * kLanes; n++)
-            steps_[i][n / kLanes][n % kLanes].store(scene.steps[i][n / kLanes][n % kLanes].load());
+        // The scene names the loop's pattern, and the pattern is played as it is now: what
+        // was written on it since the scene was stored is heard, as in a tracker's song.
+        patternNext_[i] = 0xFF;
+        usePattern(i, scene.pattern[i].load() % kPatterns);
         const uint8_t flags = scene.flags[i].load();
         t.muted = (flags & Scene::kMuted) != 0;
         // Only loops change between playing and stopped; a take in progress is left alone.
@@ -1804,7 +1871,12 @@ void Engine::addGrains(int index, float mix, float* left, float* right)
                 const float speed = (value(index, kTapeSpeed) - 0.5f) * 4.0f;
                 grain.step = fixed32(pitchRatio(pitch)) * (speed < 0.0f ? -1 : 1);
                 grain.age = 0;
-                grain.length = (uint32_t)lengthFrames;
+                // Soften squares the window: it then leaves and returns to silence with no
+                // slope at all, where the plain one starts off at an angle (the tick). A
+                // squared window is narrower, so the grain is made longer to sound as long,
+                // and the cloud overlaps more for it.
+                grain.soft = value(index, kGrainSoften);
+                grain.length = (uint32_t)(lengthFrames * (1.0f + 0.6f * grain.soft));
                 grain.panL = 1.0f - pan;
                 grain.panR = pan;
                 const float contour = value(index, kGrainContour);
@@ -1860,6 +1932,7 @@ void Engine::addGrains(int index, float mix, float* left, float* right)
                   fall = (float)(grain.length - grain.age) * grain.down;
             const bool round = grain.round;
             const float up = grain.up, down = grain.down;
+            const float soft = grain.soft, keep = 1.0f - soft;
             auto window = [&]() -> float
             {
                 float w;
@@ -1876,7 +1949,7 @@ void Engine::addGrains(int index, float mix, float* left, float* right)
                     rise += up;
                     fall -= down;
                 }
-                return w;
+                return w * (keep + soft * w);
             };
             int done = 0;
             if (grain.step == kOne && (uint32_t)grain.at == 0)
@@ -2026,6 +2099,15 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     {
         applyScene(pendingScene_);
         pendingScene_ = kNoScene;
+    }
+    for (int i = 0; i < kTracks; i++)
+    {
+        if (patternNext_[i] != 0xFF &&
+            (!running_ || barFrames_ == 0 || barPosition_ < (uint32_t)kBlock))
+        {
+            usePattern(i, patternNext_[i]);
+            patternNext_[i] = 0xFF;
+        }
     }
     if (morphLeft_ != 0)
         morphStep();
@@ -2571,6 +2653,40 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     // the echo; the echo's repeats are heard and, by as much as Wash, go on into the reverb
     // with the loops' Space sends. One Return sets how loud the whole of it comes back.
     const float spaceReturn = (float)globals_[kSpaceReturn].load() * 0.01f;
+    // Clouds, when it is the Mod send's effect. It runs before the reverb because the cloud
+    // can be sent on into it (To Space), the way the echo's repeats are (Wash).
+    const bool clouded = globals_[kModType].load() == kModClouds;
+    if (clouded)
+    {
+        if (!cloudsWas_)
+            clouds_.clear(); // nothing from the last time it was on
+        Clouds::Settings c;
+        c.position = (float)globals_[kCloudPosition].load() * 0.01f;
+        c.size = (float)globals_[kCloudSize].load() * 0.01f;
+        c.pitch = (float)(globals_[kCloudPitch].load() - 24);
+        c.density = (float)globals_[kCloudDensity].load() * 0.01f;
+        c.texture = (float)globals_[kCloudTexture].load() * 0.01f;
+        c.feedback = (float)globals_[kCloudFeedback].load() * 0.01f;
+        c.spread = (float)globals_[kCloudSpread].load() * 0.01f;
+        c.freeze = globals_[kCloudFreeze].load() != 0;
+        if (!modding)
+        {
+            clearBlock(modL);
+            clearBlock(modR);
+        }
+        float cloudL[kBlock], cloudR[kBlock];
+        clouds_.process(modL, modR, cloudL, cloudR, c);
+        const float level = (float)globals_[kModReturn].load() * 0.0125f; // 80 is unity
+        const float gain = level * level, wash = (float)globals_[kCloudReverb].load() * 0.01f;
+        for (int i = 0; i < kBlock; i++)
+        {
+            outL[i] += cloudL[i] * gain;
+            outR[i] += cloudR[i] * gain;
+            sendL[i] += cloudL[i] * wash;
+            sendR[i] += cloudR[i] * wash;
+        }
+    }
+    cloudsWas_ = clouded;
     {
         static constexpr float kEchoBars[8] = { 0.0625f, 0.125f, 0.1875f, 0.25f,
                                                 0.375f,  0.5f,   0.75f,   1.0f };
@@ -2611,6 +2727,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     // It runs on for a while after the last send so a flange can ring out, then rests.
     if (modding)
         modTail_ = 256;
+    if (clouded)
+        modTail_ = 0;
     if (modTail_ > 0)
     {
         modTail_--;
@@ -2623,6 +2741,9 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         mod_.setParam(perform::ModModule::kType, (float)globals_[kModType].load());
         mod_.setParam(perform::ModModule::kRate, (float)globals_[kModRate].load());
         mod_.setParam(perform::ModModule::kDepth, (float)globals_[kModDepth].load());
+        mod_.setParam(perform::ModModule::kShape, (float)globals_[kModShape].load());
+        mod_.setParam(perform::ModModule::kColor, (float)globals_[kModColor].load());
+        mod_.setParam(perform::ModModule::kStereo, (float)globals_[kModStereo].load());
         mod_.setParam(perform::ModModule::kMix, 100.0f);
         perform::ProcessContext context;
         context.history = nullptr;
@@ -2837,6 +2958,8 @@ void Engine::publish()
         v.live.store(t.live, std::memory_order_relaxed);
         v.punch.store(t.punched, std::memory_order_relaxed);
         v.closing.store(t.target != 0, std::memory_order_relaxed);
+        v.pattern.store(pattern_[i], std::memory_order_relaxed);
+        v.patternNext.store(patternNext_[i], std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
         if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)
             v.underruns.fetch_add(1, std::memory_order_relaxed);

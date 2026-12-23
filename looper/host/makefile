@@ -54,7 +54,7 @@ CORE_INC := -I$(H)/config -I$(H)/source -I$(CORE)/include -I$(CORE)/config -I$(C
   -I$(CORE)/libs/fonts -I$(CORE)/libs/NewDisplay -I$(ROOT)/util/include -I$(CORE)/AudioEngine/performEngine -I$(CORE)/FileManager
 
 LOOPER_CXXFLAGS := -std=gnu++17 $(OPT) -fno-rtti -fno-exceptions -Wall -Wextra -Werror -MMD -MP \
-  -DLOOPER_SAMPLE_RATE=44100.0f $(if $(MEMORY),-DLOOPER_MEMORY_BYTES=$(MEMORY)u,) -I$(LOOPER)/source -I$(CORE)/include -I$(CORE)/libs -I$(CORE)/libs/fonts -I$(CORE)/AudioEngine/performEngine -I$(CORE)/FileManager -I$(CORE)/source
+  -DLOOPER_SAMPLE_RATE=44100.0f $(if $(MEMORY),-DLOOPER_MEMORY_BYTES=$(MEMORY)u,) -I$(LOOPER)/source -I$(LOOPER)/third_party/mutable -I$(CORE)/include -I$(CORE)/libs -I$(CORE)/libs/fonts -I$(CORE)/AudioEngine/performEngine -I$(CORE)/FileManager -I$(CORE)/source
 CORE_CXXFLAGS := -std=gnu++20 $(OPT) -fno-rtti -fno-exceptions -include cstdint -w -MMD -MP $(DEVICE_DEFINES) $(CORE_INC)
 HOST_CXXFLAGS := -std=gnu++20 $(OPT) -fno-rtti -fno-exceptions -include cstdint -include cassert -Wall -Wextra -Werror \
   -Wno-unused-parameter -MMD -MP $(DEVICE_DEFINES) $(CORE_INC) -I$(H)/3rdparty -I$(H)/shim -I$(IMX)/source \
