@@ -1,0 +1,52 @@
+---
+title: "13. Name it and save it"
+description: "File is the Projects page: name the project, save it to one of 32 slots, start a new one, load it back."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={"File"} />
+
+**File** opens Projects: 32 slots on the card.
+
+| Key | What it does |
+| :--- | :--- |
+| 1, **Save** | Save into the selected slot. Asks first if the slot is in use |
+| 2, **Load** | Load the selected slot. Asks first if you have loops |
+| 3, **Delete** | Delete the slot from the card |
+| 4, **New** | A clean project. Asks first |
+| 5, **Samples** | The sample browser |
+| 6, **USB** | Hands the card to a computer |
+| 7, **Templates** | Sets up all four loops' effects in one go |
+| 8, **Name** | Name the project on the pads |
+
+![Naming the project DUSK on the pad keyboard.](../../../../assets/looper/140-project-name.png)
+
+![The Projects page with slot 01 holding DUSK, marked open.](../../../../assets/looper/141-saved.png)
+
+## What a project is
+
+A folder on the card, `/Looper/01` to `/Looper/32`:
+
+```
+Looper/01/project.txt     every knob, lock, scene, song row and name
+Looper/01/track1.wav      one stereo WAV for each loop
+Looper/Recordings/        what Shift + Rec recorded
+Looper/presets.txt        your own effect presets, for every project
+```
+
+The WAVs are ordinary files. They open in a DAW and load as samples in the tracker firmware.
+
+## What New clears
+
+Everything that belongs to the song: loops, names, effects, modulators, step locks, scenes, the song, tempo, the shared echo and reverb, Mod, master level and Morph. What's saved on the card isn't touched.
+
+What it keeps is what belongs to the machine: the input source and station, input gain, monitoring, the metronome, latency, MIDI settings, and how many loops are in use.
+
+## The System page
+
+**Config** is the System page: firmware version, how much loop memory is free, the audio load, a card speed test, and on the right the way to flash another firmware.
+
+![The System page with firmware version, loop memory, audio load, card status and screen usage.](../../../../assets/looper/142-system.png)
+
+That's a whole song: loaded, shaped, sequenced, mixed, moving, arranged, recorded and saved.

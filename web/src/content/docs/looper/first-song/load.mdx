@@ -1,0 +1,43 @@
+---
+title: "1. Load a sound"
+description: "S.Load opens the sample browser: find a file, hear it, and load it into a loop."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={"S.Load"} />
+
+**S.Load** opens the browser. It starts in `/Samples` on the card.
+
+![The sample browser showing two folders, Drums and Keys, with a details panel on the right.](../../../../assets/looper/10-browser.png)
+
+| Control | What it does |
+| :--- | :--- |
+| Up / Down | Move through the list |
+| Right, or key 1 on a folder | Open the folder |
+| Left | Go back up a folder |
+| Key 1, **Load** | Load the file into the loop named under **Into** |
+| Key 2, **Preview** | Play the file; again to stop |
+| Key 3, **Auto play** | Preview every file as the cursor lands on it |
+| Key 4, **Fit** | Whether the file keeps its own length or is fitted to whole bars |
+| Key 5, **Into** | Which loop it goes into. It starts on the selected loop |
+| Key 8, **Back** | Leave the browser |
+
+I opened Drums and previewed the break before loading it.
+
+![Inside the Drums folder with Break 120.wav selected; the right panel shows its length, format and which loop it will go into.](../../../../assets/looper/11-browser-drums.png)
+
+![The same file being previewed; the Preview key now reads Stop.](../../../../assets/looper/12-browser-preview.png)
+
+**Load**, then **Pattern** to go back to the loops.
+
+![The Loops page with the break in loop 1, named Break 120, two bars long at 120 bpm.](../../../../assets/looper/13-loaded.png)
+
+Two things happened without my asking:
+
+- **The loop named itself** after the file. That's what I'd have typed.
+- **It set the tempo.** The first loop in a project decides how long a bar is. The break is four seconds long, and the looper calls that two bars at 120 rather than one bar at 60: it doubles the bar count until the tempo is somewhere you'd play. Everything recorded or loaded after this lines up with that bar.
+
+:::caution
+**Into** follows the selected loop, and loading into a loop that already has audio replaces it. The right-hand panel says "Has a loop: replaced" when that's about to happen. Select an empty loop first (Up / Down, or any pad in its row) if you want to keep what's there.
+:::

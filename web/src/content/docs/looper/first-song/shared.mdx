@@ -1,0 +1,35 @@
+---
+title: "8. The shared echo and reverb"
+description: "Master holds what all four loops share: the echo and reverb they send to, the Mod effect, and the master level."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={"Master"} />
+
+Back on [Instr](./strip.mdx) each loop got a send to Echo, Space and Mod. **Master** is where those three live: one echo, one reverb and one Mod effect, shared by all four loops.
+
+![The Space page: Time, Feedback, Tone and Wash for the echo, then Size, Damp, Shimmer and Return for the reverb.](../../../../assets/looper/90-space.png)
+
+| Key | What it sets |
+| :--- | :--- |
+| 1, **Time** | The echo's time, in step with the bar: 1/16 up to 1 bar |
+| 2, **Feedback** | How many repeats |
+| 3, **Tone** | How dark each repeat gets |
+| 4, **Wash** | How much of the echo goes on into the reverb |
+| 5, **Size** | The reverb's length |
+| 6, **Damp** | How quickly the top end dies away |
+| 7, **Shimmer** | The reverb feeding itself an octave up |
+| 8, **Return** | How loud the whole thing comes back |
+
+Holding **Shift** shows eight presets on the pads; **Shift + pad** picks one.
+
+![The pad legend on the Space page: echo times in white and the presets Room, Hall, Slap, Dub, Tape, Shimmer, Wash and Church in amber.](../../../../assets/looper/91-legend-space.png)
+
+![The Space page after choosing Dub: a dotted-eighth echo with more feedback.](../../../../assets/looper/92-space-dub.png)
+
+Press **Master** again for the Mod effect (chorus, flanger, vibrato, phaser, ring, crush or noise) and, on key 5, the **master level** for everything.
+
+![The Mod page: the effect list, Mod rate, Mod depth, Mod level and Master.](../../../../assets/looper/93-mod.png)
+
+Scenes don't store this page. It belongs to the song, not to a moment in it.

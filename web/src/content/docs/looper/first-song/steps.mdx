@@ -1,0 +1,39 @@
+---
+title: "4. Sequence it"
+description: "Note opens the step locks: eight steps a loop, each of which can change pitch, reverse, repeat or change a level."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={"Note"} />
+
+A loop has eight steps, and a step can carry a **lock**: something that's true only while that step plays. That's how a loop that's just a recording starts to behave like a pattern.
+
+**Note** opens the steps. Pressing it again walks through three lanes: **Note**, **FX 1** and **FX 2**.
+
+![The Note lane: four rows of eight steps, one row a loop, with a line showing where each loop is now.](../../../../assets/looper/50-note.png)
+
+Writing a lock is two presses:
+
+1. **Pick the step** with a pad in the loop's row (the eight pads after Record, Play, Mute and Undo).
+2. **Press a screen key** for what goes on it.
+
+On the Note lane the keys are pitch offsets in semitones: -12, -7, -5, -2, +2, +5, +7, +12. I put +5 on step 3 and -7 on step 7 of the break.
+
+![The Note lane with +5 on step 3 and -7 on step 7 of loop 1.](../../../../assets/looper/51-notes.png)
+
+The two FX lanes hold step effects: **Reverse**, **Repeat**, **Cutoff**, **Crush**, **Drive**, **Echo**, **Space** and **Level**. Some are on or off; the rest take a value from the encoder. There are two lanes so a step can have two at once.
+
+![The FX 1 lane: step 4 reversed and step 8 repeating in eighths.](../../../../assets/looper/52-fx1-lane.png)
+
+![The FX 2 lane: step 2 has its level locked to 0, a gap in the break.](../../../../assets/looper/53-fx2-lane.png)
+
+**Delete** takes the lock off the step under the cursor. Holding **Shift** shows which pad is which step:
+
+![The pad legend for the step pages: each pad labelled with its step, and Clear in amber for Shift.](../../../../assets/looper/54-legend-steps.png)
+
+## The same thing as a pattern
+
+**Shift + Note** shows all four loops side by side, top to bottom, the way a tracker shows a pattern. Same locks, different view; Shift + Note again goes back.
+
+![The pattern view: four columns named after the loops, eight rows of steps, with the locks written in.](../../../../assets/looper/55-pattern-view.png)

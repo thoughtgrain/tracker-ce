@@ -1,0 +1,60 @@
+---
+title: "9. Scenes, and morphing between them"
+description: "Song opens Scenes. A scene remembers which loops play and every knob; Morph glides from one to the next."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={"Song"} />
+
+A **scene** is everything about the four loops except their audio: which are playing, which are muted, every knob on every page so far, every step lock. There are eight. **Song** opens them.
+
+![The Scenes page before any are stored: eight empty columns, and a band for each loop with its name.](../../../../assets/looper/100-scenes-empty.png)
+
+The page is a grid. Each **band** is a loop, with its number and name. Each **column** is a scene, sitting over its screen key.
+
+## Storing
+
+**Tap an empty slot twice.** The first tap asks; the second stores what's happening right now.
+
+![The first tap: the key reads Again? and the top bar says Tap again to store scene 1.](../../../../assets/looper/101-scene-asks.png)
+
+![Scene 1 stored: a column of cells, one for each loop.](../../../../assets/looper/102-scene1.png)
+
+The ask goes away by itself after a couple of seconds, or when you touch another slot, so a brushed key can't write a scene.
+
+Each cell tells you about one loop in one scene:
+
+- **A filled square** plays. **A hollow one** is stopped. **A grey one** is muted.
+- **The letters** are the things doing something to that loop: T tape, G grain, F filter or resonator, C one of drive, lo-fi, tremolo, chorus or fold, E its echo send.
+- **The bars underneath** are where its steps have locks.
+
+For a second scene I muted the pluck and closed the break's filter, came back here and tapped slot 2 twice.
+
+![Two scenes side by side: in scene 2 the pluck's square is grey.](../../../../assets/looper/103-scene2.png)
+
+To store over a scene that's already there, hold **Shift** and tap it twice. **Delete** empties the one you touched last.
+
+## Launching
+
+A key on a stored scene launches it **on the next bar line**, so a change always lands on the one. The scene pads (the eight after the first four, in any row) do the same from any page that isn't using them.
+
+## Morph
+
+By default a scene is a cut. Turn the **encoder** on this page and it becomes a glide: **Morph** over 1, 2, 4 or 8 bars.
+
+![The Scenes page with Morph set to 2 bars, shown in amber at the bottom right.](../../../../assets/looper/104-morph.png)
+
+With Morph on, launching a scene still starts on the bar line, and then:
+
+- **Amounts glide.** Cutoffs, mixes, sends, levels and tape speed travel from where they are to where the scene has them, over those bars.
+- **Choices switch.** Mutes, which effect is in a slot, a filter's mode, direction, and the step locks change on the bar line. There's no halfway between a filter and a chorus.
+- **Your hand wins.** Turn a knob while it's gliding and the glide lets go of it.
+
+Here's the break's filter opening as scene 1 comes back in over two bars:
+
+![The Filter page partway through a morph, with Cutoff between the two scenes' values.](../../../../assets/looper/105-morph-midway.png)
+
+![The same page once the morph has arrived.](../../../../assets/looper/106-morph-arrived.png)
+
+Morph is saved with the project.

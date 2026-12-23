@@ -1,0 +1,45 @@
+---
+title: "10. Arrange and record it"
+description: "The Song page plays scenes in a list. Shift + Rec records everything that comes out to a WAV on the card."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={"Song"} />
+
+## The Song page
+
+Press **Song** again from Scenes. A song is a list of rows, and a row is a scene and a number of bars.
+
+![The Song page with an empty list and a reminder of the controls on the right.](../../../../assets/looper/107-song-empty.png)
+
+| Control | What it does |
+| :--- | :--- |
+| Scene pads | Write a row with that scene at the cursor, and move down |
+| Encoder | How many bars the row lasts |
+| Shift + encoder | Change the row's scene |
+| Up / Down | Move along the list |
+| Key 1, **Play song** | Play from the top; again to stop |
+| Key 2, **Insert** / Key 3, **Delete** | Add or remove a row |
+| Key 8, **Scenes** | Back to the Scenes page |
+
+Three rows: scene 1 for two bars, scene 2 for four, scene 1 for two.
+
+![The Song page with three rows written.](../../../../assets/looper/108-song-written.png)
+
+The song launches its scenes the way your finger would, so Morph applies here too. Launching a scene by hand while the song plays stops the song: you've taken over.
+
+## Recording the output
+
+**Shift + Rec** records everything that comes out of the Tracker to the card. Start it, play the song, stop it.
+
+![The top bar reads Recording the output and names the file.](../../../../assets/looper/110-recording.png)
+
+![The song playing with a red REC and a running time in the top bar.](../../../../assets/looper/111-song-playing.png)
+
+![The top bar reads Saved, with the path of the file.](../../../../assets/looper/112-recording-saved.png)
+
+- The file goes in `/Looper/Recordings`, named after the project and numbered: `DUSK 01.wav`, `DUSK 02.wav`. A project with no name yet gives `Take 01.wav`.
+- It's a 44.1 kHz, 16-bit stereo WAV.
+- **The metronome isn't recorded.** You hear the click; the file doesn't have it.
+- It stops by itself before the card is handed to USB and before power-off, so the file is always closed properly.
