@@ -221,6 +221,8 @@ class Fold
   private:
     template<bool kDc, bool kLow, bool kBlend>
     void steady(float* io, int side);
+    template<bool kDc, bool kLow>
+    void glide(float* io, int side);
     static constexpr float kDcHold = 0.9985f;
     bool dcOn_ = false; // Bias has been used since the effect came on
     float amount_ = -1.0f;

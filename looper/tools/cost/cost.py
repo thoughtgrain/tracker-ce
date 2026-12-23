@@ -283,6 +283,11 @@ def scenarios():
     def four_filter(r): r.loops(4); chain(r, 4, 'filter', 'reso')
     def four_smear(r): r.loops(4); chain(r, 4, 'grain', 'smear')
     def four_fold(r): r.loops(4); chain(r, 4, 'fold')
+    def four_fold_moving(r):
+        four_fold(r)
+        for t in range(4):
+            r.post(SETMOD, t, P['fold'], 40)
+        r.run(1)
     def four_chorus(r): r.loops(4); chain(r, 4, 'chorus')
     def four_ensemble(r): r.loops(4); chain(r, 4, 'chorus', 'ensemble')
     def four_color_all(r): r.loops(4); chain(r, 4, 'drive', 'crush', 'compress', 'noise')
@@ -360,6 +365,7 @@ def scenarios():
         ('4 loops, Color with Compress and Noise', four_color_all),
         ('4 loops, Grain with Smear on each', four_smear),
         ('4 loops, Fold on each', four_fold),
+        ('4 loops, Fold with a modulator on it', four_fold_moving),
         ('4 loops, Chorus on each', four_chorus),
         ('4 loops, Chorus as Ensemble on each', four_ensemble),
         ('4 loops, all sending to Echo', four_echo), ('4 loops, all sending to Space', four_space),

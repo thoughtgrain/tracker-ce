@@ -382,6 +382,46 @@ void Fold::steady(float* io, int s)
     dcOut_[s] = dcOut;
 }
 
+template<bool kDc, bool kLow>
+void Fold::glide(float* io, int s)
+{
+    constexpr float kStep = 1.0f / kBlock;
+    // The same numbers as a steady block, each with a step a sample.
+    float gain = lastGain_ * 0.25f, offset = (lastBias_ + 257.0f) * 0.25f;
+    float level = lastLevel_, mix = lastMix_;
+    const float gainStep = (gain_ * 0.25f - gain) * kStep;
+    const float offsetStep = ((bias_ + 257.0f) * 0.25f - offset) * kStep;
+    const float levelStep = (level_ - level) * kStep, mixStep = (mix_ - mix) * kStep;
+    const float tone = tone_;
+    float low = low_[s], dcIn = dcIn_[s], dcOut = dcOut_[s];
+    float out = 0.0f;
+    for (int i = 0; i < kBlock; i++)
+    {
+        gain += gainStep;
+        offset += offsetStep;
+        level += levelStep;
+        mix += mixStep;
+        float turn = io[i] * gain + offset;
+        turn -= (float)(int32_t)turn;
+        out = level - level * __builtin_fabsf(4.0f * turn - 2.0f);
+        if (kDc)
+        {
+            dcOut = out - dcIn + kDcHold * dcOut;
+            dcIn = out;
+            out = dcOut;
+        }
+        if (kLow)
+        {
+            low += tone * (out - low);
+            out = low;
+        }
+        io[i] += mix * (out - io[i]);
+    }
+    low_[s] = kLow ? low : out;
+    dcIn_[s] = dcIn;
+    dcOut_[s] = dcOut;
+}
+
 void Fold::process(float* left, float* right)
 {
     if (mix_ <= 0.0f && lastMix_ <= 0.0f)
@@ -424,40 +464,19 @@ void Fold::process(float* left, float* right)
         }
         return;
     }
-    // A knob is moving (by hand, or a modulator on Fold): everything, glided a sample at a
-    // time.
-    constexpr float kStep = 1.0f / kBlock;
-    const float gainStep = (gain_ - lastGain_) * kStep, levelStep = (level_ - lastLevel_) * kStep;
-    const float biasStep = (bias_ - lastBias_) * kStep, mixStep = (mix_ - lastMix_) * kStep;
-    const float tone = tone_;
+    // A knob is moving (by hand, or a modulator on Fold). The same loop with four glides in
+    // it, and still without the filters this loop isn't using.
+    const bool low = tone_ < 1.0f;
     for (int s = 0; s < 2; s++)
     {
         float* io = side[s];
-        float gain = lastGain_, level = lastLevel_, bias = lastBias_, mix = lastMix_;
-        float low = low_[s], dcIn = dcIn_[s], dcOut = dcOut_[s];
-        for (int i = 0; i < kBlock; i++)
+        switch ((dc ? 2 : 0) | (low ? 1 : 0))
         {
-            gain += gainStep;
-            level += levelStep;
-            bias += biasStep;
-            mix += mixStep;
-            // A triangle wave of the input: straight through up to full scale, then back.
-            // (Moved up by 64 whole turns so the part taken off is always the floor.)
-            float turn = (io[i] * gain + bias + 257.0f) * 0.25f;
-            turn -= (float)(int32_t)turn;
-            float folded = level * (1.0f - __builtin_fabsf(4.0f * turn - 2.0f));
-            if (dc)
-            {
-                dcOut = folded - dcIn + kDcHold * dcOut;
-                dcIn = folded;
-                folded = dcOut;
-            }
-            low += tone * (folded - low);
-            io[i] += mix * (low - io[i]);
+            case 0: glide<false, false>(io, s); break;
+            case 1: glide<false, true>(io, s); break;
+            case 2: glide<true, false>(io, s); break;
+            default: glide<true, true>(io, s); break;
         }
-        low_[s] = low;
-        dcIn_[s] = dcIn;
-        dcOut_[s] = dcOut;
     }
     lastGain_ = gain_;
     lastLevel_ = level_;
