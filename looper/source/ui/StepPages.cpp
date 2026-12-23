@@ -697,16 +697,59 @@ bool ScenePage::button(Ui& ui, Button button, bool down)
     return true;
 }
 
+// The encoder is how long a launched scene takes to arrive.
+bool ScenePage::encoder(Ui& ui, int delta)
+{
+    const int to = ui.globals[kSceneMorph] + (delta > 0 ? 1 : -1);
+    ui.setGlobal(kSceneMorph, to < 0 ? 0 : (to > 4 ? 4 : to));
+    static const char* const kSaid[] = { "Morph off: a scene is in on the bar line",
+                                         "Morph: a scene glides in over 1 bar",
+                                         "Morph: a scene glides in over 2 bars",
+                                         "Morph: a scene glides in over 4 bars",
+                                         "Morph: a scene glides in over 8 bars" };
+    ui.say(kSaid[ui.globals[kSceneMorph]]);
+    return true;
+}
+
 void ScenePage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
     const EngineView& view = ui.engine->view();
     const int current = view.scene.load(), pending = view.scenePending.load();
-    const int rowTop = kBodyTop + 76, rowStep = 82;
+    const int rowTop = kBodyTop + 66, rowStep = 78, rowHeight = 72;
 
-    // A row is a track here too.
-    g.colour(colour::kPanel);
-    g.rect(0, rowTop + ui.track * rowStep, Gfx::kWidth, rowStep - 6);
+    // A row is a loop here too: a band each, with the loop's number and name along its top
+    // edge, so a cell can be read as "this loop, in that scene" without counting down from
+    // the top. The selected loop's band carries the same white bar as on the Loops page.
+    for (int t = 0; t < kTracks; t++)
+    {
+        const int y = rowTop + t * rowStep;
+        const bool selected = t == ui.track;
+        g.colour(colour::kPanel);
+        g.rect(0, y, Gfx::kWidth, rowHeight);
+        if (selected)
+        {
+            g.colour(colour::kWhite);
+            g.rect(0, y, 3, rowHeight);
+        }
+        char label[24];
+        if (ui.loopName[t][0] != 0)
+            snprintf(label, sizeof(label), "%d  %s", t + 1, ui.loopName[t]);
+        else
+            snprintf(label, sizeof(label), "Loop %d", t + 1);
+        g.colour(selected ? colour::kText : colour::kMid);
+        g.text(kFontRegular12, 10, y + 2, label);
+    }
+    {
+        // Morph, where the eye is when a scene is launched: under the scenes, on the right.
+        static const char* const kBars[] = { "off", "1 bar", "2 bars", "4 bars", "8 bars" };
+        char morph[32];
+        snprintf(morph, sizeof(morph), "Morph  %s", kBars[ui.globals[kSceneMorph] % 5]);
+        g.colour(ui.globals[kSceneMorph] != 0 ? colour::kAmber : colour::kMid);
+        g.text(kFontRegular14, Gfx::kWidth - 16, kBodyTop + 381, morph, kRight);
+        g.colour(colour::kDim);
+        g.text(kFontRegular12, Gfx::kWidth - 130, kBodyTop + 383, "encoder", kRight);
+    }
 
     for (int k = 0; k < kScenes; k++)
     {
@@ -747,12 +790,16 @@ void ScenePage::draw(Ui& ui)
             const int y = rowTop + t * rowStep;
             const uint8_t flags = scene.flags[t].load();
             const bool hasLoop = ui.engine->track(t).length.load() > 0;
+            // A stored scene is a column of cells, the current one a shade lighter; an empty
+            // slot leaves the bands bare. That's what tells the columns apart.
+            g.colour(k == current ? colour::kDim : colour::kFaint);
+            g.rect(x + 4, y + 18, 92, 50);
             // Filled: plays. Hollow: stopped. Grey: muted.
             g.colour((flags & Scene::kMuted) != 0 || !hasLoop ? colour::kMid : colour::kWhite);
             if ((flags & Scene::kPlaying) != 0)
-                g.rect(x + 10, y + 10, 14, 14);
+                g.rect(x + 12, y + 25, 14, 14);
             else
-                g.outline(x + 10, y + 10, 14, 14);
+                g.outline(x + 12, y + 25, 14, 14);
 
             // Which devices of its chain are doing something, as on the Loops page.
             uint8_t params[kParamCount];
@@ -765,7 +812,7 @@ void ScenePage::draw(Ui& ui)
             {
                 const char letter[2] = { "TGFCEM"[d], 0 };
                 if (active[d])
-                    g.text(kFontRegular12, x + 32 + d * 10, y + 9, letter);
+                    g.text(kFontRegular12, x + 34 + d * 10, y + 24, letter);
             }
             // Its step locks, as one mark for each run of locked steps.
             for (int s = 0; s < kSteps; s++)
@@ -780,7 +827,7 @@ void ScenePage::draw(Ui& ui)
                 int end = s;
                 while (end + 1 < kSteps && locked(end + 1))
                     end++;
-                g.rect(x + 10 + s * 10, y + 38, (end - s + 1) * 10 - 2, 4);
+                g.rect(x + 10 + s * 10, y + 54, (end - s + 1) * 10 - 2, 4);
                 s = end;
             }
         }

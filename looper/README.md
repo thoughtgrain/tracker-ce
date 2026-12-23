@@ -93,7 +93,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Shift (held) | The pad legend: the whole grid drawn on screen, a word on each pad for what it does on this page, and in amber what it does with Shift |
 | Up / Down | Select a track (pressing any pad of a row selects it too) |
 | Left / Right | On an FX page: the other effect slot. On the Tape, Motion and Mix pages: the next of those three |
-| Rec | Record / overdub the selected track |
+| Rec | Record / overdub the selected track. Shift + Rec: record everything that comes out to a WAV on the card (see Recording the output) |
 | Play | Transport: stop everything, or start it all from bar 1. Shift + Play: metronome |
 | Delete | Clear the selected track (press twice). Shift + Delete: clear all. On Note, FX1 and FX2 it takes the lock off the step under the cursor, and on Scenes it empties the scene last touched |
 | Copy | Duplicate the selected track into the next empty one, effects and all |
@@ -109,7 +109,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | S.Rec | Input: source, gain, monitoring, metronome, tempo, latency. Pressed again: MIDI |
 | S.Play | Solo: the selected loop on its own. Again: everything back |
 | Insert | What Rec records into the selected loop: the input, the other loops (a bounce), or both |
-| File | Projects: 32 slots. New clears every loop; Samples opens the browser; USB turns the Tracker into a card reader; Templates sets up all four loops in one go |
+| File | Projects: 32 slots. New starts a clean project (loops, effects, modulators, step locks, scenes and song all go; what's saved on the card stays); Samples opens the browser; USB turns the Tracker into a card reader; Templates sets up all four loops in one go |
 | Config | System: card test, memory, shortcuts to MIDI and Input, the way back to the tracker firmware |
 
 S.Load is the sample browser (below). Every key on the panel has a job, and no key answers with "later".
@@ -414,7 +414,9 @@ The copy lands on exactly the frames it's a copy of. The engine writes a resampl
 
 **Name** on the Projects page names the project that's open, and **Name** on the loop editor (S.Edit, key 5) names the selected loop. Either opens a keyboard on the pads: four rows of twelve, drawn on screen as it lies under your hands, the way the tracker firmware does it. The bottom row ends with Space, Delete, abc and OK; the encoder rubs out or repeats the last letter.
 
-A project's name is the second line of its `project.txt`, so the Projects page can show every slot's name by reading the first few bytes of each file. A loop's name is a label on the corner of its waveform on the Loops page. Old projects have no names and load as before.
+A project's name is the second line of its `project.txt`, so the Projects page can show every slot's name by reading the first few bytes of each file. A loop's name is a label on the corner of its waveform on the Loops page, and the loop editor's top bar says which loop it's editing. Old projects have no names and load as before.
+
+A loop loaded from the browser names itself after the file (`Break 120.wav` becomes "Break 120"), because that's what I'd have typed anyway. Copy takes the name along, and Clear takes it away with the audio.
 
 ## Song: Song pressed twice
 
@@ -469,6 +471,10 @@ A scene is everything about the four tracks except their audio: which loops play
 - A key on an empty slot stores what's happening now. A key on a stored scene launches it **at the next bar line** (straight away if the transport is stopped). Shift + key stores over it. Delete empties the last one touched.
 - The page shows each scene as a column: a square per track (filled plays, hollow is stopped, grey is muted), the chain devices that are doing something, and marks where the steps have locks.
 
+- **Morph**: the encoder on this page sets how long a launched scene takes to arrive: off, 1, 2, 4 or 8 bars. With it on, the scene still starts on the bar line, and the mutes, play states, step locks and every *choice* (which effect, filter mode, direction, sync) change right there. The knobs that are amounts (cutoffs, mixes, sends, levels, the tape speed) glide from where they are to where the scene has them, over those bars. Turn one of them by hand on the way and it's yours: the glide lets go of it. Morph is saved with the project, and the Song page's scenes morph the same way.
+
+Why it works like that: a scene used to be a hard cut, which is right for a drop and wrong for a build. Gliding everything isn't possible (there's no halfway between Filter and Drive), so the rule is "amounts glide, choices switch". The glide is computed once per audio block for the knobs that differ and costs nothing when no morph is running.
+
 That's how four loops become a song: the verse is one scene, the breakdown is the same loops with two stopped, a filter closed and a reversed step.
 
 ## Long loops
@@ -481,6 +487,14 @@ The Tracker has 16 MB of loop memory: about 83 seconds of stereo shared by four 
 - The longest loop is 6 min 20 s per track (the size of the chunk table).
 
 What it costs: a jump (pad strip, slice) to audio that's on the card plays a short gap until it's fetched, and grains only see the part of a long loop that's in memory. A note lock on a long loop can do the same thing: at +24 the head covers four steps' worth of tape in one, and can outrun the read-ahead. The System page counts gaps. How well this holds up with four long tracks depends on the card's real speed, which is exactly what the card test is for.
+
+## Recording the output: Shift + Rec
+
+Shift + Rec records everything that comes out of the Tracker (the loops, their effects, the echo and reverb, the input if Monitor is on, but not the metronome, which stays in your ears and out of the file) to a stereo 16-bit WAV in `/Looper/Recordings`. The file is named after the project and numbered: `DUSK 01.wav`, `DUSK 02.wav`; a project with no name gives `Take 01.wav`. While it runs, the top bar shows a red **REC** and the time. Shift + Rec again stops it and says where it went. It also stops by itself before the card is handed to USB and before power-off, so the file is always closed properly.
+
+How it works, and why: the audio interrupt may not touch the card, so the engine copies each finished block into a ring (65,536 frames, about a second and a half) and the main loop empties the ring into the file between its other jobs. If the card stalls for longer than the ring holds, blocks are dropped and counted rather than overwritten, and the message at the end says so. The WAV header is written with a length of zero and patched when the take is closed.
+
+What it costs: the ring is 256 KB taken from loop memory, about a second and a half off the total, whether or not you ever record. I think that's the right trade: without it the only way to keep a performance was a cable into another recorder.
 
 ## Projects
 

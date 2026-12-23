@@ -444,6 +444,7 @@ enum Global : uint8_t
     kMidiTransportIn,    // Start, Continue and Stop coming in run the transport
     kMidiNotesIn,        // notes work the loops, program changes launch scenes
     kMidiChannel,        // 0 = any channel, else 1..16, for the notes and program changes
+    kSceneMorph, // how long a launched scene takes to arrive: 0 at once, else 1, 2, 4, 8 bars
     kGlobalCount
 };
 
@@ -483,6 +484,7 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Transport", 1, 0, 1 },
     { "Notes in", 1, 0, 1 },
     { "Channel", 0, 0, 16 },
+    { "Morph", 0, 0, 4 },
 };
 
 // -- step locks --------------------------------------------------------------------------------

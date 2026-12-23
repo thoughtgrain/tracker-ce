@@ -69,6 +69,7 @@ class ScenePage final : public Page
     bool key(Ui&, int index, bool down) override;
     bool strip(Ui&, int track, int step, bool down) override;
     bool padHelp(Ui&, int row, bool shifted, char what[48], char names[8][12]) override;
+    bool encoder(Ui&, int delta) override;
 
     bool button(Ui&, Button, bool down) override;
     void draw(Ui&) override;

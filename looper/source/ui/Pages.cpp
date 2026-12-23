@@ -210,10 +210,17 @@ bool HomePage::clearPressed(Ui& ui, int track, bool all)
     if (clearArmed_ == want && ui.nowMs - clearArmedMs_ < 2000)
     {
         clearArmed_ = -1;
+        // A cleared loop gives its name up with its audio.
         if (all)
+        {
             ui.engine->post(Engine::kClearAll);
+            memset(ui.loopName, 0, sizeof(ui.loopName));
+        }
         else
+        {
             ui.engine->post(Engine::kClear, (uint8_t)track);
+            ui.loopName[track][0] = 0;
+        }
         ui.say(all ? "All loops cleared" : "Loop cleared");
         return true;
     }
@@ -1347,7 +1354,7 @@ void ChainPage::draw(Ui& ui)
             formatParam(id, i, text, sizeof(text));
             g.colour(i == value ? colour::kWhite : colour::kText);
             // A word wider than the column ("Resonator") goes a size down, not off the edge.
-            const bool wide = g.textWidth(kFontLight17, text) > 82;
+            const bool wide = g.textWidth(kFontLight17, text) > 76;
             g.text(wide ? kFontRegular14 : kFontLight17,
                    x + 13,
                    top + (wide ? 11 : 9) + (i - first) * 27,

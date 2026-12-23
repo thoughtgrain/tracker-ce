@@ -122,6 +122,8 @@ class Engine
         kGrainPin,    // track, a = the eighth of the loop grains are taken from, or -1: the head
         kGrainFreeze, // track, a = 1: grains stay where the head is now (a live track stops
                       // taking in sound); 0: they follow it again
+        kNewProject,  // every loop cleared and every knob, modulator, lock and scene back to how it
+                      // starts
     };
 
     // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
@@ -145,6 +147,17 @@ class Engine
     uint32_t queueRoom() const { return kQueue - (queueWrite_.load() - queueRead_.load()); }
     // Main loop, every pass. True while there is still background work to do.
     bool service();
+
+    // -- recording the output (the interrupt writes, the main loop takes it to the card) ------
+    // A ring of what was just sent to the output, a second and a half long: a card that
+    // stalls for longer than that leaves a gap, which is counted.
+    static constexpr uint32_t kCaptureFrames = 65536;
+    void captureStart();
+    void captureStop() { captureOn_.store(false); }
+    // Frames of stereo copied to `dest`, oldest first; 0 when there is nothing waiting.
+    uint32_t captureTake(int16_t* dest, uint32_t most);
+    // Blocks that found the ring full since captureStart().
+    uint32_t captureLost() const { return captureLost_.load(); }
 
     // -- auditioning a file (main loop writes, the interrupt plays) ---------------------------
     // A ring the sample browser fills from the card and the output plays straight, after the
@@ -428,6 +441,15 @@ class Engine
     float spaceFast_[Space::kFastFloats];
 
     int16_t* preview_ = nullptr;
+    // A scene on its way in: the knobs that glide, where each started, and how far along.
+    void morphStep();
+    uint8_t morphFrom_[kTracks][kParamCount] = {};
+    bool morphing_[kTracks][kParamCount] = {};
+    uint32_t morphLeft_ = 0, morphTotal_ = 0;
+    uint8_t morphScene_ = 0;
+    int16_t* capture_ = nullptr;
+    std::atomic<uint32_t> captureWrite_{ 0 }, captureRead_{ 0 }, captureLost_{ 0 };
+    std::atomic<bool> captureOn_{ false };
     std::atomic<uint32_t> previewWrite_{ 0 }, previewRead_{ 0 };
     std::atomic<bool> previewDrop_{ false };
 

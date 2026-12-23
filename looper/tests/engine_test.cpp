@@ -1363,6 +1363,142 @@ void testRing()
 }
 
 // The Grain page's Play grains: a pad holds a loop's cloud to an eighth of the loop.
+// The output recorder's ring: what is taken from it is what was sent to the output, in order.
+void testMorph()
+{
+    printf("morph: a scene's knobs glide in, its choices land on the one\n");
+    const std::vector<int16_t> source = lockSource();
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kTransport);
+    rig.run(10);
+    const Engine& e = *rig.engine;
+
+    rig.press(Engine::kSceneStore, 0, 0); // scene 1: open filter, low-pass, playing
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 20);
+    rig.press(Engine::kSetParam, 0, kFilterMode, 2);
+    rig.press(Engine::kMute, 0);
+    rig.press(Engine::kSceneStore, 0, 1); // scene 2: closed, high-pass, muted
+    rig.press(Engine::kSetGlobal, 0, kSceneMorph, 1);
+    rig.press(Engine::kSceneLaunch, 0, 0);
+    int waited = 0;
+    while (e.view().scene.load() != 0 && waited < 900)
+    {
+        rig.run(1);
+        waited++;
+    }
+    CHECK(waited < 900);
+    // On the bar line: the mode and the mute are scene 1's, the cutoff has only set off.
+    CHECK(e.param(0, kFilterMode) == 0 && !e.track(0).muted.load());
+    CHECK(e.param(0, kFilterCutoff) < 30);
+    int last = e.param(0, kFilterCutoff);
+    bool rising = true;
+    for (int n = 0; n < 30; n++)
+    {
+        rig.run(10);
+        const int now = e.param(0, kFilterCutoff);
+        rising = rising && now >= last;
+        last = now;
+    }
+    CHECK(rising && last > 30 && last < 100);
+    rig.run(900);
+    CHECK(e.param(0, kFilterCutoff) == 100);
+
+    // A knob turned by hand on the way is left where the hand put it.
+    rig.press(Engine::kSceneLaunch, 0, 1);
+    waited = 0;
+    while (e.view().scene.load() != 1 && waited < 900)
+    {
+        rig.run(1);
+        waited++;
+    }
+    rig.run(20);
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 77);
+    rig.run(900);
+    CHECK(e.param(0, kFilterCutoff) == 77 && e.param(0, kFilterMode) == 2);
+
+    // Stopped, there's no bar to glide over: the scene is in at once.
+    rig.press(Engine::kTransport);
+    rig.press(Engine::kSceneLaunch, 0, 0);
+    rig.run(2);
+    CHECK(e.param(0, kFilterCutoff) == 100);
+
+    // New: the loops, knobs, locks, modulators and scenes all go.
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 33);
+    rig.press(Engine::kSetStep, 0, 3 * kLanes + kLaneNote, noteWord(-5));
+    rig.press(Engine::kSetMod, 0, kFilterCutoff, 40);
+    rig.press(Engine::kNewProject);
+    rig.run(2);
+    CHECK(rig.state(0) == TrackState::kEmpty);
+    CHECK(e.param(0, kFilterCutoff) == kParams[kFilterCutoff].def);
+    CHECK(e.step(0, 3, kLaneNote) == 0 && e.mod(0, 0, kFilterCutoff) == 0);
+    CHECK(e.scene(0).used.load() == 0 && e.scene(1).used.load() == 0);
+    CHECK(e.view().scene.load() == kNoScene);
+}
+
+void testCapture()
+{
+    Rig rig;
+    rig.hz = 300.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(200);
+    rig.press(Engine::kRecord, 0);
+    rig.run(4);
+    rig.engine->captureStart();
+    rig.keep = true;
+    std::vector<int16_t> taken;
+    std::vector<int16_t> slice(2 * 1000);
+    for (int pass = 0; pass < 40; pass++)
+    {
+        rig.run(7);
+        // Odd sizes, so a take ends in the middle of a block and across the ring's end.
+        for (;;)
+        {
+            const uint32_t got = rig.engine->captureTake(slice.data(), 1000);
+            taken.insert(taken.end(), slice.begin(), slice.begin() + 2 * got);
+            if (got < 1000)
+                break;
+        }
+    }
+    CHECK(taken.size() == rig.out.size());
+    CHECK(taken == rig.out);
+    CHECK(rig.engine->captureLost() == 0);
+    // Left alone for longer than the ring, blocks are dropped and counted, not overwritten.
+    rig.run((int)(Engine::kCaptureFrames / 128) + 20);
+    CHECK(rig.engine->captureLost() == 20);
+    rig.engine->captureStop();
+    rig.run(4);
+    uint32_t left = 0;
+    for (;;)
+    {
+        const uint32_t got = rig.engine->captureTake(slice.data(), 1000);
+        left += got;
+        if (got == 0)
+            break;
+    }
+    CHECK(left == Engine::kCaptureFrames);
+
+    // The metronome is heard and not recorded: with the click on and nothing else sounding,
+    // the output has it and the take is silence.
+    Rig quiet;
+    quiet.hz = 0.0;
+    quiet.press(Engine::kSetGlobal, 0, kMetronome, 1);
+    quiet.press(Engine::kSetGlobal, 0, kMonitor, 0);
+    quiet.press(Engine::kRecord, 0);
+    quiet.engine->captureStart();
+    quiet.keep = true;
+    quiet.run(400);
+    int heard = 0, kept = 0;
+    for (int16_t v : quiet.out)
+        heard = std::max(heard, std::abs((int)v));
+    std::vector<int16_t> all(2 * 400 * 128);
+    const uint32_t frames = quiet.engine->captureTake(all.data(), 400 * 128);
+    for (uint32_t n = 0; n < 2 * frames; n++)
+        kept = std::max(kept, std::abs((int)all[n]));
+    CHECK(frames == 400u * 128u);
+    CHECK(heard > 1000 && kept == 0);
+}
+
 void testGrainPin()
 {
     printf("grains: held to a place in the loop\n");
@@ -1975,6 +2111,8 @@ int main()
     testMod();
     testRing();
     testGrains();
+    testCapture();
+    testMorph();
     testGrainPin();
     testColor();
     testEchoAndMotion();

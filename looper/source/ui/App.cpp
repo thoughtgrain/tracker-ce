@@ -60,8 +60,11 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
       browse + ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u);
     const uint32_t scratchBytes = ((Gfx::kScratchBytes + 3) & ~3u) +
                                   ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u) +
-                                  Project::kTextBytes;
+                                  Project::kTextBytes + Recorder::kWorkBytes;
     engine_.init(memory + scratchBytes, bytes - scratchBytes);
+    recorder_.init(&ui_,
+                   platform->getFileSystem(),
+                   reinterpret_cast<int16_t*>(projectText + Project::kTextBytes));
 
     gfx_.init(platform->getDisplayDriver(), platform->getTimer(), scratch);
     home_.init(scratch);
@@ -291,6 +294,7 @@ void App::usbStart()
             return;
         }
     }
+    recorder_.stop();
     pager_.setStore(nullptr);
     pager_.forgetCard();
     for (int t = 0; t < kTracks; t++)
@@ -351,9 +355,11 @@ void App::update()
     if (powerHeldMs_ != 0 && ui_.nowMs - powerHeldMs_ >= 1500)
     {
         powerHeldMs_ = 0;
+        recorder_.stop(); // the file is closed with its length in it
         ui_.platform->setPowerMode(false);
     }
     pager_.update(ui_.nowMs);
+    recorder_.update();
     if (ui_.go == Ui::kGoUsb || ui_.go == Ui::kGoUsbEnd)
     {
         if (ui_.go == Ui::kGoUsb)
@@ -571,7 +577,13 @@ void App::handleButton(Button button, bool down)
         case kBtnFile: show(&file_); break;
         case kBtnConfig: show(&system_); break;
 
-        case kBtnRec: home_.recordPressed(ui_, ui_.track); break;
+        case kBtnRec:
+            // Shift + Rec records what comes out, to the card.
+            if (ui_.shift)
+                recorder_.toggle();
+            else
+                home_.recordPressed(ui_, ui_.track);
+            break;
         case kBtnPlay:
             if (ui_.shift)
                 ui_.setGlobal(kMetronome, ui_.globals[kMetronome] ? 0 : 1);
@@ -705,6 +717,13 @@ void App::drawTopBar()
     char text[32];
     gfx_.colour(colour::kWhite);
     gfx_.text(kFontBold17, 16, 3, page_->title());
+    if (page_ == &edit_)
+    {
+        // Which loop the editor is on, by number and by name.
+        snprintf(text, sizeof(text), "Loop %d  %s", ui_.track + 1, ui_.loopName[ui_.track]);
+        gfx_.colour(colour::kMid);
+        gfx_.text(kFontRegular14, 90, 6, text);
+    }
     if (page_ == &home_ && ui_.projectName[0] != 0)
     {
         gfx_.colour(colour::kMid);
@@ -730,6 +749,19 @@ void App::drawTopBar()
                 gfx_.colour(running && b == beat ? colour::kWhite : colour::kDim);
                 gfx_.rect(360 + (int)b * 22, 9, 14, 10);
             }
+        }
+        if (recorder_.on())
+        {
+            // The output is going to the card: a red mark and how long for.
+            const uint32_t seconds = recorder_.seconds();
+            snprintf(text,
+                     sizeof(text),
+                     "REC %u:%02u",
+                     (unsigned)(seconds / 60),
+                     (unsigned)(seconds % 60));
+            gfx_.colour(colour::kRed);
+            gfx_.rect(256, 9, 10, 10);
+            gfx_.text(kFontRegular14, 272, 6, text);
         }
         if (!running)
         {

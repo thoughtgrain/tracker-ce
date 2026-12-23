@@ -635,6 +635,7 @@ bool Project::copyTrack(int from)
     phase_ = kCopyWaitReserve;
     waitUntilMs_ = ui_->nowMs + 1500;
     snprintf(status_, sizeof(status_), "Copying to loop %d", to + 1);
+    memcpy(ui_->loopName[to], ui_->loopName[from], sizeof(ui_->loopName[0]));
     return true;
 }
 
@@ -679,6 +680,19 @@ bool Project::importSample(const char* path, int track, bool wholeBars)
         return false;
     }
     Engine& engine = *ui_->engine;
+    // The loop takes the file's name, as far as a loop's name goes: it's what you'd have
+    // typed. (Rename it on the Edit page.)
+    {
+        const char* stem = strrchr(path, '/');
+        stem = stem != nullptr ? stem + 1 : path;
+        char* name = ui_->loopName[track];
+        int n = 0;
+        for (; n < Ui::kLoopName && stem[n] != 0 && stem[n] != '.'; n++)
+            name[n] = stem[n];
+        while (n > 0 && name[n - 1] == ' ')
+            n--;
+        name[n] = 0;
+    }
     importing_ = true;
     track_ = track;
     total_ = importLength(sample_->info().frames, track, wholeBars);

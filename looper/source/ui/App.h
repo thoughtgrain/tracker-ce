@@ -15,6 +15,7 @@
 #include "NamePage.h"
 #include "Pages.h"
 #include "Project.h"
+#include "Recorder.h"
 #include "SongPage.h"
 #include "StepPages.h"
 #include "SystemPages.h"
@@ -95,6 +96,7 @@ class App
     NamePage name_;
     bool legendOff_ = false; // Shift was used with a control in this hold
     SongPage song_;
+    Recorder recorder_;
     UserPresets userPresets_;
     Page* nameFrom_ = nullptr;
     Page* page_ = nullptr;

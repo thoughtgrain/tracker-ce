@@ -52,9 +52,58 @@ static uint32_t modBytes()
     return (perform::ModModule::kInfo.scratchBytes + 3u) & ~3u;
 }
 
+void Engine::captureStart()
+{
+    captureOn_.store(false);
+    captureRead_.store(captureWrite_.load());
+    captureLost_.store(0);
+    captureOn_.store(true);
+}
+
+uint32_t Engine::captureTake(int16_t* dest, uint32_t most)
+{
+    const uint32_t from = captureRead_.load(std::memory_order_relaxed);
+    uint32_t have = captureWrite_.load(std::memory_order_acquire) - from;
+    if (have > most)
+        have = most;
+    for (uint32_t i = 0; i < have; i++)
+    {
+        const int16_t* frame = capture_ + 2 * ((from + i) & (kCaptureFrames - 1));
+        dest[2 * i] = frame[0];
+        dest[2 * i + 1] = frame[1];
+    }
+    captureRead_.store(from + have, std::memory_order_release);
+    return have;
+}
+
+// One block of a scene's glide: every knob that's on its way moves to where it should be by
+// now. Runs only while a morph is in progress.
+void Engine::morphStep()
+{
+    morphLeft_ = morphLeft_ > (uint32_t)kBlock ? morphLeft_ - kBlock : 0;
+    const float along = 1.0f - (float)morphLeft_ / (float)morphTotal_;
+    const Scene& scene = scenes_[morphScene_];
+    for (int i = 0; i < kTracks; i++)
+    {
+        for (int p = 0; p < kParamCount; p++)
+        {
+            if (!morphing_[i][p])
+                continue;
+            const float from = (float)morphFrom_[i][p];
+            const float to = (float)scene.params[i][p].load(std::memory_order_relaxed);
+            params_[i][p].store((uint8_t)(from + (to - from) * along + 0.5f),
+                                std::memory_order_relaxed);
+        }
+    }
+    // The screen's copy of the knobs follows a few times a second, and once more at the end.
+    if (morphLeft_ == 0 || (morphLeft_ / kBlock) % 32 == 0)
+        view_.settingsSerial.fetch_add(1);
+}
+
 uint32_t Engine::reservedBytes()
 {
-    return kTracks * kPeakCells + kEchoBytes + kSpaceBytes + modBytes() + kPreviewFrames * 4;
+    return kTracks * kPeakCells + kEchoBytes + kSpaceBytes + modBytes() + kPreviewFrames * 4 +
+           kCaptureFrames * 4;
 }
 
 void Engine::init(uint8_t* memory, uint32_t bytes)
@@ -89,6 +138,9 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
     previewWrite_.store(0);
     previewRead_.store(0);
     previewDrop_.store(false);
+    capture_ = reinterpret_cast<int16_t*>(next);
+    next += kCaptureFrames * 4;
+    captureOn_.store(false);
     pool_.init(next, bytes - reservedBytes());
 
     for (int i = 0; i < kTracks; i++)
@@ -329,6 +381,29 @@ void Engine::handle(const Message& m)
             clear(i);
         return;
     }
+    if (m.command == kNewProject)
+    {
+        for (int i = 0; i < kTracks; i++)
+        {
+            clear(i);
+            for (int p = 0; p < kParamCount; p++)
+            {
+                params_[i][p].store(kParams[p].def, std::memory_order_relaxed);
+                morphing_[i][p] = false;
+                for (int slot = 0; slot < kModSlots; slot++)
+                    mods_[i][slot][p].store(0, std::memory_order_relaxed);
+            }
+            for (int n = 0; n < kSteps * kLanes; n++)
+                steps_[i][n / kLanes][n % kLanes].store(0, std::memory_order_relaxed);
+        }
+        for (int k = 0; k < kScenes; k++)
+            scenes_[k].used.store(0);
+        pendingScene_ = kNoScene;
+        morphLeft_ = 0;
+        view_.scene.store(kNoScene);
+        view_.settingsSerial.fetch_add(1);
+        return;
+    }
     if (m.command == kSceneStore || m.command == kSceneLaunch || m.command == kSceneClear)
     {
         if (m.a < 0 || m.a >= kScenes)
@@ -487,6 +562,8 @@ void Engine::handle(const Message& m)
             {
                 const int32_t max = kParams[m.a].max;
                 params_[m.track][m.a].store((uint8_t)(m.b < 0 ? 0 : (m.b > max ? max : m.b)));
+                // A knob turned by hand while a scene is gliding in is the hand's from then on.
+                morphing_[m.track][m.a] = false;
             }
             break;
         case kGrainFreeze:
@@ -1113,12 +1190,28 @@ void Engine::readStep(int index)
 void Engine::applyScene(int index)
 {
     const Scene& scene = scenes_[index];
+    // Morph needs a bar to count in: with nothing running the scene is in at once.
+    const int bars = globals_[kSceneMorph].load();
+    const uint32_t morph =
+      bars > 0 && running_ && barFrames_ != 0 ? barFrames_ << (bars > 4 ? 3 : bars - 1) : 0;
+    morphLeft_ = morphTotal_ = morph;
+    morphScene_ = (uint8_t)index;
     for (int i = 0; i < kTracks; i++)
     {
         Track& t = tracks_[i];
         for (int p = 0; p < kParamCount; p++)
-            params_[i][p].store(scene.params[i][p].load(std::memory_order_relaxed),
-                                std::memory_order_relaxed);
+        {
+            const uint8_t to = scene.params[i][p].load(std::memory_order_relaxed);
+            const uint8_t from = params_[i][p].load(std::memory_order_relaxed);
+            // With Morph on, the knobs that are amounts glide to the scene's values over
+            // its bars. What is a choice (an effect, a mode, a direction) changes on the one.
+            const bool glides =
+              morph != 0 && from != to && (kParams[p].max == 100 || p == kTapeSpeed);
+            morphing_[i][p] = glides;
+            morphFrom_[i][p] = from;
+            if (!glides)
+                params_[i][p].store(to, std::memory_order_relaxed);
+        }
         for (int n = 0; n < kSteps * kLanes; n++)
             steps_[i][n / kLanes][n % kLanes].store(scene.steps[i][n / kLanes][n % kLanes].load());
         const uint8_t flags = scene.flags[i].load();
@@ -1925,6 +2018,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         applyScene(pendingScene_);
         pendingScene_ = kNoScene;
     }
+    if (morphLeft_ != 0)
+        morphStep();
 
     float inL[kBlock], inR[kBlock];
     // Up to 50 the Input knob turns the input down here. Above 50 it's unity here and the
@@ -2583,7 +2678,20 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         }
         monitorGain_ = wantMonitor;
     }
-    click(outL, outR);
+    // The metronome is for the player, not the recording: while the output is being
+    // recorded the click is kept apart and added after the recorder has had its copy.
+    const bool capturing = captureOn_.load(std::memory_order_relaxed);
+    float clickL[kBlock], clickR[kBlock];
+    if (capturing)
+    {
+        for (int i = 0; i < kBlock; i++)
+            clickL[i] = clickR[i] = 0.0f;
+        click(clickL, clickR);
+    }
+    else
+    {
+        click(outL, outR);
+    }
 
     // A file being auditioned from the sample browser.
     if (previewDrop_.load(std::memory_order_relaxed))
@@ -2611,11 +2719,35 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     int outputPeak = 0;
     for (int i = 0; i < kBlock; i++)
     {
-        left[i] = (int16_t)(outputClip(outL[i] * master) * 32767.0f);
-        right[i] = (int16_t)(outputClip(outR[i] * master) * 32767.0f);
+        left[i] =
+          (int16_t)(outputClip((outL[i] + (capturing ? clickL[i] : 0.0f)) * master) * 32767.0f);
+        right[i] =
+          (int16_t)(outputClip((outR[i] + (capturing ? clickR[i] : 0.0f)) * master) * 32767.0f);
         const int a = left[i] < 0 ? -left[i] : left[i];
         if (a > outputPeak)
             outputPeak = a;
+    }
+
+    if (capturing)
+    {
+        // What was just made, for the recorder. A full ring means the card has stalled for
+        // longer than the ring is: the block is left out and counted, never waited for.
+        const uint32_t at = captureWrite_.load(std::memory_order_relaxed);
+        if (kCaptureFrames - (at - captureRead_.load(std::memory_order_acquire)) < (uint32_t)kBlock)
+        {
+            captureLost_.store(captureLost_.load(std::memory_order_relaxed) + 1,
+                               std::memory_order_relaxed);
+        }
+        else
+        {
+            for (int i = 0; i < kBlock; i++)
+            {
+                int16_t* frame = capture_ + 2 * ((at + (uint32_t)i) & (kCaptureFrames - 1));
+                frame[0] = (int16_t)(outputClip(outL[i] * master) * 32767.0f);
+                frame[1] = (int16_t)(outputClip(outR[i] * master) * 32767.0f);
+            }
+            captureWrite_.store(at + kBlock, std::memory_order_release);
+        }
     }
 
     if (running_)

@@ -51,11 +51,17 @@ bool FilePage::key(Ui& ui, int index, bool down)
         // A clean start: every loop cleared. What's saved on the card stays there.
         if (confirm(ui, 4, "Press again: New clears every loop"))
         {
-            ui.engine->post(Engine::kClearAll);
+            // New is a new project, not only empty loops: the effects, modulators, step
+            // locks, scenes and song of the last one go too. (They used to stay, so the next
+            // thing recorded came out through the old project's chain.) One command, because
+            // a knob at a time would be several hundred of them through a queue of 64.
+            ui.engine->post(Engine::kNewProject);
             ui.projectName[0] = 0;
             for (int t = 0; t < kTracks; t++)
                 ui.loopName[t][0] = 0;
-            ui.say("All loops cleared");
+            memset(ui.song, 0, sizeof(ui.song));
+            memset(ui.songBars, 0, sizeof(ui.songBars));
+            ui.say("New project: loops, effects, scenes and song cleared");
         }
         return true;
     }

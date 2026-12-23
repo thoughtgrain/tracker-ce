@@ -288,7 +288,7 @@ void SongPage::draw(Ui& ui)
     snprintf(text, sizeof(text), "%d rows, %d bars", rows, bars);
     g.colour(colour::kMid);
     g.text(kFontRegular14, x, kBodyTop + 44, text);
-    static const char* const kHow[] = { "Pads 5-12",       "  write scenes",
+    static const char* const kHow[] = { "Scene pads",      "  write the rows",
                                         "Encoder",         "  bars for the row",
                                         "Shift + encoder", "  the row's scene",
                                         "Up / Down",       "  move along the list" };
