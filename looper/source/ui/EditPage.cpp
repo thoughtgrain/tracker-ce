@@ -251,3 +251,16 @@ void EditPage::leds(Ui& ui, uint8_t level[kTracks][8])
     }
 }
 } // namespace looper
+
+namespace looper
+{
+bool EditPage::padHelp(Ui&, bool shifted, char what[48], char names[8][12])
+{
+    if (shifted)
+        return false;
+    snprintf(what, 48, "Pads 5-12: put the chosen point on that eighth");
+    for (int n = 0; n < 8; n++)
+        snprintf(names[n], 12, "%d/8", n);
+    return true;
+}
+} // namespace looper

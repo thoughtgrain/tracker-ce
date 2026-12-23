@@ -70,6 +70,7 @@ struct Ui
     Platform* platform = nullptr;
     int track = 0;
     bool shift = false;
+    uint32_t shiftMs = 0; // when Shift went down
     uint32_t nowMs = 0;
 
     uint8_t params[kTracks][kParamCount];
@@ -179,6 +180,13 @@ class Page
     // value, and the page draws no lower than y = 424.
     virtual bool values(Ui&, char[8][14]) { return false; }
     virtual void leds(Ui&, uint8_t level[kTracks][8]) = 0;
+    // What pads 5-12 of a row do on this page right now, for the legend Shift brings up:
+    // a line saying what they are and a word for each. `shifted` asks for what they do
+    // with Shift held. False if they do nothing special that way.
+    virtual bool padHelp(Ui&, bool /*shifted*/, char /*what*/[48], char /*names*/[8][12])
+    {
+        return false;
+    }
 };
 
 } // namespace looper

@@ -55,6 +55,7 @@ class App
     void drawFrame();
     void drawTopBar();
     void drawLabels();
+    void drawPadLegend();
     void updateLeds();
 
     Engine engine_;

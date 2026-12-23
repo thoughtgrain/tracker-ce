@@ -149,6 +149,19 @@ bool TemplatePage::strip(Ui&, int, int step, bool down)
     return true;
 }
 
+bool TemplatePage::padHelp(Ui&, bool shifted, char what[48], char names[8][12])
+{
+    if (shifted)
+        return false;
+    snprintf(what, 48, "Pads 5-12: choose a template");
+    static const char* const kShort[] = {
+        "Four", "Dub", "Radio", "Bus", "Worn", "Drones", "Chopper"
+    };
+    for (int n = 0; n < kTemplateCount && n < 8; n++)
+        snprintf(names[n], 12, "%s", kShort[n]);
+    return true;
+}
+
 void TemplatePage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;

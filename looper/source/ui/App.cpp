@@ -389,7 +389,10 @@ void App::update()
         if (kind == kButtonDown || kind == kButtonUp)
         {
             if (index == kBtnShift)
+            {
                 ui_.shift = down;
+                ui_.shiftMs = ui_.nowMs;
+            }
             else if (busy)
                 ;
             else if (index < kButtonCount)
@@ -704,6 +707,54 @@ void App::drawTopBar()
     gfx_.rect(0, kTopBar - 1, Gfx::kWidth, 1);
 }
 
+// One row of the grid, drawn as its twelve pads with a word on each: what the pads do on
+// this page, and under it what they do with Shift. Every row of pads is the same, for its loop.
+void App::drawPadLegend()
+{
+    char what[2][48], names[2][8][12];
+    memset(what, 0, sizeof(what));
+    memset(names, 0, sizeof(names));
+    bool has[2];
+    for (int shifted = 0; shifted < 2; shifted++)
+        has[shifted] = page_->padHelp(ui_, shifted != 0, what[shifted], names[shifted]);
+    uint8_t whole[kTracks][12];
+    if (page_->padLeds(ui_, whole))
+        return; // a page that takes the whole grid draws its own pads (Perform)
+    if (!has[0])
+    {
+        has[0] = true;
+        snprintf(what[0], sizeof(what[0]), "Pads 5-12: jump to that eighth of the loop");
+        for (int n = 0; n < 8; n++)
+            snprintf(names[0][n], sizeof(names[0][n]), "%d/8", n + 1);
+    }
+    const int rows = has[1] ? 2 : 1;
+    constexpr int kCell = 64, kLeft = 16, kTall = 30;
+    const int height = 14 + rows * (kTall + 24), top = 426 - height;
+    gfx_.colour(colour::kBlack);
+    gfx_.rect(0, top - 6, Gfx::kWidth, height + 6);
+    gfx_.colour(colour::kWhite);
+    gfx_.rect(0, top - 6, Gfx::kWidth, 1);
+    static const char* const kFixed[4] = { "Rec", "Play", "Mute", "Undo" };
+    for (int r = 0; r < rows; r++)
+    {
+        const int y = top + 4 + r * (kTall + 24);
+        gfx_.colour(colour::kLabel);
+        gfx_.text(kFontRegular12, kLeft, y, r == 0 ? "Each row is a loop" : "With Shift");
+        gfx_.colour(colour::kWhite);
+        gfx_.text(kFontRegular12, kLeft + 4 * kCell, y, what[r]);
+        for (int c = 0; c < 12; c++)
+        {
+            const char* word = c < 4 ? (r == 0 ? kFixed[c] : "") : names[r][c - 4];
+            if (word[0] == 0)
+                continue;
+            gfx_.colour(c < 4 ? colour::kPanel : colour::kDim);
+            gfx_.rect(kLeft + c * kCell, y + 16, kCell - 4, kTall);
+            gfx_.colour(c < 4 ? colour::kText : colour::kWhite);
+            gfx_.text(kFontRegular12, kLeft + c * kCell + (kCell - 4) / 2, y + 24, word, kCentre);
+        }
+    }
+}
+
 void App::drawLabels()
 {
     char text[8][14], value[8][14];
@@ -767,6 +818,9 @@ void App::drawFrame()
     {
         page_->draw(ui_);
         drawLabels();
+        // Shift held a moment: the pad legend. (A quick Shift + something never shows it.)
+        if (ui_.shift && ui_.nowMs - ui_.shiftMs > 350)
+            drawPadLegend();
     }
     gfx_.end();
 }

@@ -184,9 +184,38 @@ void FilePage::labels(Ui& ui, char text[8][14], bool lit[8])
     copyLabel(text[6], "Templates");
 }
 
-void FilePage::leds(Ui& ui, uint8_t level[kTracks][8])
+// The 32 slots are drawn eight to a row, four rows: the same shape as pads 5-12 of the grid.
+bool FilePage::strip(Ui&, int track, int step, bool down)
 {
-    loopLeds(ui, level);
+    if (down)
+    {
+        slot_ = track * 8 + step;
+        armed_ = 0;
+    }
+    return true;
+}
+bool FilePage::padHelp(Ui&, bool shifted, char what[48], char names[8][12])
+{
+    if (shifted)
+        return false;
+    snprintf(what, 48, "Pads 5-12, all four rows: the 32 slots");
+    for (int n = 0; n < 8; n++)
+        snprintf(names[n], 12, "%02d", (slot_ / 8) * 8 + n + 1);
+    return true;
+}
+void FilePage::leds(Ui&, uint8_t level[kTracks][8])
+{
+    for (int t = 0; t < kTracks; t++)
+    {
+        for (int s = 0; s < 8; s++)
+        {
+            const int slot = t * 8 + s;
+            level[t][s] = slot == slot_ ? led::kBright
+                                        : (slot == project_->current()
+                                             ? led::kLit
+                                             : (project_->used(slot) ? led::kDim : led::kOff));
+        }
+    }
 }
 
 // -- USB ---------------------------------------------------------------------------------------

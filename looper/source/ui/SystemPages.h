@@ -15,6 +15,9 @@ class FilePage final : public Page
     const char* title() const override { return "Projects"; }
     void enter(Ui&) override;
     bool key(Ui&, int index, bool down) override;
+    bool strip(Ui&, int track, int step, bool down) override;
+    bool padHelp(Ui&, bool shifted, char what[48], char names[8][12]) override;
+
     bool button(Ui&, Button, bool down) override;
     bool encoder(Ui&, int delta) override;
     void draw(Ui&) override;

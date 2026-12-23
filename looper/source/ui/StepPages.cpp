@@ -684,9 +684,35 @@ void ScenePage::labels(Ui& ui, char text[8][14], bool lit[8])
     }
 }
 
+// The pads are the scenes too, on every row: the hands are already there.
+bool ScenePage::strip(Ui& ui, int, int step, bool down)
+{
+    return key(ui, step, down);
+}
+bool ScenePage::padHelp(Ui& ui, bool shifted, char what[48], char names[8][12])
+{
+    snprintf(what,
+             48,
+             shifted ? "Shift + pads 5-12: store what plays now"
+                     : "Pads 5-12: scenes, at the bar line");
+    for (int n = 0; n < kScenes && n < 8; n++)
+    {
+        const bool used = ui.engine->scene(n).used.load() != 0;
+        snprintf(names[n], 12, shifted || !used ? "Store %d" : "Scene %d", n + 1);
+    }
+    return true;
+}
 void ScenePage::leds(Ui& ui, uint8_t level[kTracks][8])
 {
-    loopLeds(ui, level);
+    const int current = ui.engine->view().scene.load();
+    for (int t = 0; t < kTracks; t++)
+    {
+        for (int s = 0; s < 8; s++)
+        {
+            const bool used = s < kScenes && ui.engine->scene(s).used.load() != 0;
+            level[t][s] = s == current ? led::kBright : (used ? led::kDim : led::kOff);
+        }
+    }
 }
 
 // -- Perform -----------------------------------------------------------------------------------

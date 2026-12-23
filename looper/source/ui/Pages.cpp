@@ -1082,11 +1082,7 @@ void ChainPage::draw(Ui& ui)
     const bool curvePage = fx_ >= 0 && (device_ == kDevFilter || device_ == kDevTrem);
     const int scope = device_ == kDevMotion || grainPage || curvePage ? kScope : 0;
     const bool off = ui.track >= ui.trackCount();
-    // With the Effect column chosen the pads are the effect's presets: their names take a
-    // line at the foot of the page, and the knobs' bars stop above it.
-    const bool presets = fx_ >= 0 && kind_ != kFxOff && !off && column_[device_] == 0 &&
-                         !(kind_ == kFxGrain && pinMode_);
-    const int top = kBodyTop + 36 + scope, height = 356 - scope - (presets ? 44 : 0);
+    const int top = kBodyTop + 36 + scope, height = 356 - scope;
 
     // The chain along the top, in signal order. The device on show has the white frame the
     // Tracker puts on a chosen list item; a device doing nothing to this loop is greyed, as
@@ -1145,23 +1141,6 @@ void ChainPage::draw(Ui& ui)
         stop++;
     }
 
-    if (presets)
-    {
-        g.colour(colour::kLabel);
-        g.text(kFontRegular12, 12, top + height + 8, "Pads 5-12");
-        g.text(kFontRegular12, 12, top + height + 24, "presets");
-        for (int n = 0; n < kFxPresets; n++)
-        {
-            g.colour(colour::kPanel);
-            g.rect(108 + n * 74, top + height + 6, 70, 32);
-            g.colour(colour::kText);
-            g.text(kFontRegular12,
-                   108 + n * 74 + 35,
-                   top + height + 15,
-                   kFxPresetTable[kind_][n].name,
-                   kCentre);
-        }
-    }
     char text[16];
     for (int c = 0; c < count && !off; c++)
     {
@@ -1674,6 +1653,39 @@ bool ChainPage::values(Ui& ui, char text[8][14])
     return true;
 }
 
+bool ChainPage::padHelp(Ui& ui, bool shifted, char what[48], char names[8][12])
+{
+    followFx(ui);
+    if (shifted)
+        return false;
+    const Param id = selected();
+    if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
+    {
+        snprintf(what, 48, "Pads 5-12: hold the grains at that place");
+        for (int n = 0; n < 8; n++)
+            snprintf(names[n], 12, "%d/8", n + 1);
+        return true;
+    }
+    if ((id == kFx1Type || id == kFx2Type) && kind_ != kFxOff)
+    {
+        snprintf(what, 48, "Pads 5-12: %s presets", kFxNames[kind_]);
+        for (int n = 0; n < 8; n++)
+            snprintf(names[n], 12, "%s", kFxPresetTable[kind_][n].name);
+        return true;
+    }
+    if (id == kSlotColumn || id >= kParamCount)
+        return false;
+    snprintf(what, 48, "Pads 5-12: set %s", kParams[id].name);
+    const int max = kParams[id].max;
+    for (int n = 0; n < 8; n++)
+    {
+        if (max < 7 && n > max)
+            continue;
+        formatParam(id, max < 7 ? n : (n * max + 3) / 7, names[n], 12);
+    }
+    return true;
+}
+
 void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
 {
     if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
@@ -1777,23 +1789,8 @@ constexpr SpacePreset kSpacePresets[8] = {
 void SettingsPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
-    // The echo and reverb's page keeps a line at its foot for its presets.
-    const bool presets = ids_[0] == kSharedEchoTime;
-    const int top = kBodyTop + 2, height = presets ? 346 : 390;
+    const int top = kBodyTop + 2, height = 390;
     char text[16];
-    if (presets)
-    {
-        g.colour(ui.shift ? colour::kWhite : colour::kLabel);
-        g.text(kFontRegular12, 12, top + height + 14, "Shift + pads 5-12");
-        for (int n = 0; n < 8; n++)
-        {
-            g.colour(colour::kPanel);
-            g.rect(150 + n * 80, top + height + 6, 76, 32);
-            g.colour(ui.shift ? colour::kWhite : colour::kText);
-            g.text(
-              kFontRegular12, 150 + n * 80 + 38, top + height + 15, kSpacePresets[n].name, kCentre);
-        }
-    }
     for (int c = 0; c < count_; c++)
     {
         const Global id = ids_[c];
@@ -1875,6 +1872,31 @@ bool SettingsPage::strip(Ui& ui, int, int step, bool down)
         const int low = kGlobals[id].min, range = kGlobals[id].max - low;
         ui.setGlobal(id,
                      low + (range < 7 ? (step > range ? range : step) : (step * range + 3) / 7));
+    }
+    return true;
+}
+
+bool SettingsPage::padHelp(Ui&, bool shifted, char what[48], char names[8][12])
+{
+    if (shifted)
+    {
+        if (ids_[0] != kSharedEchoTime)
+            return false;
+        snprintf(what, 48, "Shift + pads 5-12: Echo and Space presets");
+        for (int n = 0; n < 8; n++)
+            snprintf(names[n], 12, "%s", kSpacePresets[n].name);
+        return true;
+    }
+    const Global id = ids_[column_];
+    if (!padSetting(id))
+        return false;
+    snprintf(what, 48, "Pads 5-12: set %s", kGlobals[id].name);
+    const int low = kGlobals[id].min, range = kGlobals[id].max - low;
+    for (int n = 0; n < 8; n++)
+    {
+        if (range < 7 && n > range)
+            continue;
+        formatGlobal(id, low + (range < 7 ? n : (n * range + 3) / 7), names[n], 12);
     }
     return true;
 }
