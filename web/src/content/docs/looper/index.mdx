@@ -1,0 +1,38 @@
+---
+title: Tracker Looper
+description: A four-loop looper firmware for the original Polyend Tracker, with two effects a loop, step locks, scenes and a song page.
+---
+
+The looper is a separate firmware for the **original Polyend Tracker**. While it's flashed it replaces the tracker firmware: instead of patterns and instruments, the Tracker becomes four loops, each with its own tape controls, two effect slots, four modulators and eight steps of locks, plus scenes to move between and a song page to chain them.
+
+It's written from scratch on this repository's hardware layer. The bootloader isn't touched, so you can always flash the tracker firmware back.
+
+![The Loops page with three loops playing: a drum break, a plucked line and chords.](../../../assets/looper/45-three-loops.png)
+
+## Where to start
+
+**[Your first song](./first-song/index.mdx)** builds a whole piece, one key at a time, in the order the keys sit on the panel. It's the quickest way to learn where everything is.
+
+**[Every button](./buttons.md)** is the reference: one table, every key.
+
+## Where it stands
+
+:::caution
+The looper has **not been verified on a real Tracker by me**. Everything in these pages was checked in the host simulator, which runs the real firmware code against simulated hardware. The simulator has no radio, USB or MIDI ports and doesn't model how fast the Tracker's processor is.
+:::
+
+What has been checked:
+
+- The engine's host tests pass (loop points, overdub and undo, effects, step locks, scenes, morph, the output recorder).
+- A scripted session in the simulator runs every page and saves and reloads a project.
+- The firmware builds for the original Tracker and fits: about 31 % of flash and 77 % of RAM.
+
+It is for the original Tracker only. There's no build for the Tracker+ or the Mini.
+
+## Getting it onto a Tracker
+
+1. Get `PolyendTracker_Loop1.ptf` from the **Looper** build on the repository's Actions page (the `tracker-looper-original` artifact). Don't rename it to something longer: the bootloader can't find a name of 32 characters or more.
+2. Put it in `/Firmware` on the SD card.
+3. Flash it from the tracker firmware's Config page, like any firmware.
+
+To go back: **Config** in the looper opens the System page, which lists the `.ptf` files in `/Firmware`. Pick the tracker firmware and press **Flash** twice. If the screen ever stays black, the Tracker's own recovery (the pinhole) still works.

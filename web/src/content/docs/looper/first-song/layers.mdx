@@ -1,0 +1,48 @@
+---
+title: "12. Layer, undo, copy, bounce"
+description: "Overdub on a loop, take it back, duplicate a loop, and record the other loops into one."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={[]} />
+
+These are on the pads and the keys around them, and they work from the Loops page at any point in the build.
+
+## Overdub and undo
+
+The first pad of a row on a loop that's already playing **overdubs**: what comes in is added on top. Press it again to stop.
+
+![Loop 3 overdubbing: its row is red and the key reads End dub.](../../../../assets/looper/130-overdub.png)
+
+The fourth pad of the row is **Undo**: it takes the last overdub off. Press it again and it's **Redo**.
+
+![Loop 3 after Undo: the waveform is back to the chords alone and the key reads Redo.](../../../../assets/looper/131-undone.png)
+
+:::note
+Overdub needs the loop running forwards at normal speed with no slicing. If it isn't, the looper says so rather than recording something you can't line up.
+:::
+
+## Copy
+
+**Copy** duplicates the selected loop into the next empty one: audio, name, effects and all.
+
+![Loop 4 is now a copy of loop 3, with the same name and effects.](../../../../assets/looper/132-copied.png)
+
+## Bounce
+
+To record the other loops into one:
+
+1. Select an empty loop. (**Delete** twice clears the selected one.)
+2. Press **Insert** until the top bar says the loop records the other loops.
+3. Record into it like any take.
+
+![The top bar reads Loop 4 records the other loops.](../../../../assets/looper/133-rec-from-loops.png)
+
+![Loop 4 holding a two-bar bounce of the other three.](../../../../assets/looper/134-bounced.png)
+
+Insert steps through the same three choices as **Rec from** on [S.Play](./play.mdx): the input, the other loops, or both.
+
+:::caution
+Clearing a loop keeps its effects, so a bounce into a loop that had effects on it plays through them. Set its two slots to Off first if you want it clean.
+:::

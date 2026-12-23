@@ -1,0 +1,54 @@
+---
+title: "7. Make it move"
+description: "Params is the modulators: four for each loop. Choose a shape and a speed, then choose which knobs it moves and how far."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={"Params"} />
+
+A modulator turns a knob for you, over and over. Each loop has four. **Params** opens them, and everything about a modulator is on this one page.
+
+![The Motion page: a list of four modulators, the shape list, Rate, Sync, and on the right a list headed Mod 1 moves.](../../../../assets/looper/80-mods.png)
+
+Read it left to right as a sentence: *this modulator*, *with this shape*, *at this speed*, *moves this knob*, *this far*.
+
+| Key | What it sets |
+| :--- | :--- |
+| 1, **Modulator** | Which of the loop's four you're editing |
+| 2, **Type** | Its shape: Sine, Tri, Steps, Drift, Square, Ramp, or Follow (which follows how loud something is) |
+| 3, **Rate** | How fast, when it runs free |
+| 4, **Sync** | Free, or locked to 1 bar, 1/2, 1/4, 1/8 or 1/16 |
+| 6, **Moves** | Puts the encoder on the list of knobs it can move |
+| 7, **Depth** | How far it moves the knob under the cursor. 0 is not at all |
+| 8, **Reset** | The modulator back to how it starts, with nothing linked |
+
+## Linking a knob
+
+1. Press **Moves** (key 6) and turn the encoder to the knob you want. The list is this loop's knobs: the tape's, the strip's, and those of the two effects it has. The small word above each is the page it's from.
+
+   ![The Moves list with the cursor on Filter Cutoff.](../../../../assets/looper/81-mods-moves.png)
+
+2. Press **Depth** (key 7) and turn. Positive and negative move the knob opposite ways; back to 0 takes the link off.
+
+   ![Depth set to +30 on Filter Cutoff: the row is white with +30 in amber.](../../../../assets/looper/82-mods-depth.png)
+
+A modulator can move as many knobs as you like: go back to Moves, pick another, set its depth. Linked knobs are white with their depth in amber; the rest are grey.
+
+Then give it a shape. I made Mod 1 a triangle that takes half a bar:
+
+![Mod 1 as a triangle synced to half a bar; the picture at the top shows one bar of it with a line for where it is now.](../../../../assets/looper/83-mods-shape.png)
+
+## Seeing it on the knob
+
+Go to the knob's own page and it shows what's happening to it. **M 1** at the top says Mod 1 is on it, the amber line beside the bar is how far it's being swung, and the mark riding the line is where the knob is right now.
+
+![The Filter page: Cutoff carries an M 1 tag and an amber line beside its bar.](../../../../assets/looper/84-filter-modulated.png)
+
+## The shortcut
+
+When you're already looking at a knob, you don't have to come back here. **Hold the knob's screen key and turn the encoder**: that sets the depth of the current modulator on that knob, exactly as Depth does. The key's label says which modulator while you hold it, and Left / Right changes it.
+
+![Holding Reso's key on the Filter page: the label reads Mod 1 on it and the bar shows +15.](../../../../assets/looper/85-hold-and-turn.png)
+
+Both ways write the same link. The page is where you can see all of them at once.

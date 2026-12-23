@@ -1,0 +1,76 @@
+---
+title: "6. Effects"
+description: "FX1 and FX2 are the two effect slots every loop has. Pick an effect, turn its knobs, use and save presets."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={["FX1", "FX2"]} />
+
+Every loop has two effect slots, and the sound runs through slot 1 then slot 2. **FX1** and **FX2** open them.
+
+![The FX 1 page on the Filter: the effect list on the left, a response curve across the top, then Cutoff, Reso, Mode and Slope.](../../../../assets/looper/70-fx1.png)
+
+The page reads left to right:
+
+- **Key 1, Effect**: the list of what can go in the slot. Off, Filter, Grain, Drive, Resonator, Lo-fi, Tremolo, Chorus, Fold.
+- **Keys 2 to 7**: that effect's knobs. Press one, turn the encoder.
+- **Key 8, Reset**: the effect back to how it starts.
+- **Along the top**: both slots by name, with the one on show framed.
+- **On the right**: the four loops. Up / Down changes loop without leaving the page.
+
+A loop can't have the same effect in both slots, so the list skips whatever the other slot holds.
+
+Every effect has a picture across the top, so the knobs are always in the same place when you change effect. Here's the filter with its cutoff pulled down:
+
+![The Filter with Cutoff turned down: the response curve now falls away above the middle.](../../../../assets/looper/71-filter.png)
+
+Some effects have more knobs than keys. Two dots after the name mean there's a second page: press **FX1** or **FX2** again to see it.
+
+## Presets
+
+Select the **Effect** column (key 1) and the eight pads of the loop's row become that effect's presets. Hold **Shift** to see them:
+
+![The preset legend: the pads of each row labelled with the Filter's presets, and Save in amber under each.](../../../../assets/looper/72-legend-presets.png)
+
+A pad picks a preset. **Shift + pad** saves what you've dialled in as your own, in that position: the keyboard comes up for a name.
+
+![A preset chosen: the Filter's knobs have moved to it.](../../../../assets/looper/73-preset.png)
+
+![Naming a preset of my own, GRIT, on the pad keyboard.](../../../../assets/looper/74-user-preset-name.png)
+
+![The Filter page with Preset saved to the card along the top.](../../../../assets/looper/75-user-preset-saved.png)
+
+Your presets are kept in `/Looper/presets.txt`, so they're there in every project.
+
+## The second slot
+
+**FX2** on the break is Grain: it takes small pieces of the loop and plays them back as a cloud. Its picture is the loop's real waveform, with a mark for every grain sounding, placed where in the loop that grain was cut from.
+
+![The Grain page: the break's waveform across the top with grain marks on it, and Mix, Size, Density, Spread, Pitch and Grains below.](../../../../assets/looper/76-grain.png)
+
+![Grain's second page: Contour, Warp, Pattern, Detune and Smear, and a Play grains key.](../../../../assets/looper/77-grain-page2.png)
+
+## Order matters
+
+On the chords I put Chorus in slot 1 and Fold in slot 2. **Shift + FX1** (or FX2) swaps the two slots, knobs and all, and the top bar says the new order.
+
+![The Chorus page: three lines showing how far behind the loop each voice is.](../../../../assets/looper/78-chorus.png)
+
+![The Fold page: a sine wave going in, dim, and the folded wave coming out, white.](../../../../assets/looper/79-fold.png)
+
+## What each picture shows
+
+| Effect | Its picture |
+| :--- | :--- |
+| Off | The loop's waveform, untouched |
+| Filter | The response curve, 30 Hz to 18 kHz |
+| Grain | The loop's waveform, the play head, and a mark for each grain |
+| Drive, Lo-fi, Fold | A sine going in (dim) and what comes out (white) |
+| Resonator | Its eight strings as lines where they're tuned; taller is louder |
+| Tremolo | One bar of loudness, a line for each side |
+| Chorus | How far behind the loop each voice is as it sweeps |
+
+![The Drive page with a sine in and a gently squared sine out.](../../../../assets/looper/fx-drive.png)
+
+![The Resonator page with eight vertical lines spread along a frequency scale.](../../../../assets/looper/fx-resonator.png)

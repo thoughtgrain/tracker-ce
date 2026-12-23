@@ -11,6 +11,8 @@ const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..
 const repoRoot = path.resolve(webDir, "..");
 // Pages written by scripts/sync-docs.mjs.
 const pagesDir = path.join(webDir, "src/content/docs/docs");
+// Everything Starlight serves; what is outside pagesDir in here was written by hand.
+const handDir = path.join(webDir, "src/content/docs");
 
 // Repo-relative Markdown path -> page slug ("" is the docs index), or null if it has no page.
 function pageFor(rel) {
@@ -25,6 +27,15 @@ function rewrite(href, fromDir, { base, repoUrl }) {
   const [target, hash = ""] = href.split(/(?=#)/);
   let abs = path.resolve(fromDir, decodeURI(target));
   if (!fs.existsSync(abs) && fs.existsSync(`${abs}.md`)) abs = `${abs}.md`; // wiki-style links
+  // A page written by hand for the site (the looper guide) links to its neighbours by file,
+  // so the link also works when the file is read on GitHub. Here it becomes the page's address.
+  for (const ext of ["", ".md", ".mdx"]) {
+    const file = abs + ext;
+    if (!file.startsWith(handDir + path.sep) || file.startsWith(pagesDir + path.sep)) break;
+    if (!/\.mdx?$/.test(file) || !fs.existsSync(file)) continue;
+    const slug = path.relative(handDir, file).split(path.sep).join("/").replace(/\.mdx?$/, "").replace(/(^|\/)index$/, "");
+    return `${base.replace(/\/?$/, "/")}${slug ? `${slug}/` : ""}${hash}`;
+  }
   const rel = path.relative(repoRoot, abs).split(path.sep).join("/");
   if (rel.startsWith("..")) return href;
   if (rel.endsWith(".md")) {

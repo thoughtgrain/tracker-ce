@@ -1,0 +1,83 @@
+---
+// The keys in the order a loop gets built, with the one this page is about lit. It's the
+// looper guide's wayfinding: the same strip on every step, so "where am I" is one glance.
+interface Props {
+  at: string | string[];
+}
+const { at } = Astro.props;
+const here = Array.isArray(at) ? at : [at];
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const keys = [
+  { key: "S.Load", page: "load", row: "middle" },
+  { key: "S.Play", page: "play", row: "middle" },
+  { key: "S.Edit", page: "play", row: "middle" },
+  { key: "S.Rec", page: "record", row: "middle" },
+  { key: "Note", page: "steps", row: "top" },
+  { key: "Instr", page: "strip", row: "top" },
+  { key: "FX1", page: "effects", row: "top" },
+  { key: "FX2", page: "effects", row: "top" },
+  { key: "Params", page: "modulators", row: "rest" },
+  { key: "Master", page: "shared", row: "rest" },
+  { key: "Song", page: "scenes", row: "rest" },
+  { key: "Perform", page: "perform", row: "rest" },
+  { key: "File", page: "save", row: "rest" },
+];
+---
+
+<nav class="keypath" aria-label="The keys, in the order this guide uses them">
+  <ol>
+    {
+      keys.map((k) => {
+        const current = here.includes(k.key);
+        return (
+          <li class={`row-${k.row}`}>
+            <a href={`${base}looper/first-song/${k.page}/`} aria-current={current ? "step" : undefined}>
+              {k.key}
+            </a>
+          </li>
+        );
+      })
+    }
+  </ol>
+</nav>
+
+<style>
+  .keypath { margin: 0 0 2rem; }
+  .keypath ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .keypath li { margin: 0; }
+  .keypath a {
+    display: inline-block;
+    min-width: 3.4rem;
+    padding: 0.5rem 0.55rem 0.4rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-bottom-width: 3px;
+    border-radius: 3px;
+    background: #000;
+    color: var(--sl-color-gray-2);
+    font-family: var(--sl-font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    text-align: center;
+    text-decoration: none;
+    text-transform: uppercase;
+  }
+  /* The row a key sits on shows as the colour of its lower edge: middle row, the row above
+     it, then the rest of the panel. Position in the list carries the same information. */
+  .row-middle a { border-bottom-color: #00e8be; }
+  .row-top a { border-bottom-color: #c9cb6a; }
+  .keypath a:hover { color: var(--sl-color-white); border-color: var(--sl-color-gray-3); }
+  .keypath a:focus-visible { outline: 2px solid var(--sl-color-accent-high); outline-offset: 2px; }
+  .keypath a[aria-current="step"] {
+    background: var(--sl-color-accent);
+    border-color: var(--sl-color-accent-high);
+    color: #111;
+    font-weight: 600;
+  }
+</style>

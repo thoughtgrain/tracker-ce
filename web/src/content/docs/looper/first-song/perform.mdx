@@ -1,0 +1,23 @@
+---
+title: "11. Play it"
+description: "Perform turns the pads into punch-in effects: a column is an effect, a pad is a value."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={"Perform"} />
+
+**Perform** is for playing the loops rather than building them. Every **column** of pads is an effect, and each pad down the column is a value of it.
+
+![The Perform page: twelve columns named Repeat, Reverse, Pitch, Filter, Echo and so on, each with four values, and under each name the loops it acts on.](../../../../assets/looper/120-perform.png)
+
+- **Hold a pad** and it's on for as long as it's down.
+- **Shift + pad** leaves it on.
+- **Key 7, Latch** makes every pad stay on until it's pressed again.
+- **Key 8, Release all** lets go of everything.
+- **Keys 1 to 4** choose which loops the selected column acts on. The small numbers under each column's name show that.
+- **Keys 5 and 6** change which effect the selected column is.
+
+![A pad held in the Repeat column: it's lit, and the column's header shows 1/2.](../../../../assets/looper/121-perform-held.png)
+
+Nothing here is written anywhere. Let go and the loop is as it was.

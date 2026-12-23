@@ -35,6 +35,35 @@ function sidebarFromWiki() {
   return groups.filter((g) => g.items.length);
 }
 
+// The looper's pages are written for the site (src/content/docs/looper), not synced from the
+// wiki, so its sidebar group is listed here. The first-song pages are in the order of the keys.
+const looperSidebar = {
+  label: "Looper",
+  items: [
+    { label: "What the looper is", slug: "looper" },
+    {
+      label: "Your first song",
+      items: [
+        "looper/first-song",
+        "looper/first-song/load",
+        "looper/first-song/play",
+        "looper/first-song/record",
+        "looper/first-song/steps",
+        "looper/first-song/strip",
+        "looper/first-song/effects",
+        "looper/first-song/modulators",
+        "looper/first-song/shared",
+        "looper/first-song/scenes",
+        "looper/first-song/song",
+        "looper/first-song/perform",
+        "looper/first-song/layers",
+        "looper/first-song/save",
+      ],
+    },
+    { label: "Every button", slug: "looper/buttons" },
+  ],
+};
+
 export default defineConfig({
   site: process.env.SITE_URL || "https://thoughtgrain.github.io",
   base,
@@ -52,7 +81,7 @@ export default defineConfig({
       logo: { src: "./src/assets/mark.svg" },
       favicon: "/favicon.svg",
       social: [{ icon: "github", label: "Source on GitHub", href: repoUrl }],
-      sidebar: sidebarFromWiki(),
+      sidebar: [...sidebarFromWiki(), looperSidebar],
       // The code-block copy button is drawn by Expressive Code, not Starlight's icon table.
       expressiveCode: { styleOverrides: { frames: { copyIcon: iconDataUrl("copy") } } },
       // Heading anchors get their icon from Starlight's Markdown step, which the Vite plugin

@@ -1,0 +1,31 @@
+---
+title: "5. Set its place in the mix"
+description: "Instr is the loop's strip: level, pan, and how much it sends to the shared echo, reverb and Mod."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={"Instr"} />
+
+**Instr** is the loop's own strip: how loud, where in the stereo field, and how much of it goes to the three effects all the loops share.
+
+![The Mix page: Level, Pan, Echo, Space and Mod for the selected loop, with a meter and level mark for each of the four loops on the right.](../../../../assets/looper/60-strip.png)
+
+| Key | What it sets |
+| :--- | :--- |
+| 1, **Level** | The loop's level |
+| 2, **Pan** | Left to right |
+| 3, **Echo** | Send to the shared echo |
+| 4, **Space** | Send to the shared reverb |
+| 5, **Mod** | Send to the shared Mod effect |
+| 6, **Mute** | Mute this loop (the third pad of its row does the same from anywhere) |
+| 7, **Solo** | This loop alone |
+| 8, **Reset** | The strip back to how it starts |
+
+The four meters on the right are all the loops at once, so one loop's level is set against the other three without leaving the page. Up / Down (or a pad in another row) changes which loop the knobs belong to.
+
+I sent the break to the echo and the reverb and moved it a little left.
+
+![The Mix page with Pan at L20, Echo at 30 and Space at 40.](../../../../assets/looper/61-strip-sends.png)
+
+This used to live on the Master key, which meant building a sound and setting its sends were at opposite ends of the panel. It's here now because this is when you want it: after the loop plays right, before the effects. What the echo and reverb themselves sound like is on [Master](./shared.mdx), later.

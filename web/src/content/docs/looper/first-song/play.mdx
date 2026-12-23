@@ -1,0 +1,53 @@
+---
+title: "2. Shape how it plays"
+description: "S.Play sets how the loop runs, like tape: speed, slices, direction. S.Edit trims and names it."
+---
+
+import KeyPath from '../../../../components/KeyPath.astro';
+
+<KeyPath at={["S.Play", "S.Edit"]} />
+
+## S.Play: the tape
+
+**S.Play** is how the loop itself plays, before any effect. I think of it as the tape machine the loop is on.
+
+![The Tape page: Speed, Slice, Wow, Direction, Source and Rec from, with the four loops listed on the right.](../../../../assets/looper/20-tape.png)
+
+| Key | What it sets |
+| :--- | :--- |
+| 1, **Speed** | Tape speed, which is pitch and length together. x1.00 is as recorded |
+| 2, **Slice** | Cuts the loop into pieces of this length and plays them in the order Direction says |
+| 3, **Wow** | Slow pitch wobble, like a worn tape |
+| 4, **Direction** | Fwd, Rev, Pong (there and back), Rnd (slices in random order) |
+| 5, **Source** | What the loop plays. Loop is its recording; Input, Loops or Both turn an empty loop into a live effects channel |
+| 6, **Rec from** | What Rec records into this loop: the input, the other loops (a bounce), or both |
+| 8, **Reset** | Back to how the page starts |
+
+Press a key, turn the encoder. I gave the break a little wow.
+
+![The Tape page with Wow turned up to 8.](../../../../assets/looper/21-tape-wow.png)
+
+**Shift + S.Play** solos the selected loop, and again brings the others back.
+
+## S.Edit: trim and name
+
+**S.Edit** is the loop editor. The top bar says which loop it's on.
+
+![The loop editor showing the whole break, with Start and End markers and a ruler in sixteenths.](../../../../assets/looper/30-edit.png)
+
+| Key | What it does |
+| :--- | :--- |
+| 1, **Start** / 2, **End** | Select a loop point; the encoder moves it |
+| 3, **Snap** | What the points snap to |
+| 4, **Zoom** | Zoom in on the selected point |
+| 5, **Name** | Name the loop on the pads |
+| 6, **Stop** / Play | Stop or start this loop |
+| 8, **Whole loop** | Put both points back at the ends |
+
+Pulling End in by eight sixteenths leaves the first bar playing. Nothing is deleted: **Whole loop** brings it all back.
+
+![The editor with End pulled in to the middle: the first half is lit and the readout says 8/16 of the loop plays.](../../../../assets/looper/31-edit-trimmed.png)
+
+**Name** turns the pads into a keyboard, drawn on screen the way it lies under your hands. The bottom-right pads are Space, Delete, abc and OK.
+
+![The naming keyboard: four rows of keys drawn on screen, with the name so far above them.](../../../../assets/looper/32-keyboard.png)
