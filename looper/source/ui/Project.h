@@ -24,7 +24,9 @@ class Project
   public:
     static constexpr int kSlots = 32;
 
-    void init(Ui* ui, FileSystem* fs, Pager* pager, SampleFile* sample);
+    static constexpr int kTextBytes = 16 * 1024;
+    // `text`: kTextBytes of working room for a project's settings file, 4-byte aligned.
+    void init(Ui* ui, FileSystem* fs, Pager* pager, SampleFile* sample, char* text);
 
     // Each starts a job and returns false, with a hint on screen, if it can't.
     bool save(int slot);
@@ -118,8 +120,7 @@ class Project
     static constexpr uint32_t kSliceFrames = 2048;
     alignas(4) int16_t io_[kSliceFrames * 2];
     // The settings file, whole. Eight full scenes come to about 9 KB.
-    static constexpr int kTextBytes = 16 * 1024;
-    char text_[kTextBytes];
+    char* text_ = nullptr; // kTextBytes of the loop memory: only the main loop uses it
 };
 
 } // namespace looper

@@ -9,7 +9,7 @@ namespace looper
 {
 struct UserPreset
 {
-    static constexpr int kName = 8, kKnobs = 10;
+    static constexpr int kName = 8, kKnobs = 12;
     char name[kName + 1];
     uint8_t used;
     uint8_t count;

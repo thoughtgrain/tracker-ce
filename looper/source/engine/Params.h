@@ -133,6 +133,7 @@ enum Param : uint8_t
     kChorusModel,    // 0 chorus, 1 ensemble, 2 flanger, 3 cross
     kChorusFeedback, // 50 is none; below it the repeats come back upside down
     kChorusTime,
+    kGrainSmear, // the grains through a diffuser: how much of them comes out smeared
     kParamCount
 };
 
@@ -176,6 +177,7 @@ inline bool modulatable(Param id)
         case kGrainContour:
         case kTremDepth:
         case kChorusMix:
+        case kGrainSmear:
         case kChorusRate:
         case kChorusDepth:
         case kChorusFeedback:
@@ -350,6 +352,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Model", kDevChorus, 0, 3 },
     { "Feedback", kDevChorus, 50, 100 },
     { "Time", kDevChorus, 40, 100 },
+    { "Smear", kDevGrain2, 0, 100 },
 };
 
 // Loop points: where along a loop of `length` frames a point's two knobs put it.

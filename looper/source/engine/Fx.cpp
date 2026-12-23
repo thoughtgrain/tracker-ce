@@ -325,6 +325,59 @@ void Ring::process(float* left, float* right)
     last_ = amount_;
 }
 
+// -- Smear -------------------------------------------------------------------------------------
+void Smear::process(float* left, float* right, float amount)
+{
+    if (amount <= 0.001f && last_ <= 0.001f)
+    {
+        cleared_ = false;
+        return;
+    }
+    if (!cleared_)
+    {
+        for (int i = 0; i < kTotal; i++)
+            line_[i] = 0;
+        cleared_ = true;
+    }
+    // The lines hold half scale, so what an all-pass builds up inside has room.
+    constexpr float kIn = 16384.0f, kOut = 1.0f / 16384.0f, kG = 0.625f;
+    float* side[2] = { left, right };
+    int16_t* line = line_;
+    const float step = (amount - last_) * (1.0f / kBlock);
+    for (int s = 0; s < 2; s++)
+    {
+        float* io = side[s];
+        // The side's three filters, a block each: every pass is one short line in step.
+        float wet[kBlock];
+        for (int i = 0; i < kBlock; i++)
+            wet[i] = io[i] * kIn;
+        for (int stage = 0; stage < kStages; stage++)
+        {
+            const int length = kLength[s][stage];
+            int at = at_[s][stage];
+            for (int i = 0; i < kBlock; i++)
+            {
+                const float delayed = (float)line[at];
+                const float out = delayed - kG * wet[i];
+                const int32_t store = (int32_t)(wet[i] + kG * out);
+                line[at] = (int16_t)(store > 32767 ? 32767 : (store < -32767 ? -32767 : store));
+                wet[i] = out;
+                if (++at >= length)
+                    at = 0;
+            }
+            at_[s][stage] = (uint16_t)at;
+            line += length;
+        }
+        float mix = last_;
+        for (int i = 0; i < kBlock; i++)
+        {
+            mix += step;
+            io[i] += mix * (wet[i] * kOut - io[i]);
+        }
+    }
+    last_ = amount;
+}
+
 // -- Chorus ------------------------------------------------------------------------------------
 namespace
 {
@@ -391,37 +444,56 @@ void Chorus::process(float* left, float* right)
             step[side][tap] = (to[side][tap] - at_[side][tap]) * (1.0f / kBlock);
         }
     }
-    const float level = taps == 2 ? 0.7f : 1.0f;
+    const float level = (taps == 2 ? 0.7f : 1.0f) / 32768.0f;
     const bool cross = model_ == kCross;
     float mix = lastMix_;
     const float mixStep = (mix_ - lastMix_) * (1.0f / kBlock);
     float fbL = fbL_, fbR = fbR_;
     uint32_t write = write_;
+    // The taps' places and their glide as 16.16 fixed point: finding a tap's two samples
+    // and the point between them is then whole-number work, and only the result becomes a
+    // float. (Done in floats, the conversions each way were most of what a chorus cost.)
+    uint32_t place[2][2];
+    int32_t glide[2][2];
+    for (int side = 0; side < 2; side++)
+    {
+        for (int tap = 0; tap < 2; tap++)
+        {
+            place[side][tap] = (uint32_t)(at_[side][tap] * 65536.0f);
+            glide[side][tap] = (int32_t)(step[side][tap] * 65536.0f);
+            at_[side][tap] = to[side][tap];
+        }
+    }
+    constexpr uint32_t kMask = kFrames - 1;
+    const auto read = [&](int side, uint32_t& where, int32_t move) -> int32_t
+    {
+        where += (uint32_t)move;
+        const uint32_t whole = where >> 16;
+        const int32_t part = (int32_t)(where & 0xFFFF);
+        const int32_t a = line_[side][(write - whole) & kMask];
+        const int32_t b = line_[side][(write - whole - 1) & kMask];
+        return a + (((b - a) * part) >> 16);
+    };
     for (int i = 0; i < kBlock; i++)
     {
         const float inL = left[i] + feedback_ * (cross ? fbR : fbL);
         const float inR = right[i] + feedback_ * (cross ? fbL : fbR);
-        line_[0][write] = (int16_t)(clampf(inL, -1.0f, 1.0f) * 32767.0f);
-        line_[1][write] = (int16_t)(clampf(inR, -1.0f, 1.0f) * 32767.0f);
-        float wet[2] = { 0.0f, 0.0f };
-        for (int side = 0; side < 2; side++)
+        const int32_t storeL = (int32_t)(inL * 32767.0f), storeR = (int32_t)(inR * 32767.0f);
+        line_[0][write] = (int16_t)(storeL > 32767 ? 32767 : (storeL < -32767 ? -32767 : storeL));
+        line_[1][write] = (int16_t)(storeR > 32767 ? 32767 : (storeR < -32767 ? -32767 : storeR));
+        int32_t wetL = read(0, place[0][0], glide[0][0]);
+        int32_t wetR = read(1, place[1][0], glide[1][0]);
+        if (taps == 2)
         {
-            for (int tap = 0; tap < taps; tap++)
-            {
-                const float delay = (at_[side][tap] += step[side][tap]);
-                const uint32_t whole = (uint32_t)delay;
-                const float part = delay - (float)whole;
-                const float a = (float)line_[side][(write - whole) & (kFrames - 1)];
-                const float b = (float)line_[side][(write - whole - 1) & (kFrames - 1)];
-                wet[side] += a + part * (b - a);
-            }
+            wetL += read(0, place[0][1], glide[0][1]);
+            wetR += read(1, place[1][1], glide[1][1]);
         }
-        fbL = wet[0] * (level / 32768.0f);
-        fbR = wet[1] * (level / 32768.0f);
+        fbL = (float)wetL * level;
+        fbR = (float)wetR * level;
         mix += mixStep;
         left[i] += mix * (fbL - left[i]);
         right[i] += mix * (fbR - right[i]);
-        write = (write + 1) & (kFrames - 1);
+        write = (write + 1) & kMask;
     }
     write_ = write;
     fbL_ = fbL;

@@ -1859,6 +1859,8 @@ void Engine::addGrains(int index, float mix, float* left, float* right)
     // (It was 1.6 over the square root: grains taken from near the same place add up in
     // step, not like a crowd, and a dense cloud came out several times louder than the loop.)
     const float level = overlap < 1.0f ? 1.25f : 1.25f / (1.0f + (overlap - 1.0f) * 0.33f);
+    // Smear works on the grains alone, before they join the loop.
+    t.smear.process(wetL, wetR, value(index, kGrainSmear));
     const float dry = 1.0f - mix;
     for (int i = 0; i < kBlock; i++)
     {

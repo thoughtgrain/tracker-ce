@@ -238,6 +238,25 @@ class Chorus
     bool cleared_ = false;
 };
 
+// Smear: three all-pass filters a side, one after the other, in the line of the diffuser in
+// Mutable Instruments' Clouds. It keeps every frequency as loud as it was and scatters when
+// each arrives, so a grain's edge turns from a click into a breath. 2.2 KB a loop.
+class Smear
+{
+  public:
+    // Crossfades the block towards its smeared self by `amount` (0..1).
+    void process(float* left, float* right, float amount);
+
+  private:
+    static constexpr int kStages = 3;
+    static constexpr int kLength[2][kStages] = { { 113, 162, 241 }, { 127, 179, 263 } };
+    static constexpr int kTotal = 113 + 162 + 241 + 127 + 179 + 263;
+    int16_t line_[kTotal];
+    uint16_t at_[2][kStages] = {};
+    float last_ = 0.0f;
+    bool cleared_ = false;
+};
+
 // Slow modulation source: one per track.
 class Motion
 {

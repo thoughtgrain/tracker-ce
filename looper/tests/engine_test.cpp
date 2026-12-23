@@ -1417,6 +1417,25 @@ void testGrainPin()
     CHECK(rmsOf(frozen(false)) > 50.0);        // frozen grains still sound
     CHECK(differ(free, frozen(false)) > 1000); // and aren't following the head
     CHECK(differ(free, frozen(true)) == 0);    // thawed, it's as if it never froze
+    // Smear: the grains through the diffuser. All-pass, so about as loud, but not the same.
+    auto smeared = [&](int amount)
+    {
+        Rig rig;
+        loadLockLoop(rig, source);
+        rig.press(Engine::kTransport);
+        rig.press(Engine::kSetParam, 0, kGrainMix, 100);
+        rig.press(Engine::kSetParam, 0, kGrainSize, 20);
+        rig.press(Engine::kSetParam, 0, kGrainDensity, 100);
+        rig.press(Engine::kSetParam, 0, kGrainSpread, 0);
+        rig.press(Engine::kSetParam, 0, kGrainSmear, amount);
+        rig.keep = true;
+        rig.run((int)(2 * L / 128));
+        return rig.out;
+    };
+    CHECK(differ(free, smeared(0)) == 0);
+    CHECK(differ(free, smeared(100)) > 1000);
+    const double plain = rmsOf(free), wet = rmsOf(smeared(100));
+    CHECK(wet > plain * 0.5 && wet < plain * 1.6);
 }
 
 void testGrains()

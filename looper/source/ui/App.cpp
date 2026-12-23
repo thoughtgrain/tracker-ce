@@ -54,8 +54,13 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     static_assert(Gfx::kScratchBytes >= HomePage::kScratchBytes + SystemPage::kTestBlock, "scratch too small");
     // Then the sample browser's: one slice of a file being decoded, and the folder list.
     uint8_t* browse = memory + ((Gfx::kScratchBytes + 3) & ~3u);
+    // Then the room a project's settings file is read and written in. (It was 16 KB of the
+    // Tracker's own memory, which is the scarce kind.)
+    uint8_t* projectText =
+      browse + ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u);
     const uint32_t scratchBytes = ((Gfx::kScratchBytes + 3) & ~3u) +
-                                  ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u);
+                                  ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u) +
+                                  Project::kTextBytes;
     engine_.init(memory + scratchBytes, bytes - scratchBytes);
 
     gfx_.init(platform->getDisplayDriver(), platform->getTimer(), scratch);
@@ -77,7 +82,8 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     sampleCard_.init(platform->getFileSystem());
     sample_.init(&sampleCard_, browse);
     browser_.init(&project_, &sample_, browse + SampleFile::kWorkBytes);
-    project_.init(&ui_, platform->getFileSystem(), &pager_, &sample_);
+    project_.init(
+      &ui_, platform->getFileSystem(), &pager_, &sample_, reinterpret_cast<char*>(projectText));
     userPresets_.init(platform->getFileSystem());
     userPresets_.load();
     ui_.userPresets = &userPresets_;

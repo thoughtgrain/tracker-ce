@@ -918,18 +918,13 @@ bool ChainPage::key(Ui& ui, int index, bool down)
         held_ = (int8_t)index;
         return true;
     }
-    if (fx_ >= 0 && kind_ == kFxGrain && index == 5 && count <= 5 && ui.track < kTracks)
+    if (fx_ >= 0 && kind_ == kFxGrain && index == 6 && count <= 6 && ui.shift && ui.track < kTracks)
     {
         // Freeze, in the line of Clouds: the grains stop following the loop and stay on
         // what's under the head now. On a live track nothing new comes in while it's on.
         const bool to = !frozen_[ui.track];
-        for (int t = 0; t < kTracks; t++)
-        {
-            if (t != ui.track && !ui.shift)
-                continue;
-            frozen_[t] = to;
-            ui.engine->post(Engine::kGrainFreeze, (uint8_t)t, to ? 1 : 0);
-        }
+        frozen_[ui.track] = to;
+        ui.engine->post(Engine::kGrainFreeze, (uint8_t)ui.track, to ? 1 : 0);
         ui.say(frozen_[ui.track] ? "Grains frozen where the loop was"
                                  : "Grains follow the loop again");
         return true;
@@ -1736,13 +1731,12 @@ void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
     }
     if (fx_ >= 0 && kind_ == kFxGrain && count <= 6)
     {
-        copyLabel(text[6], "Play grains");
-        lit[6] = pinMode_;
-        if (count <= 5)
-        {
-            copyLabel(text[5], "Freeze");
-            lit[5] = ui.track < kTracks && frozen_[ui.track];
-        }
+        // (With Shift the key is Freeze, for the loop on show.)
+        const bool frozen = ui.track < kTracks && frozen_[ui.track];
+        copyLabel(text[6],
+                  ui.shift ? (frozen ? "Unfreeze" : "Freeze")
+                           : (frozen ? "Frozen" : "Play grains"));
+        lit[6] = ui.shift ? frozen : (pinMode_ || frozen);
     }
     copyLabel(text[7], "Reset");
 }

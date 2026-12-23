@@ -26,8 +26,9 @@ uint32_t get32(const uint8_t* at)
 }
 } // namespace
 
-void Project::init(Ui* ui, FileSystem* fs, Pager* pager, SampleFile* sample)
+void Project::init(Ui* ui, FileSystem* fs, Pager* pager, SampleFile* sample, char* text)
 {
+    text_ = text;
     ui_ = ui;
     fs_ = fs;
     pager_ = pager;
