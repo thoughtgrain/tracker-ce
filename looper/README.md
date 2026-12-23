@@ -202,7 +202,7 @@ Drive flattens what's too loud. Fold turns it back: the loop is turned up, and w
 
 Fold and Bias can be modulated, and a slow modulator on Fold is the reason to use this effect: the timbre moves the way a filter sweep does, but by adding overtones instead of removing them.
 
-It holds no audio, so it costs no memory: by `make cost` four loops with Fold go from 22 % of a block to 33 %. A folded wave always reaches full scale, however quiet the loop was, so the output is scaled back towards half as Fold goes up. On a half-scale test tone the presets peak between 2 dB under and 1.5 dB over the dry tone.
+It holds no audio, so it costs no memory: by `make cost` four loops with Fold go from 22 % of a block to 27 %. The first version took it to 33 %. It ran everything on every sample: four knob glides, a DC filter, the low-pass and the blend. Now a block whose knobs are standing still, which is nearly all of them, runs a version compiled without the parts it doesn't need: the DC filter is only there once Bias has been used, the low-pass only with Tone below the top, the blend only with Mix below full. The triangle itself went from a compare and two branches to one absolute value. A folded wave always reaches full scale, however quiet the loop was, so the output is scaled back towards half as Fold goes up. On a half-scale test tone the presets peak between 2 dB under and 1.5 dB over the dry tone.
 
 ### Presets
 

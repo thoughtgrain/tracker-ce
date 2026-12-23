@@ -219,6 +219,10 @@ class Fold
     void process(float* left, float* right);
 
   private:
+    template<bool kDc, bool kLow, bool kBlend>
+    void steady(float* io, int side);
+    static constexpr float kDcHold = 0.9985f;
+    bool dcOn_ = false; // Bias has been used since the effect came on
     float amount_ = -1.0f;
     float gain_ = 1.0f, level_ = 1.0f, bias_ = 0.0f, tone_ = 1.0f, mix_ = 0.0f;
     float lastGain_ = 1.0f, lastLevel_ = 1.0f, lastBias_ = 0.0f, lastMix_ = 0.0f;

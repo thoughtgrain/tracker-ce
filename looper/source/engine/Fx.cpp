@@ -342,6 +342,46 @@ void Fold::set(float amount, float bias, float tone, float mix)
     mix_ = amount <= 0.0f && bias <= 0.0f ? 0.0f : mix;
 }
 
+// A block whose knobs are standing still, which is nearly all of them. What the block doesn't
+// need is left out when it's compiled, not asked about a sample at a time: the DC filter is
+// only for Bias, the low-pass only for Tone below the top, the blend only for Mix below full.
+template<bool kDc, bool kLow, bool kBlend>
+void Fold::steady(float* io, int s)
+{
+    // The triangle in two multiplies: the quarter-turn scale is in the gain, the 64 turns up
+    // and the bias are one offset, and the output level is in the triangle's own numbers.
+    const float gain = gain_ * 0.25f, offset = (bias_ + 257.0f) * 0.25f;
+    const float top = level_, slope = 4.0f * level_, middle = 2.0f * level_;
+    const float tone = tone_, mix = mix_;
+    float low = low_[s], dcIn = dcIn_[s], dcOut = dcOut_[s];
+    float out = 0.0f;
+    for (int i = 0; i < kBlock; i++)
+    {
+        float turn = io[i] * gain + offset;
+        turn -= (float)(int32_t)turn;
+        out = top - __builtin_fabsf(slope * turn - middle);
+        if (kDc)
+        {
+            dcOut = out - dcIn + kDcHold * dcOut;
+            dcIn = out;
+            out = dcOut;
+        }
+        if (kLow)
+        {
+            low += tone * (out - low);
+            out = low;
+        }
+        if (kBlend)
+            io[i] += mix * (out - io[i]);
+        else
+            io[i] = out;
+    }
+    // Left where a block that does need them will pick them up.
+    low_[s] = kLow ? low : out;
+    dcIn_[s] = dcIn;
+    dcOut_[s] = dcOut;
+}
+
 void Fold::process(float* left, float* right)
 {
     if (mix_ <= 0.0f && lastMix_ <= 0.0f)
@@ -349,12 +389,47 @@ void Fold::process(float* left, float* right)
         lastGain_ = gain_;
         lastLevel_ = level_;
         lastBias_ = bias_;
+        dcOn_ = false;
         return;
     }
+    float* side[2] = { left, right };
+    // Bias leaves the wave off centre and the DC filter takes that back out. With no Bias
+    // the fold is the same both ways up and there's nothing to take out. Once Bias has been
+    // used the filter stays in until the effect is next turned off: dropping it while sound
+    // is passing would be a step in the bass, which it holds a little ahead of where it was.
+    if (!dcOn_ && (bias_ != 0.0f || lastBias_ != 0.0f))
+    {
+        dcOn_ = true;
+        for (int n = 0; n < 2; n++)
+            dcIn_[n] = dcOut_[n] = 0.0f;
+    }
+    const bool dc = dcOn_;
+    if (gain_ == lastGain_ && bias_ == lastBias_ && mix_ == lastMix_)
+    {
+        const bool low = tone_ < 1.0f, blend = mix_ < 1.0f;
+        for (int s = 0; s < 2; s++)
+        {
+            float* io = side[s];
+            switch ((dc ? 4 : 0) | (low ? 2 : 0) | (blend ? 1 : 0))
+            {
+                case 0: steady<false, false, false>(io, s); break;
+                case 1: steady<false, false, true>(io, s); break;
+                case 2: steady<false, true, false>(io, s); break;
+                case 3: steady<false, true, true>(io, s); break;
+                case 4: steady<true, false, false>(io, s); break;
+                case 5: steady<true, false, true>(io, s); break;
+                case 6: steady<true, true, false>(io, s); break;
+                default: steady<true, true, true>(io, s); break;
+            }
+        }
+        return;
+    }
+    // A knob is moving (by hand, or a modulator on Fold): everything, glided a sample at a
+    // time.
     constexpr float kStep = 1.0f / kBlock;
     const float gainStep = (gain_ - lastGain_) * kStep, levelStep = (level_ - lastLevel_) * kStep;
     const float biasStep = (bias_ - lastBias_) * kStep, mixStep = (mix_ - lastMix_) * kStep;
-    float* side[2] = { left, right };
+    const float tone = tone_;
     for (int s = 0; s < 2; s++)
     {
         float* io = side[s];
@@ -370,12 +445,15 @@ void Fold::process(float* left, float* right)
             // (Moved up by 64 whole turns so the part taken off is always the floor.)
             float turn = (io[i] * gain + bias + 257.0f) * 0.25f;
             turn -= (float)(int32_t)turn;
-            const float folded = turn < 0.5f ? 4.0f * turn - 1.0f : 3.0f - 4.0f * turn;
-            // Bias leaves the wave off centre: take that back out.
-            dcOut = folded - dcIn + 0.9985f * dcOut;
-            dcIn = folded;
-            low += tone_ * (dcOut - low);
-            io[i] += mix * (low * level - io[i]);
+            float folded = level * (1.0f - __builtin_fabsf(4.0f * turn - 2.0f));
+            if (dc)
+            {
+                dcOut = folded - dcIn + kDcHold * dcOut;
+                dcIn = folded;
+                folded = dcOut;
+            }
+            low += tone * (folded - low);
+            io[i] += mix * (low - io[i]);
         }
         low_[s] = low;
         dcIn_[s] = dcIn;

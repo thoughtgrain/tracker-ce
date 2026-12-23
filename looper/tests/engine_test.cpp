@@ -389,7 +389,7 @@ void testEachEffectDoesSomething()
                            { "space", kSpaceSend, 80 },      { "compress", kColorCompress, 80 },
                            { "noise", kColorNoise, 80 },     { "pan", kPan, 0 },
                            { "tremolo", kTremDepth, 100 },   { "chorus", kChorusMix, 50 },
-                           { "fold", kFoldAmount, 60 } };
+                           { "fold", kFoldAmount, 60 },      { "fold bias", kFoldBias, 60 } };
     std::vector<int16_t> reference;
     for (int c = -1; c < (int)(sizeof(cases) / sizeof(cases[0])); c++)
     {
