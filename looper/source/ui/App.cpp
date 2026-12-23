@@ -497,6 +497,13 @@ void App::handleButton(Button button, bool down)
         // Note is the loop's steps: notes first, and pressed again the two lanes of step
         // effects.
         case kBtnNote:
+            if (ui_.shift)
+            {
+                // Shift: the same steps as lanes along the loops, or as a pattern.
+                steps_.togglePattern();
+                show(&steps_);
+                break;
+            }
             steps_.show(page_ == &steps_ ? (Lane)((steps_.lane() + 1) % kLanes) : kLaneNote);
             show(&steps_);
             break;
@@ -619,7 +626,7 @@ void App::handlePad(int pad, bool down)
         case 0: home_.recordPressed(ui_, track); break;
         case 1:
             if (view.length.load() == 0)
-                ui_.say("No loop on this track yet");
+                ui_.say("Nothing recorded on this loop yet");
             else
                 engine_.post(Engine::kPlayStop, (uint8_t)track);
             break;

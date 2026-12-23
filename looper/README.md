@@ -188,7 +188,7 @@ Chorus is built the way the Polyend Synth's MOD effect is described in its manua
 - **Feedback** goes both ways from the middle. Below it the repeats come back upside down, which hollows a flanger out instead of sharpening it.
 - With Rate and Depth at 0 and Feedback high, the Flanger is a fixed comb: a metallic pitch set by Time.
 
-The delay lines are 16-bit and 512 samples long (11.6 ms), 2 KB a loop, in the Tracker's internal memory because it's read twice a sample. Mix is a crossfade, not an addition, so turning it up doesn't make the loop louder. On a test tone with Feedback up the peak rose 3.6 dB at most.
+The delay lines are 16-bit and 512 samples long (11.6 ms), 2 KB a loop, in the Tracker's internal memory because it's read twice a sample. By `make cost` a Chorus on each of four loops takes the block from 22 % to 35 %, and Ensemble to 40 %. The first version cost 43 % and 51 %: it found each tap's place in floats and converted to a whole number and back every sample, which this processor does slowly, so the taps are now tracked in 16.16 fixed point. Mix is a crossfade, not an addition, so turning it up doesn't make the loop louder. On a test tone with Feedback up the peak rose 3.6 dB at most.
 
 ### Presets
 
@@ -228,11 +228,13 @@ The Tape page's **Source** knob says what a track plays while it has no loop of 
 
 Loops and Both are what make a track a bus. Set loop 4 to Loops, put Grain on it, and loops 1–3 are granulated together through one engine; turn their Level down and you hear them only through loop 4. The feed is taken after each loop's effects and before its Level, so the fader on the source doesn't change how hard it hits the bus, and a muted loop feeds nothing. A fed track never feeds another fed track, which is what keeps this from howling.
 
-### Freeze
+### Freeze and Smear: two ideas from Clouds
 
-On the Grain effect's second page, key 6 is **Freeze** (Shift: on every loop). It's the one control I took from Mutable Instruments' Clouds as an idea: the grains stop following the loop and stay on what was under the head when you pressed it. On a live track it also stops new sound coming in, so the last bar stays put for the grains to work on while you play something else.
+**Shift + Play grains** (key 7 on the Grain effect's second page) is **Freeze**. The grains stop following the loop and stay on what was under the head when you pressed it. On a live track it also stops new sound coming in, so the last bar stays put for the grains to work on while you play something else. The key reads "Frozen" while it's on.
 
-I looked at what a port of Clouds itself would take, since Retrack carries one. Retrack runs it as a single send effect for the whole instrument: Clouds' granular player and diffuser at its own 32 kHz, capped at 12 grains, around a 512 KB record buffer, resampled on the way in and out. That's a sensible shape, and Clouds is MIT-licensed, so it could be ported here from Mutable Instruments' own source. It isn't in yet for two reasons: the buffer would come out of loop memory (about three seconds of it), and I want a `make cost` figure for it before it goes in beside four loops. Until then the per-loop grain engine has Clouds' Position (Play grains), Size, Pitch, Density and Texture (Contour), and Freeze was the missing piece. It costs one comparison a grain.
+**Smear** (the last knob on that page) sends the grains, and only the grains, through a diffuser: two all-pass filters a side, one after the other. An all-pass keeps every frequency as loud as it was and changes when each one arrives, so a grain's hard edge turns into a breath and a dense cloud turns into something close to a reverb tail. It sits before the grains join the loop, so the loop underneath stays sharp.
+
+Both come from Mutable Instruments' Clouds as ideas. I looked at what a port of Clouds itself would take, since Retrack carries one. Retrack runs it as a single send effect for the whole instrument: Clouds' granular player and diffuser at its own 32 kHz, capped at 12 grains, around a 512 KB record buffer, resampled on the way in and out. Clouds is MIT-licensed, so it could be ported here from Mutable Instruments' own source, but the buffer would come out of loop memory (about three seconds of it) and a second grain engine would sit beside the four the loops already have. The per-loop engine already had Clouds' Position (Play grains), Size, Pitch, Density and Texture (Contour); Freeze and the diffuser were the two pieces missing, so I built those here instead: a loop each, 1.5 KB a loop. Smear isn't free: by `make cost`, four loops of grains go from 42 % of a block to 58 % with it on all four, about 4 % a loop. My first version was three stages in floats and cost 7 % a loop, which is why it's two stages of integer maths now. With Smear at 0 it costs nothing.
 
 ### Playing the grains from the pads
 
@@ -436,6 +438,7 @@ This is the part that's borrowed from what the Tracker is. A tracker row has a n
 - **FX1** and **FX2** are two effect lanes. Pick the step, press a screen key for the effect, turn the encoder for its amount: Reverse, Repeat (the first 1/2 to 1/16 of the step, stuttered), Cutoff, Crush, Drive, Echo and Space (throws), Level (0 is a cut). If both lanes set the same knob on a step, FX2 wins.
 - Left / Right move the cursor, Delete clears the step, Shift + Delete clears every lock on the track, Shift + a strip pad clears that step directly.
 - The screen is the four loops, faint, cut into their steps, with the locks written on them: a pattern on its side. The amber line is the tape head.
+- **Shift + Note** turns that pattern the right way up: steps run down the screen, the four loops are the columns, and a cell reads note, effect, effect, as a Tracker row does. Up / Down walk the steps and Left / Right cross the loops, the way they do in the Tracker's own pattern. An amber mark by a cell is where that loop is playing; loops of different lengths show their marks on different rows. It's the same data and the same keys, so use whichever view reads better for what you're doing.
 
 **A note is a tape retouch, not a pitch shifter.** For the length of the step the tape runs faster or slower from the step's start, so +12 gets through twice as much audio and runs on into what follows, and −12 only gets halfway. Reverse plays the step from its end backwards. When the step is over the head is put back on the bar clock, so the loop never drifts. That's deliberate: it's what varispeed on that one spot of tape would do. (The Grain device is still there for pitch that keeps its length.)
 

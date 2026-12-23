@@ -32,7 +32,7 @@ bool StepsPage::hasLoop(Ui& ui) const
     const TrackView& view = ui.engine->track(ui.track);
     if (view.length.load() > 0 && view.state.load() != TrackState::kRecording)
         return true;
-    ui.say("No loop on this track yet");
+    ui.say("Nothing recorded on this loop yet");
     return false;
 }
 
@@ -55,6 +55,21 @@ bool StepsPage::key(Ui& ui, int index, bool down)
 
 bool StepsPage::button(Ui& ui, Button button, bool down)
 {
+    if (pattern_ &&
+        (button == kBtnUp || button == kBtnDown || button == kBtnLeft || button == kBtnRight))
+    {
+        // As in the Tracker's pattern: Up and Down along the steps, Left and Right across.
+        if (!down)
+            return true;
+        if (button == kBtnUp || button == kBtnDown)
+            step_ = (step_ + (button == kBtnDown ? 1 : kSteps - 1)) % kSteps;
+        else
+        {
+            const int count = ui.trackCount();
+            ui.track = (ui.track + (button == kBtnRight ? 1 : count - 1)) % count;
+        }
+        return true;
+    }
     if (button == kBtnLeft || button == kBtnRight)
     {
         if (down)
@@ -70,7 +85,7 @@ bool StepsPage::button(Ui& ui, Button button, bool down)
     {
         for (int i = 0; i < kSteps * kLanes; i++)
             ui.setStep(ui.track, i / kLanes, i % kLanes, 0);
-        ui.say("All locks off this track");
+        ui.say("All locks off this loop");
     }
     else if (ui.steps[ui.track][step_][lane_] == 0)
     {
@@ -127,6 +142,99 @@ bool StepsPage::strip(Ui& ui, int track, int step, bool down)
     return true;
 }
 
+// The legend shows what each step holds on this lane, so the grid on screen is the loop's
+// steps as they lie under the pads.
+bool StepsPage::padHelp(Ui& ui, int row, bool shifted, char what[48], char names[8][12])
+{
+    if (row < 0 || row >= kTracks)
+        return false;
+    snprintf(what, 48, shifted ? "Take the lock off that step" : "Pick the step to write on");
+    for (int s = 0; s < kSteps; s++)
+    {
+        char value[16];
+        formatStep(lane_, ui.steps[row][s][lane_], value, sizeof(value));
+        if (shifted)
+        {
+            if (value[0] != 0)
+                snprintf(names[s], 12, "Clear");
+        }
+        else if (value[0] != 0)
+            snprintf(names[s], 12, "%.11s", value);
+        else
+            snprintf(names[s], 12, "Step %d", s + 1);
+    }
+    return true;
+}
+
+// The pattern: what the lanes hold, set out as the Tracker sets out a pattern. Steps run
+// down, loops across, and a cell is the step's note and its two effects on one line.
+void StepsPage::drawPattern(Ui& ui)
+{
+    Gfx& g = *ui.gfx;
+    constexpr int kTop = kBodyTop + 40, kRowTall = 41, kNumberWide = 44;
+    constexpr int kColWide = (Gfx::kWidth - kNumberWide - 8) / kTracks;
+    constexpr int kField[kLanes] = { 10, 52, 118 };
+    const int count = ui.trackCount();
+    char text[24];
+    for (int t = 0; t < count; t++)
+    {
+        const int x = kNumberWide + t * kColWide;
+        const bool selected = t == ui.track;
+        if (ui.loopName[t][0] != 0)
+            snprintf(text, sizeof(text), "%s", ui.loopName[t]);
+        else
+            snprintf(text, sizeof(text), "Loop %d", t + 1);
+        g.colour(selected ? colour::kWhite : colour::kMid);
+        g.text(selected ? kFontBold17 : kFontLight17, x + 10, kBodyTop + 32, text);
+    }
+    for (int s = 0; s < kSteps; s++)
+    {
+        const int y = kTop + 20 + s * kRowTall;
+        // Every other pair of steps a shade apart, the way a pattern marks its beats.
+        if ((s / 2) % 2 == 0)
+        {
+            g.colour(colour::kFaint);
+            g.rect(0, y, Gfx::kWidth, kRowTall - 2);
+        }
+        snprintf(text, sizeof(text), "%d", s + 1);
+        g.colour(s == step_ ? colour::kWhite : colour::kMid);
+        g.text(kFontRegular14, 16, y + 12, text);
+        for (int t = 0; t < count; t++)
+        {
+            const TrackView& view = ui.engine->track(t);
+            const int x = kNumberWide + t * kColWide;
+            const bool here = t == ui.track && s == step_;
+            const bool playing = view.length.load() != 0 && view.step.load() == s;
+            if (playing)
+            {
+                g.colour(colour::kAmber);
+                g.rect(x + 2, y, 3, kRowTall - 2);
+            }
+            for (int l = 0; l < kLanes; l++)
+            {
+                char value[16];
+                formatStep(l, ui.steps[t][s][l], value, sizeof(value));
+                const bool active = l == lane_;
+                if (value[0] == 0)
+                {
+                    g.colour(here && active ? colour::kText : colour::kMid);
+                    g.text(kFontRegular14, x + kField[l], y + 12, l == kLaneNote ? "---" : "-----");
+                    continue;
+                }
+                g.colour(active ? colour::kWhite : colour::kText);
+                g.text(kFontRegular14, x + kField[l], y + 12, value);
+            }
+            if (here)
+            {
+                g.colour(colour::kWhite);
+                g.outline(x + 6, y + 2, kColWide - 8, kRowTall - 6);
+                // Which of the three the knob is on.
+                g.rect(x + kField[lane_], y + kRowTall - 9, lane_ == kLaneNote ? 30 : 56, 2);
+            }
+        }
+    }
+}
+
 void StepsPage::draw(Ui& ui)
 {
     Gfx& g = *ui.gfx;
@@ -143,12 +251,17 @@ void StepsPage::draw(Ui& ui)
     formatStep(lane_, ui.steps[ui.track][step_][lane_], value, sizeof(value));
     snprintf(text,
              sizeof(text),
-             "Track %d  step %d  %s",
+             "Loop %d  step %d  %s",
              ui.track + 1,
              step_ + 1,
              value[0] ? value : "empty");
     g.colour(colour::kText);
     g.text(kFontRegular14, Gfx::kWidth - 16, kBodyTop + 8, text, kRight);
+    if (pattern_)
+    {
+        drawPattern(ui);
+        return;
+    }
 
     const int x0 = HomePage::kWaveX;
     for (int t = 0; t < kTracks; t++)
@@ -281,7 +394,7 @@ bool FocusPage::key(Ui& ui, int index, bool down)
             if (view.state.load() == TrackState::kEmpty)
                 HomePage::livePressed(ui, ui.track);
             else if (view.length.load() == 0)
-                ui.say("No loop on this track yet");
+                ui.say("Nothing recorded on this loop yet");
             else
                 ui.engine->post(Engine::kPlayStop, track);
             return true;

@@ -66,7 +66,7 @@ bool EditPage::key(Ui& ui, int index, bool down)
         case 4: ui.askName("Loop name", ui.loopName[ui.track], Ui::kLoopName); return true;
         case 5:
             if (track.length.load() == 0)
-                ui.say("No loop on this track yet");
+                ui.say("Nothing recorded on this loop yet");
             else
                 ui.engine->post(Engine::kPlayStop, (uint8_t)ui.track);
             return true;
@@ -121,7 +121,7 @@ void EditPage::draw(Ui& ui)
         state == TrackState::kCountIn)
     {
         g.colour(colour::kText);
-        g.text(kFontLight17, 400, 200, "No loop on this track yet", kCentre);
+        g.text(kFontLight17, 400, 200, "Nothing recorded on this loop yet", kCentre);
         g.colour(colour::kMid);
         g.text(
           kFontRegular14, 400, 236, "Record or load one, then set its loop points here", kCentre);

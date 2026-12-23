@@ -529,7 +529,7 @@ void SystemPage::draw(Ui& ui)
         // 172 KB/s is one stereo track.
         snprintf(text, sizeof(text), "write %u, read %u KB/s", (unsigned)writeKbs_, (unsigned)readKbs_);
         row("Card speed", text);
-        snprintf(text, sizeof(text), "%u tracks' worth of reading", (unsigned)(readKbs_ / 172));
+        snprintf(text, sizeof(text), "%u loops' worth of reading", (unsigned)(readKbs_ / 172));
         row("", text);
     }
     else

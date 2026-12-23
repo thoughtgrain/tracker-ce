@@ -10,7 +10,7 @@
 #           holes anywhere.
 # samples.txt browses the card, auditions a WAV and loads two in different formats into
 #           loops: the project saved afterwards has to hold them at the right lengths.
-# locks.txt sets step locks and a scene, saves, clears, loads and saves again: the settings
+# locks.txt sets step locks, a scene and a song, saves, clears, loads and saves again: the settings
 #           file has to hold them, and come out the same the second time.
 set -euo pipefail
 
@@ -124,7 +124,8 @@ print('%s load log: %d columns, %d rows' % ('ok  ' if ok else 'FAIL', len(names)
 first = open(out + '/locks/card/Looper/03/project.txt').read()
 again = open(out + '/locks/card/Looper/04/project.txt').read()
 # +7 on step 3, Reverse on 5, Level 0 on 8, and modulator 1 on loop 1's Cutoff by 30
-wanted = ['s 0 2 0 32', 's 0 4 1 256', 's 0 7 2 2048', 'm 0 0 8 30']
+# and a song of scene 1 for 4 bars, then for 2
+wanted = ['s 0 2 0 32', 's 0 4 1 256', 's 0 7 2 2048', 'm 0 0 8 30', 'o 0 1 4', 'o 1 1 2']
 lines = first.split('\n')
 ok = all(w in lines for w in wanted) and any(l.startswith('c 0 ') for l in lines) and first == again
 failed = failed or not ok

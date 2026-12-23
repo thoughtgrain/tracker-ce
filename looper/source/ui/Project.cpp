@@ -471,7 +471,7 @@ void Project::nextSaveTrack()
         }
         cursor_ = 0;
         phase_ = kSaveData;
-        snprintf(status_, sizeof(status_), "Saving track %d", track_ + 1);
+        snprintf(status_, sizeof(status_), "Saving loop %d", track_ + 1);
         return;
     }
 }
@@ -593,7 +593,7 @@ void Project::nextLoadTrack()
         phase_ = kLoadWaitReserve;
         retryAtMs_ = ui_->nowMs + 250;
         waitUntilMs_ = ui_->nowMs + 4000;
-        snprintf(status_, sizeof(status_), "Loading track %d", track_ + 1);
+        snprintf(status_, sizeof(status_), "Loading loop %d", track_ + 1);
         return;
     }
 }
@@ -607,7 +607,7 @@ bool Project::copyTrack(int from)
     total_ = engine.track(from).length.load();
     if (total_ == 0)
     {
-        ui_->say("No loop on this track to copy");
+        ui_->say("No loop here to copy");
         return false;
     }
     if (!tracksQuiet())
@@ -623,7 +623,7 @@ bool Project::copyTrack(int from)
     }
     if (to < 0)
     {
-        ui_->say("No empty track to copy into");
+        ui_->say("No empty loop to copy into");
         return false;
     }
     source_ = from;
@@ -634,7 +634,7 @@ bool Project::copyTrack(int from)
     engine.post(Engine::kReserve, (uint8_t)to, (int32_t)total_);
     phase_ = kCopyWaitReserve;
     waitUntilMs_ = ui_->nowMs + 1500;
-    snprintf(status_, sizeof(status_), "Copying to track %d", to + 1);
+    snprintf(status_, sizeof(status_), "Copying to loop %d", to + 1);
     return true;
 }
 
@@ -756,7 +756,7 @@ bool Project::update()
                 phase_ = kLoadSettings;
             }
             else if (now > waitUntilMs_)
-                finish("Couldn't clear the tracks to load");
+                finish("Couldn't clear the loops to load");
             break;
         }
         case kLoadSettings: {
@@ -963,7 +963,10 @@ bool Project::update()
                 current_ = slot_;
                 char text[64];
                 if (skipped_ > 0)
-                    snprintf(text, sizeof(text), "Loaded, but %d track%s didn't fit in memory", skipped_,
+                    snprintf(text,
+                             sizeof(text),
+                             "Loaded, but %d loop%s didn't fit in memory",
+                             skipped_,
                              skipped_ == 1 ? "" : "s");
                 else
                     snprintf(text, sizeof(text), "Loaded slot %d", slot_ + 1);
@@ -1050,7 +1053,7 @@ bool Project::update()
             ui_->track = track_;
             {
                 char text[32];
-                snprintf(text, sizeof(text), "Copied to track %d", track_ + 1);
+                snprintf(text, sizeof(text), "Copied to loop %d", track_ + 1);
                 finish(text);
             }
             break;

@@ -214,7 +214,7 @@ bool HomePage::clearPressed(Ui& ui, int track, bool all)
             ui.engine->post(Engine::kClearAll);
         else
             ui.engine->post(Engine::kClear, (uint8_t)track);
-        ui.say(all ? "All tracks cleared" : "Track cleared");
+        ui.say(all ? "All loops cleared" : "Loop cleared");
         return true;
     }
     if (!all && ui.engine->track(track).state.load() == TrackState::kEmpty)
@@ -224,7 +224,7 @@ bool HomePage::clearPressed(Ui& ui, int track, bool all)
     }
     clearArmed_ = want;
     clearArmedMs_ = ui.nowMs;
-    ui.say(all ? "Press again to clear ALL tracks" : "Press again to clear this track");
+    ui.say(all ? "Press again to clear ALL loops" : "Press again to clear this loop");
     return true;
 }
 
@@ -243,7 +243,7 @@ void HomePage::livePressed(Ui& ui, int track)
 {
     const bool on = ui.params[track][kTapeLive] == 0;
     ui.setParam(track, kTapeLive, on ? 1 : 0);
-    ui.say(on ? "Live: the input plays through this track's chain" : "Live off");
+    ui.say(on ? "Live: the input plays through this loop's effects" : "Live off");
 }
 
 void HomePage::recordPressed(Ui& ui, int track)
@@ -341,7 +341,7 @@ bool HomePage::strip(Ui& ui, int track, int step, bool down)
         return true;
     if (ui.engine->track(track).length.load() == 0)
     {
-        ui.say("No loop on this track yet");
+        ui.say("Nothing recorded on this loop yet");
         return true;
     }
     ui.engine->post(Engine::kJump, (uint8_t)track, step);
@@ -978,7 +978,7 @@ bool ChainPage::key(Ui& ui, int index, bool down)
                     ui.setMod(t, m, list[c], 0);
             }
         }
-        ui.say(ui.shift ? "Device reset on all tracks" : "Device reset on this track");
+        ui.say(ui.shift ? "Reset on all loops" : "Reset on this loop");
         return true;
     }
     return false;

@@ -1,4 +1,4 @@
-# Step locks, a scene and a modulator's link, through a project: set them, save, clear everything, load, and save
+# Step locks, a scene, a song and a modulator's link, through a project: set them, save, clear everything, load, and save
 # again to another slot. The two settings files must come out the same.
 wait 400
 input 220 0.4
@@ -28,6 +28,19 @@ press s8
 press song
 press s1
 wait 200
+# The song: scene 1 twice, the second row for two bars fewer.
+press song
+wait 150
+press pad4
+wait 150
+press pad4
+wait 150
+press up
+wait 150
+turn -1
+wait 100
+turn -1
+wait 150
 press file
 turn 2
 wait 100

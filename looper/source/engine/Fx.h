@@ -238,9 +238,9 @@ class Chorus
     bool cleared_ = false;
 };
 
-// Smear: three all-pass filters a side, one after the other, in the line of the diffuser in
+// Smear: two all-pass filters a side, one after the other, in the line of the diffuser in
 // Mutable Instruments' Clouds. It keeps every frequency as loud as it was and scatters when
-// each arrives, so a grain's edge turns from a click into a breath. 2.2 KB a loop.
+// each arrives, so a grain's edge turns from a click into a breath. 1.5 KB a loop.
 class Smear
 {
   public:
@@ -248,9 +248,10 @@ class Smear
     void process(float* left, float* right, float amount);
 
   private:
-    static constexpr int kStages = 3;
-    static constexpr int kLength[2][kStages] = { { 113, 162, 241 }, { 127, 179, 263 } };
-    static constexpr int kTotal = 113 + 162 + 241 + 127 + 179 + 263;
+    // (Three was the plan. The third cost as much as the first two and added the least.)
+    static constexpr int kStages = 2;
+    static constexpr int kLength[2][kStages] = { { 149, 241 }, { 163, 263 } };
+    static constexpr int kTotal = 149 + 241 + 163 + 263;
     int16_t line_[kTotal];
     uint16_t at_[2][kStages] = {};
     float last_ = 0.0f;

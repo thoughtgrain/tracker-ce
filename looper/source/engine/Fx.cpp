@@ -339,30 +339,42 @@ void Smear::process(float* left, float* right, float amount)
             line_[i] = 0;
         cleared_ = true;
     }
-    // The lines hold half scale, so what an all-pass builds up inside has room.
-    constexpr float kIn = 16384.0f, kOut = 1.0f / 16384.0f, kG = 0.625f;
+    // Whole numbers at half scale all the way through, so what an all-pass builds up inside
+    // has room and a stage is a handful of integer steps. (In floats, with a conversion each
+    // way a stage, four loops of this cost a quarter of the processor.) The gain is 5/8.
+    constexpr float kIn = 16384.0f, kOut = 1.0f / 16384.0f;
     float* side[2] = { left, right };
     int16_t* line = line_;
     const float step = (amount - last_) * (1.0f / kBlock);
     for (int s = 0; s < 2; s++)
     {
         float* io = side[s];
-        // The side's three filters, a block each: every pass is one short line in step.
-        float wet[kBlock];
+        int32_t wet[kBlock];
         for (int i = 0; i < kBlock; i++)
-            wet[i] = io[i] * kIn;
+            wet[i] = (int32_t)(io[i] * kIn);
         for (int stage = 0; stage < kStages; stage++)
         {
             const int length = kLength[s][stage];
             int at = at_[s][stage];
-            for (int i = 0; i < kBlock; i++)
+            // In runs that end where the line does, so the wrap is asked about once a run.
+            int i = 0;
+            while (i < kBlock)
             {
-                const float delayed = (float)line[at];
-                const float out = delayed - kG * wet[i];
-                const int32_t store = (int32_t)(wet[i] + kG * out);
-                line[at] = (int16_t)(store > 32767 ? 32767 : (store < -32767 ? -32767 : store));
-                wet[i] = out;
-                if (++at >= length)
+                int run = length - at;
+                if (run > kBlock - i)
+                    run = kBlock - i;
+                int16_t* cell = line + at;
+                for (int n = 0; n < run; n++)
+                {
+                    const int32_t in = wet[i + n];
+                    const int32_t out = cell[n] - ((in * 5) >> 3);
+                    const int32_t store = in + ((out * 5) >> 3);
+                    cell[n] = (int16_t)(store > 32767 ? 32767 : (store < -32768 ? -32768 : store));
+                    wet[i + n] = out;
+                }
+                i += run;
+                at += run;
+                if (at >= length)
                     at = 0;
             }
             at_[s][stage] = (uint16_t)at;
@@ -372,7 +384,7 @@ void Smear::process(float* left, float* right, float amount)
         for (int i = 0; i < kBlock; i++)
         {
             mix += step;
-            io[i] += mix * (wet[i] * kOut - io[i]);
+            io[i] += mix * ((float)wet[i] * kOut - io[i]);
         }
     }
     last_ = amount;
