@@ -32,6 +32,7 @@ void SongPage::start(Ui& ui)
         return;
     }
     on_ = true;
+    ui.sceneByHand = false;
     at_ = -1;
     next_ = 0;
     barsIn_ = 0;
@@ -49,6 +50,17 @@ void SongPage::start(Ui& ui)
 
 void SongPage::run(Ui& ui)
 {
+    // A scene launched by hand wins: the song stops where it is and doesn't take it back
+    // at the next row.
+    if (ui.sceneByHand)
+    {
+        ui.sceneByHand = false;
+        if (on_)
+        {
+            on_ = false;
+            ui.say("Song stopped: you launched a scene");
+        }
+    }
     if (!on_)
         return;
     const int rows = length(ui);

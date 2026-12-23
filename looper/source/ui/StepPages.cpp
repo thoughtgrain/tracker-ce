@@ -668,6 +668,7 @@ bool ScenePage::key(Ui& ui, int index, bool down)
     else
     {
         ui.engine->post(Engine::kSceneLaunch, 0, index);
+        ui.sceneByHand = true;
         const EngineView& view = ui.engine->view();
         const bool waits = view.running.load() && view.barFrames.load() != 0;
         snprintf(text, sizeof(text), waits ? "Scene %d at the bar line" : "Scene %d", index + 1);

@@ -345,6 +345,7 @@ class Engine
         Color color;
         Chorus chorus;
         Smear smear;
+        Fold fold;
         Color lofi; // the same device again, for the Lo-fi effect's half of its knobs
         float tremL = 1.0f, tremR = 1.0f;
         float tremPhase = 0.0f;

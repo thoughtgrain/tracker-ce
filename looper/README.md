@@ -154,7 +154,7 @@ Each loop's sound runs **Tape → FX 1 → FX 2 → Level and Pan**, and from th
 
 Earlier builds ran every effect on every loop, always. I cut that to two slots a loop for three reasons. It's what the original Tracker can afford: by `make cost` the old everything-on case was past 150% of a block, and two slots keeps the worst realistic case near 100%. It's also easier to play, because FX1 and FX2 on the panel are now exactly the two things this loop has. And it stops the gain stacking that made a resonant filter into a dense grain cloud painfully loud.
 
-A slot holds one of seven effects:
+A slot holds one of eight effects:
 
 | Effect | What it is | Knobs |
 | :--- | :--- | :--- |
@@ -165,6 +165,7 @@ A slot holds one of seven effects:
 | **Lo-fi** | Sample-rate crush and noise that follows the loop | Crush, Noise, N decay, N tone |
 | **Tremolo** | Level moved in time with the bar | Depth, Rate (1 bar to 1/32), Shape (sine, gate, pluck, swell), Width |
 | **Chorus** | A swept delay line a side, with feedback | Mix, Rate, Depth, Model (Chorus, Ensemble, Flanger, Cross), Feedback (±), Time |
+| **Fold** | A wavefolder: what passes full scale turns back on itself | Fold, Bias, Tone, Mix |
 
 A new loop starts with Filter in FX 1 and Grain in FX 2. The rules:
 
@@ -189,6 +190,19 @@ Chorus is built the way the Polyend Synth's MOD effect is described in its manua
 - With Rate and Depth at 0 and Feedback high, the Flanger is a fixed comb: a metallic pitch set by Time.
 
 The delay lines are 16-bit and 512 samples long (11.6 ms), 2 KB a loop, in the Tracker's internal memory because it's read twice a sample. By `make cost` a Chorus on each of four loops takes the block from 22 % to 35 %, and Ensemble to 40 %. The first version cost 43 % and 51 %: it found each tap's place in floats and converted to a whole number and back every sample, which this processor does slowly, so the taps are now tracked in 16.16 fixed point. Mix is a crossfade, not an addition, so turning it up doesn't make the loop louder. On a test tone with Feedback up the peak rose 3.6 dB at most.
+
+### Fold
+
+Drive flattens what's too loud. Fold turns it back: the loop is turned up, and whatever passes full scale is reflected down again, then up again, as many times as it takes. Loud parts grow new overtones where a clipper would square them off, so it reacts to how hard the loop is playing. A soft passage barely changes; a hit splinters.
+
+- **Fold** is how far the loop is turned up before folding, 1× to 9×.
+- **Bias** pushes the wave off centre, so its two halves fold differently. That's where even harmonics come from: on a plain tone it reads as an octave appearing.
+- **Tone** is a low-pass after the fold, because a hard fold is bright.
+- **Mix** blends it with the untouched loop.
+
+Fold and Bias can be modulated, and a slow modulator on Fold is the reason to use this effect: the timbre moves the way a filter sweep does, but by adding overtones instead of removing them.
+
+It holds no audio, so it costs no memory: by `make cost` four loops with Fold go from 22 % of a block to 33 %. A folded wave always reaches full scale, however quiet the loop was, so the output is scaled back towards half as Fold goes up. On a half-scale test tone the presets peak between 2 dB under and 1.5 dB over the dry tone.
 
 ### Presets
 
@@ -407,6 +421,8 @@ The Tracker has a Song page that plays patterns in a list. This is the same page
 - **Pads 5–12 write it.** Tap a scene's pad and it goes on the row under the cursor, which moves on. Tapping scenes in order is the arrangement.
 - **Encoder**: the row's length, 1 to 32 bars. **Shift + encoder**: the row's scene. **Up / Down** walk the list. **Insert** and **Delete** (keys 2 and 3) open and close a row.
 - **Play song** (key 1) starts from the top at the next bar line. The row that's playing is white with a line for how far through it is; the next one blinks amber in its last bar.
+
+Launching a scene by hand (a pad on the Scenes page, or a MIDI program change) stops the song where it is, so the two never fight over what plays next.
 
 It runs in the main loop, not the audio interrupt. The engine already knew how to bring a scene in on the bar line; the song watches the bar go by and asks for the next row's scene one bar ahead. It's saved with the project as `o row scene bars` lines.
 

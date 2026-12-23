@@ -2287,6 +2287,15 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                     t.lofi.process(l, r);
                     continue;
                 }
+                if (kind == kFxFold)
+                {
+                    t.fold.set(value(index, kFoldAmount),
+                               value(index, kFoldBias),
+                               value(index, kFoldTone),
+                               value(index, kFoldMix));
+                    t.fold.process(l, r);
+                    continue;
+                }
                 if (kind == kFxChorus)
                 {
                     t.chorus.set(value(index, kChorusMix),

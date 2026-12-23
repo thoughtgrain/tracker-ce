@@ -92,6 +92,8 @@ struct Ui
     static constexpr int kSongRows = 16;
     uint8_t song[kSongRows] = {};
     uint8_t songBars[kSongRows] = {};
+    // A scene was launched by hand (a pad, a MIDI program change): the song gives way.
+    volatile bool sceneByHand = false;
     UserPresets* userPresets = nullptr;
     bool shift = false;
     uint32_t shiftMs = 0; // when Shift went down

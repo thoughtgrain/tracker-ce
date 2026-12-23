@@ -26,6 +26,7 @@ enum Device : uint8_t
     kDevLofi,
     kDevTrem,
     kDevChorus,
+    kDevFold,
     kDeviceCount
 };
 
@@ -134,6 +135,11 @@ enum Param : uint8_t
     kChorusFeedback, // 50 is none; below it the repeats come back upside down
     kChorusTime,
     kGrainSmear, // the grains through a diffuser: how much of them comes out smeared
+    // Fold: a wavefolder. What goes past full scale is turned back instead of clipped.
+    kFoldAmount,
+    kFoldBias, // off centre, so the two halves fold differently: even harmonics
+    kFoldTone,
+    kFoldMix,
     kParamCount
 };
 
@@ -178,6 +184,9 @@ inline bool modulatable(Param id)
         case kTremDepth:
         case kChorusMix:
         case kGrainSmear:
+        case kFoldAmount:
+        case kFoldBias:
+        case kFoldMix:
         case kChorusRate:
         case kChorusDepth:
         case kChorusFeedback:
@@ -227,10 +236,11 @@ enum FxKind : uint8_t
     kFxLofi,  // crush and noise
     kFxTrem,
     kFxChorus,
+    kFxFold,
     kFxKindCount
 };
-constexpr const char* kFxNames[kFxKindCount] = { "Off",       "Filter", "Grain",   "Drive",
-                                                 "Resonator", "Lo-fi",  "Tremolo", "Chorus" };
+constexpr const char* kFxNames[kFxKindCount] = { "Off",   "Filter",  "Grain",  "Drive", "Resonator",
+                                                 "Lo-fi", "Tremolo", "Chorus", "Fold" };
 
 // What a track records. Stored in project files: add at the end.
 enum RecordFrom : uint8_t
@@ -353,6 +363,10 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Feedback", kDevChorus, 50, 100 },
     { "Time", kDevChorus, 40, 100 },
     { "Smear", kDevGrain2, 0, 100 },
+    { "Fold", kDevFold, 0, 100 },
+    { "Bias", kDevFold, 0, 100 },
+    { "Tone", kDevFold, 100, 100 },
+    { "Mix", kDevFold, 100, 100 },
 };
 
 // Loop points: where along a loop of `length` frames a point's two knobs put it.
@@ -372,7 +386,7 @@ constexpr uint32_t kTrimMinFrames = 512;
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",    "Grain",  "Filter", "Drive",
                                                      "Echo",    "Motion", "Mix",    "Resonator",
                                                      "Grain 2", "Off",    "Lo-fi",  "Tremolo",
-                                                     "Chorus" };
+                                                     "Chorus",  "Fold" };
 
 // All the grains there are, shared by the four loops: each loop's Grains knob is its share.
 constexpr int kGrainPool = 64;

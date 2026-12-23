@@ -505,9 +505,9 @@ void HomePage::draw(Ui& ui)
 
         // (Its two effects by name, in order, lit when they're doing something; then a
         // mark for a tape that's been changed and one for modulators.)
-        static const char* const kShort[kFxKindCount] = { "-",    "Filt", "Grain", "Drive",
-                                                          "Reso", "Lofi", "Trem",  "Chor" };
-        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3, 3 };
+        static const char* const kShort[kFxKindCount] = { "-",    "Filt", "Grain", "Drive", "Reso",
+                                                          "Lofi", "Trem", "Chor",  "Fold" };
+        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3, 3, 3 };
         bool active[6];
         chainActivity(ui.params[i], active);
         int at = 16;
@@ -723,8 +723,9 @@ void ChainPage::followFx(Ui& ui)
 
 Device ChainPage::fxDevice(uint8_t kind)
 {
-    static constexpr Device kOf[kFxKindCount] = { kDevNone,    kDevFilter, kDevGrain, kDevColor,
-                                                  kDevFilter2, kDevLofi,   kDevTrem,  kDevChorus };
+    static constexpr Device kOf[kFxKindCount] = { kDevNone,  kDevFilter,  kDevGrain,
+                                                  kDevColor, kDevFilter2, kDevLofi,
+                                                  kDevTrem,  kDevChorus,  kDevFold };
     return kOf[kind % kFxKindCount];
 }
 

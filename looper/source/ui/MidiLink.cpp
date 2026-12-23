@@ -175,7 +175,10 @@ void MidiLink::program(uint8_t channel, uint8_t number)
         return;
     Ui& ui = *gLink->ui_;
     if (ui.engine->scene(number).used.load() != 0)
+    {
         ui.engine->post(Engine::kSceneLaunch, 0, number);
+        ui.sceneByHand = true;
+    }
 }
 
 } // namespace looper

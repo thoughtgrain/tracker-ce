@@ -208,6 +208,23 @@ class Echo
     uint32_t quiet_ = 0xFFFFFFFFu, tail_ = 0; // blocks since anything came in; blocks it rings for
 };
 
+// Fold: a wavefolder. The loop is turned up and whatever passes full scale is folded back on
+// itself, so loud parts grow overtones where a clipper would flatten them. It holds no audio:
+// a few numbers a loop.
+class Fold
+{
+  public:
+    // All 0..1. `amount` 0 with `bias` 0 passes the loop untouched.
+    void set(float amount, float bias, float tone, float mix);
+    void process(float* left, float* right);
+
+  private:
+    float amount_ = -1.0f;
+    float gain_ = 1.0f, level_ = 1.0f, bias_ = 0.0f, tone_ = 1.0f, mix_ = 0.0f;
+    float lastGain_ = 1.0f, lastLevel_ = 1.0f, lastBias_ = 0.0f, lastMix_ = 0.0f;
+    float low_[2] = {}, dcIn_[2] = {}, dcOut_[2] = {};
+};
+
 // Chorus: a short delay line a side whose length is swept, in the line of the Polyend Synth's
 // MOD effect (delay lines with feedback, a few models of how they're tapped and fed).
 // The lines are 16-bit and live in the Tracker's own fast memory: 2 KB a loop.

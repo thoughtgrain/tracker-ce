@@ -325,6 +325,68 @@ void Ring::process(float* left, float* right)
     last_ = amount_;
 }
 
+// -- Fold --------------------------------------------------------------------------------------
+void Fold::set(float amount, float bias, float tone, float mix)
+{
+    if (amount != amount_)
+    {
+        amount_ = amount;
+        gain_ = 1.0f + amount * (1.0f + 7.0f * amount);
+        // Folded, the wave reaches full scale however loud the loop was. Half of it back is
+        // about where a loop sits, so Fold changes the sound more than the level. (On a
+        // half-scale tone the first take of this came out 3 dB up.)
+        level_ = 0.5f + 0.5f / (gain_ * gain_);
+    }
+    bias_ = bias * 0.9f;
+    tone_ = 0.04f + 0.96f * tone * tone;
+    mix_ = amount <= 0.0f && bias <= 0.0f ? 0.0f : mix;
+}
+
+void Fold::process(float* left, float* right)
+{
+    if (mix_ <= 0.0f && lastMix_ <= 0.0f)
+    {
+        lastGain_ = gain_;
+        lastLevel_ = level_;
+        lastBias_ = bias_;
+        return;
+    }
+    constexpr float kStep = 1.0f / kBlock;
+    const float gainStep = (gain_ - lastGain_) * kStep, levelStep = (level_ - lastLevel_) * kStep;
+    const float biasStep = (bias_ - lastBias_) * kStep, mixStep = (mix_ - lastMix_) * kStep;
+    float* side[2] = { left, right };
+    for (int s = 0; s < 2; s++)
+    {
+        float* io = side[s];
+        float gain = lastGain_, level = lastLevel_, bias = lastBias_, mix = lastMix_;
+        float low = low_[s], dcIn = dcIn_[s], dcOut = dcOut_[s];
+        for (int i = 0; i < kBlock; i++)
+        {
+            gain += gainStep;
+            level += levelStep;
+            bias += biasStep;
+            mix += mixStep;
+            // A triangle wave of the input: straight through up to full scale, then back.
+            // (Moved up by 64 whole turns so the part taken off is always the floor.)
+            float turn = (io[i] * gain + bias + 257.0f) * 0.25f;
+            turn -= (float)(int32_t)turn;
+            const float folded = turn < 0.5f ? 4.0f * turn - 1.0f : 3.0f - 4.0f * turn;
+            // Bias leaves the wave off centre: take that back out.
+            dcOut = folded - dcIn + 0.9985f * dcOut;
+            dcIn = folded;
+            low += tone_ * (dcOut - low);
+            io[i] += mix * (low * level - io[i]);
+        }
+        low_[s] = low;
+        dcIn_[s] = dcIn;
+        dcOut_[s] = dcOut;
+    }
+    lastGain_ = gain_;
+    lastLevel_ = level_;
+    lastBias_ = bias_;
+    lastMix_ = mix_;
+}
+
 // -- Smear -------------------------------------------------------------------------------------
 void Smear::process(float* left, float* right, float amount)
 {

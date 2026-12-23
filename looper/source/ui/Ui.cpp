@@ -258,7 +258,8 @@ void chainActivity(const uint8_t* p, bool active[6])
     active[3] =
       (in(kFxColor) && (p[kColorDrive] != 0 || p[kColorTilt] != 50 || p[kColorCompress] != 0)) ||
       (in(kFxLofi) && (p[kColorCrush] != 0 || p[kColorNoise] != 0)) ||
-      (in(kFxTrem) && p[kTremDepth] != 0) || (in(kFxChorus) && p[kChorusMix] != 0);
+      (in(kFxTrem) && p[kTremDepth] != 0) || (in(kFxChorus) && p[kChorusMix] != 0) ||
+      (in(kFxFold) && (p[kFoldAmount] != 0 || p[kFoldBias] != 0));
     active[4] = p[kEchoMix] != 0;
     active[5] = false; // the modulators' links aren't knobs: Ui::modLinks() knows
 }

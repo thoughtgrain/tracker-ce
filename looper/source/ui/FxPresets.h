@@ -187,5 +187,14 @@ constexpr FxPreset kFxPresetTable[kFxKindCount][kFxPresets] = {
           { kChorusDepth, 0 },
           { kChorusFeedback, 95 },
           { kChorusTime, 30 } } } },
+    // Fold
+    { { "Clean", { { kEnd, 0 } } },
+      { "Warm", { { kFoldAmount, 15 }, { kFoldTone, 70 }, { kEnd, 0 } } },
+      { "Fold", { { kFoldAmount, 40 }, { kEnd, 0 } } },
+      { "Buzz", { { kFoldAmount, 70 }, { kEnd, 0 } } },
+      { "Shred", { { kFoldAmount, 100 }, { kEnd, 0 } } },
+      { "Octave", { { kFoldAmount, 30 }, { kFoldBias, 100 }, { kEnd, 0 } } },
+      { "Glass", { { kFoldAmount, 60 }, { kFoldBias, 40 }, { kFoldMix, 60 }, { kEnd, 0 } } },
+      { "Dark", { { kFoldAmount, 80 }, { kFoldTone, 35 }, { kEnd, 0 } } } },
 };
 } // namespace looper
