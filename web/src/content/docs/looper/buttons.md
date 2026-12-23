@@ -28,7 +28,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 
 | Key | What it opens |
 | :--- | :--- |
-| Note | Step locks. Again: the FX 1 lane, then FX 2. **Shift + Note**: all four loops as a pattern |
+| Note | The pattern: steps down the screen, a note and two effects a loop. **Shift + Note**: the lane view. **Shift + pad** or **Shift + encoder**: pick one of the loop's eight patterns. **Copy**: a copy of the pattern in the next empty one |
 | Instr | The loop's strip: level, pan, sends to Echo, Space and Mod, Mute, Solo |
 | FX1 / FX2 | The loop's two effect slots. Again: the effect's second page. **Shift + FX**: swap the slots |
 
@@ -37,7 +37,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | Key | What it opens |
 | :--- | :--- |
 | Params | Motion: the loop's four modulators and what each one moves |
-| Master | Space, the shared echo and reverb. Again: Mod and the master level |
+| Master | Echo. Again: Space (the reverb), then Mod (or Clouds, two pages). Key 7 is the effect's level and key 8 the master level on all of them |
 | Song | Scenes. Again: the Song page |
 | Perform | Punch-in effects on the pads |
 | Pattern | Loops, the home page. Again: the selected loop on its own |

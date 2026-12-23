@@ -1,15 +1,21 @@
 ---
-title: "8. The shared echo and reverb"
-description: "Master holds what all four loops share: the echo and reverb they send to, the Mod effect, and the master level."
+title: "8. The shared echo, reverb and Mod"
+description: "Master holds what all four loops share: the echo, the reverb, the Mod effect (which can be Clouds) and the master level."
 ---
 
 import KeyPath from '../../../../components/KeyPath.astro';
 
 <KeyPath at={"Master"} />
 
-Back on [Instr](./strip.mdx) each loop got a send to Echo, Space and Mod. **Master** is where those three live: one echo, one reverb and one Mod effect, shared by all four loops.
+Back on [Instr](./strip.mdx) each loop got a send to Echo, Space and Mod. **Master** is where those three live: one echo, one reverb and one Mod effect, shared by all four loops. Pressing Master again walks the three pages, named along the top.
 
-![The Space page: Time, Feedback, Tone and Wash for the echo, then Size, Damp, Shimmer and Return for the reverb.](../../../../assets/looper/90-space.png)
+Two things are in the same place on every page: **key 7 is that effect's level** and **key 8 is the master level** for everything, with the output meter at the edge of the screen beside it.
+
+## Echo
+
+![The Echo page: a picture of the repeats across two bars, then Time, Feedback, Tone, Wash, Return and Master.](../../../../assets/looper/90-echo.png)
+
+The picture is two bars: the hit at the left, then its repeats, as tall as Feedback leaves them and as bright as Tone does. The amber line is Wash, how much of the echo goes on into the reverb.
 
 | Key | What it sets |
 | :--- | :--- |
@@ -17,19 +23,48 @@ Back on [Instr](./strip.mdx) each loop got a send to Echo, Space and Mod. **Mast
 | 2, **Feedback** | How many repeats |
 | 3, **Tone** | How dark each repeat gets |
 | 4, **Wash** | How much of the echo goes on into the reverb |
-| 5, **Size** | The reverb's length |
-| 6, **Damp** | How quickly the top end dies away |
-| 7, **Shimmer** | The reverb feeding itself an octave up |
-| 8, **Return** | How loud the whole thing comes back |
+| 7, **Return** | How loud the echo and reverb come back (they share one return) |
 
-Holding **Shift** shows eight presets on the pads; **Shift + pad** picks one.
+## Space
 
-![The pad legend on the Space page: echo times in white and the presets Room, Hall, Slap, Dub, Tape, Shimmer, Wash and Church in amber.](../../../../assets/looper/91-legend-space.png)
+![The Space page: a picture of the reverb's tail, then Size, Damp, Shimmer, Return and Master.](../../../../assets/looper/91-space.png)
 
-![The Space page after choosing Dub: a dotted-eighth echo with more feedback.](../../../../assets/looper/92-space-dub.png)
+The white line is the tail, the grey one its top end (Damp makes that fall sooner), and Shimmer shows up in amber: the reverb feeding itself an octave up.
 
-Press **Master** again for the Mod effect (chorus, flanger, vibrato, phaser, ring, crush or noise) and, on key 5, the **master level** for everything.
+On Echo and Space, holding **Shift** shows eight presets on the pads (Room, Hall, Slap, Dub, Tape, Shimmer, Wash, Church); **Shift + pad** picks one and sets both pages.
 
-![The Mod page: the effect list, Mod rate, Mod depth, Mod level and Master.](../../../../assets/looper/93-mod.png)
+## Mod
 
-Scenes don't store this page. It belongs to the song, not to a moment in it.
+![The Mod page on Chorus: the sweep drawn for both sides, then Effect, Rate, Depth, Shape, Feedback, Stereo, Level and Master.](../../../../assets/looper/92-mod.png)
+
+Key 1 picks the effect: chorus, flanger, vibrato, phaser, ring, crush, noise or Clouds. The picture changes with it. For the three that sweep a delay it draws the sweep, white for the left side and grey for the right, with a mark where it is now, so Rate, Depth, Shape and Stereo are all visible. The phaser draws its notch moving; ring, crush and noise draw a sine going in and what comes out.
+
+![The Mod page on Phaser: the notch in the spectrum.](../../../../assets/looper/93-mod-phaser.png)
+
+Key 5 is named for what it does on the effect you picked: Feedback, Pitch, Bits or Tone.
+
+## Clouds
+
+The last effect in the list is **Clouds**: Mutable Instruments' granular processor. It isn't a reverb. It records the last three seconds of whatever the loops send it and plays grains of that back. While it's chosen, the Mod send on each loop's Mix page is named Clouds.
+
+![Clouds: its recording as bars, newest at the right, and a bracket where the grains are cut from.](../../../../assets/looper/94-clouds.png)
+
+| Key | What it sets |
+| :--- | :--- |
+| 2, **Position** | How far back in the recording the grains come from |
+| 3, **Size** | How long a grain is |
+| 4, **Pitch** | The grains' pitch, an octave either way from the middle |
+| 5, **Density** | Left of the middle the grains come evenly, right of it at random; the middle is none |
+| 6, **Texture** | The grain's shape, from hard-edged to smooth, and at the top a diffuser |
+
+Clouds has two pages, shown as two dots after its name. **Master** again reaches the second: Feedback, Spread, **To Space** (how much of the cloud goes on into the reverb) and **Freeze**, which stops the recording so the grains keep playing what it holds.
+
+![Clouds' second page with Freeze on: the recording turns amber.](../../../../assets/looper/95-clouds-2.png)
+
+## Where a loop goes
+
+Tape and Mix draw the loop's whole route: tape, FX 1, FX 2, level, and the three sends going off to these pages. A send's line is as bright as the send is open, and an amber M marks anything a modulator is moving.
+
+![The Mix page with the route across the top.](../../../../assets/looper/96-route.png)
+
+Scenes don't store the Master pages. They belong to the song, not to a moment in it.

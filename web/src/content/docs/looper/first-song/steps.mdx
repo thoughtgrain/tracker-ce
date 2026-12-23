@@ -1,6 +1,6 @@
 ---
 title: "4. Sequence it"
-description: "Note opens the step locks: eight steps a loop, each of which can change pitch, reverse, repeat or change a level."
+description: "Note opens the pattern: eight steps a loop, each with a note and two effects, and eight patterns of them to switch between."
 ---
 
 import KeyPath from '../../../../components/KeyPath.astro';
@@ -9,31 +9,37 @@ import KeyPath from '../../../../components/KeyPath.astro';
 
 A loop has eight steps, and a step can carry a **lock**: something that's true only while that step plays. That's how a loop that's just a recording starts to behave like a pattern.
 
-**Note** opens the steps. Pressing it again walks through three lanes: **Note**, **FX 1** and **FX 2**.
+**Note** opens the pattern, and it reads the way the Tracker's own does: steps run down the screen, the four loops are the columns, and a cell is a note and two effects. The amber mark is where each loop is playing.
 
-![The Note lane: four rows of eight steps, one row a loop, with a line showing where each loop is now.](../../../../assets/looper/50-note.png)
+![The pattern: four columns named after the loops, eight rows of steps, the cursor on loop 1's first note.](../../../../assets/looper/50-pattern.png)
 
-Writing a lock is two presses:
+**Up** and **Down** walk the steps. **Left** and **Right** cross a loop's three fields (note, FX 1, FX 2) and then carry on into the next loop. The tabs at the top say which field the cursor is in, and the screen keys change with it.
 
-1. **Pick the step** with a pad in the loop's row (the eight pads after Record, Play, Mute and Undo).
-2. **Press a screen key** for what goes on it.
+- In the **note** field the keys are pitch offsets in semitones: -12, -7, -5, -2, +2, +5, +7, +12. The encoder goes one semitone at a time.
+- In an **FX** field the keys are step effects: **Reverse**, **Repeat**, **Cutoff**, **Crush**, **Drive**, **Echo**, **Space** and **Level**. Some are on or off; the rest take a value from the encoder. There are two FX fields so a step can have two at once.
 
-On the Note lane the keys are pitch offsets in semitones: -12, -7, -5, -2, +2, +5, +7, +12. I put +5 on step 3 and -7 on step 7 of the break.
+A pad in the loop's row jumps straight to that step. **Delete** takes the lock off the cell under the cursor.
 
-![The Note lane with +5 on step 3 and -7 on step 7 of loop 1.](../../../../assets/looper/51-notes.png)
+![-5 on step 3 of the break, and the cursor on step 5's first effect, now Reverse.](../../../../assets/looper/51-pattern-written.png)
 
-The two FX lanes hold step effects: **Reverse**, **Repeat**, **Cutoff**, **Crush**, **Drive**, **Echo**, **Space** and **Level**. Some are on or off; the rest take a value from the encoder. There are two lanes so a step can have two at once.
+## Eight patterns a loop
 
-![The FX 1 lane: step 4 reversed and step 8 repeating in eighths.](../../../../assets/looper/52-fx1-lane.png)
+Each loop has eight patterns, and each loop picks its own. The header over a column says which one that loop is on.
 
-![The FX 2 lane: step 2 has its level locked to 0, a gap in the break.](../../../../assets/looper/53-fx2-lane.png)
+- **Copy** copies the pattern that's playing into the loop's next empty one and switches to it. That's the quick way to a variation: Copy, then change two steps.
+- **Shift + a pad** in the loop's row picks pattern 1 to 8. **Shift + the encoder** steps through them.
+- While the loops run, a new pattern starts **on the next bar line**. Until then the header shows where it's going, like `1 > 3`.
 
-**Delete** takes the lock off the step under the cursor. Holding **Shift** shows which pad is which step:
+![After Copy: loop 1 is on pattern 2, with the same locks ready to change.](../../../../assets/looper/52-pattern-copy.png)
 
-![The pad legend for the step pages: each pad labelled with its step, and Clear in amber for Shift.](../../../../assets/looper/54-legend-steps.png)
+Holding **Shift** shows which pad is which:
 
-## The same thing as a pattern
+![The pad legend: each pad labelled with its step in white and its pattern in amber.](../../../../assets/looper/53-legend-patterns.png)
 
-**Shift + Note** shows all four loops side by side, top to bottom, the way a tracker shows a pattern. Same locks, different view; Shift + Note again goes back.
+Later on, a [scene](./scenes.mdx) remembers which pattern each loop was on, so a verse and a chorus can share loops and differ in their steps.
 
-![The pattern view: four columns named after the loops, eight rows of steps, with the locks written in.](../../../../assets/looper/55-pattern-view.png)
+## The same thing on its side
+
+**Shift + Note** turns the pattern on its side: one row a loop, the steps left to right, one lane at a time. Same locks, different view; Shift + Note again goes back.
+
+![The lane view: one row a loop, eight steps across.](../../../../assets/looper/54-lanes.png)
