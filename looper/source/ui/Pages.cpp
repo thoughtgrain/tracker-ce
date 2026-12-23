@@ -1346,7 +1346,12 @@ void ChainPage::draw(Ui& ui)
         {
             formatParam(id, i, text, sizeof(text));
             g.colour(i == value ? colour::kWhite : colour::kText);
-            g.text(kFontLight17, x + 13, top + 9 + (i - first) * 27, text);
+            // A word wider than the column ("Resonator") goes a size down, not off the edge.
+            const bool wide = g.textWidth(kFontLight17, text) > 82;
+            g.text(wide ? kFontRegular14 : kFontLight17,
+                   x + 13,
+                   top + (wide ? 11 : 9) + (i - first) * 27,
+                   text);
         }
         g.colour(colour::kWhite);
         g.outline(x + 4, top + 5 + (value - first) * 27, 90, 27);
