@@ -63,6 +63,7 @@ bool EditPage::key(Ui& ui, int index, bool down)
         case 1: marker_ = (uint8_t)index; return true;
         case 2: snap_ = !snap_; return true;
         case 3: zoom_ = (uint8_t)((zoom_ + 1) % 3); return true;
+        case 4: ui.askName("Loop name", ui.loopName[ui.track], Ui::kLoopName); return true;
         case 5:
             if (track.length.load() == 0)
                 ui.say("No loop on this track yet");
@@ -235,6 +236,7 @@ void EditPage::labels(Ui& ui, char text[8][14], bool lit[8])
     copyLabel(text[2], snap_ ? "Snap 1/16" : "Snap off");
     static const char* const kZooms[] = { "Zoom x1", "Zoom x4", "Zoom x16" };
     copyLabel(text[3], kZooms[zoom_ % 3]);
+    copyLabel(text[4], "Name");
     copyLabel(text[5], track.state.load() == TrackState::kStopped ? "Play" : "Stop");
     copyLabel(text[7], "Whole loop");
 }

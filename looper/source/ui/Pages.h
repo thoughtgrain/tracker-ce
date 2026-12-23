@@ -126,6 +126,12 @@ class ChainPage final : public Page
     bool pinLatched_[kTracks] = {};
     static Device fxDevice(uint8_t kind);
     void applyPreset(Ui&, int track, int preset);
+    // Your own presets: Shift + a pad loads one, or saves the loop's settings into an empty
+    // slot and asks for its name. Shift + Delete empties the one last touched.
+    void userPreset(Ui&, int track, int slot);
+    bool deleteUserPreset(Ui&, Button, bool down);
+    int8_t userSlot_ = -1;
+    bool naming_ = false;
     static int fxKnobs(uint8_t kind);
     void drawMotion(Ui&, int top, int height);
     void drawLinks(Ui&, int top, int height);

@@ -50,6 +50,8 @@ class Project
     void rescan();
     bool used(int slot) const { return (used_ >> slot) & 1u; }
     int current() const { return current_; } // the slot last saved or loaded, or -1
+    // What the project in a slot is called ("" if it has no name), as of the last rescan().
+    const char* name(int slot) const { return names_[slot]; }
 
   private:
     enum Phase : uint8_t
@@ -93,6 +95,7 @@ class Project
     Phase phase_ = kIdle;
     char status_[32] = "";
     uint32_t used_ = 0;
+    char names_[kSlots][Ui::kProjectName + 1] = {};
     int current_ = -1;
 
     int slot_ = 0;

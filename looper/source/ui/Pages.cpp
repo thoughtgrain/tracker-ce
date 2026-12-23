@@ -630,6 +630,15 @@ void HomePage::draw(Ui& ui)
                            3);
             }
         }
+        if (ui.loopName[i][0] != 0)
+        {
+            // The loop's name, as a label stuck on the corner of its tape.
+            const int wide = g.textWidth(kFontRegular12, ui.loopName[i]) + 12;
+            g.colour(colour::kBlack);
+            g.rect(kWaveX, y + 2, wide, 18);
+            g.colour(selected ? colour::kWhite : colour::kText);
+            g.text(kFontRegular12, kWaveX + 6, y + 4, ui.loopName[i]);
+        }
         // Output meter down the right edge.
         const int meter = view.level.load() * (kLaneStep - 12) / 255;
         if (meter > 0)
@@ -751,6 +760,69 @@ void ChainPage::applyPreset(Ui& ui, int track, int preset)
     char text[48];
     snprintf(text, sizeof(text), "%s: %s on loop %d", kFxNames[kind], chosen.name, track + 1);
     ui.say(text);
+}
+
+void ChainPage::userPreset(Ui& ui, int track, int slot)
+{
+    const uint8_t kind = ui.params[track][fx_ == 0 ? kFx1Type : kFx2Type] % kFxKindCount;
+    if (kind == kFxOff || ui.userPresets == nullptr)
+    {
+        ui.say("Choose an effect for this slot first");
+        return;
+    }
+    UserPreset& preset = ui.userPresets->at(kind, slot);
+    userSlot_ = (int8_t)slot;
+    char text[48];
+    if (preset.used)
+    {
+        for (int p = 0; p < kParamCount; p++)
+        {
+            if (fxOwns(kind, p))
+                ui.setParam(track, (Param)p, kParams[p].def);
+        }
+        for (int k = 0; k < preset.count; k++)
+        {
+            if (fxOwns(kind, preset.param[k]))
+                ui.setParam(track, (Param)preset.param[k], preset.value[k]);
+        }
+        snprintf(text, sizeof(text), "%s: %s on loop %d", kFxNames[kind], preset.name, track + 1);
+        ui.say(text);
+        return;
+    }
+    // An empty slot takes this loop's settings for the effect, as they are now.
+    preset.count = 0;
+    for (int p = 0; p < kParamCount && preset.count < UserPreset::kKnobs; p++)
+    {
+        if (!fxOwns(kind, p))
+            continue;
+        preset.param[preset.count] = (uint8_t)p;
+        preset.value[preset.count] = ui.params[track][p];
+        preset.count++;
+    }
+    preset.used = 1;
+    preset.name[0] = 0; // typed from nothing; left empty it becomes "User n"
+    // Saved once the name is in: the keyboard comes back here, and draw() sees it done.
+    naming_ = true;
+    ui.askName("Preset name", preset.name, UserPreset::kName);
+}
+
+// Shift + Delete with the Effect column chosen: the user preset last touched is emptied.
+bool ChainPage::deleteUserPreset(Ui& ui, Button button, bool down)
+{
+    if (button != kBtnDelete || !ui.shift || fx_ < 0 || column_[device_] != 0 || kind_ == kFxOff ||
+        userSlot_ < 0 || ui.userPresets == nullptr)
+        return false;
+    if (!down)
+        return true;
+    UserPreset& preset = ui.userPresets->at(kind_, userSlot_);
+    if (!preset.used)
+        return false;
+    char text[48];
+    snprintf(text, sizeof(text), "%s preset %s deleted", kFxNames[kind_], preset.name);
+    preset.used = 0;
+    preset.name[0] = 0;
+    ui.say(ui.userPresets->save() ? text : "Couldn't write to the card");
+    return true;
 }
 
 // How many knobs an effect has: more than six is two pages.
@@ -901,8 +973,10 @@ bool ChainPage::key(Ui& ui, int index, bool down)
     return false;
 }
 
-bool ChainPage::button(Ui&, Button button, bool down)
+bool ChainPage::button(Ui& ui, Button button, bool down)
 {
+    if (deleteUserPreset(ui, button, down))
+        return true;
     if (button != kBtnLeft && button != kBtnRight)
         return false;
     if (!down)
@@ -1009,8 +1083,12 @@ bool ChainPage::strip(Ui& ui, int track, int step, bool down)
     }
     if (id == kFx1Type || id == kFx2Type)
     {
-        // With the Effect column chosen the pads are the effect's presets, on that row's loop.
-        applyPreset(ui, track, step);
+        // With the Effect column chosen the pads are the effect's presets, on that row's loop:
+        // the built-in eight, and with Shift your own eight.
+        if (ui.shift)
+            userPreset(ui, track, step);
+        else
+            applyPreset(ui, track, step);
         return true;
     }
     const int max = kParams[id].max;
@@ -1070,6 +1148,20 @@ void bar(Gfx& g, int x, int y, int height, int value, int max, int rest, uint32_
 // in the list gets the frame.
 void ChainPage::draw(Ui& ui)
 {
+    if (naming_ && ui.go == Ui::kGoNowhere)
+    {
+        // Back from the keyboard. OK or Cancel, the preset is kept (Cancel leaves it "User n").
+        naming_ = false;
+        if (ui.userPresets != nullptr && userSlot_ >= 0 && kind_ != kFxOff)
+        {
+            UserPreset& preset = ui.userPresets->at(kind_, userSlot_);
+            if (preset.used && preset.name[0] == 0)
+                snprintf(preset.name, sizeof(preset.name), "User %d", (userSlot_ & 7) + 1);
+        }
+        if (ui.userPresets != nullptr)
+            ui.say(ui.userPresets->save() ? "Preset saved to the card"
+                                          : "Couldn't write to the card");
+    }
     Gfx& g = *ui.gfx;
     followFx(ui);
     follow_ = ui.params[ui.track][modParam(slot_, kLfoType)] == 6;
@@ -1655,9 +1747,19 @@ bool ChainPage::values(Ui& ui, char text[8][14])
 bool ChainPage::padHelp(Ui& ui, int, bool shifted, char what[48], char names[8][12])
 {
     followFx(ui);
-    if (shifted)
-        return false;
     const Param id = selected();
+    if (shifted)
+    {
+        if ((id != kFx1Type && id != kFx2Type) || kind_ == kFxOff || ui.userPresets == nullptr)
+            return false;
+        snprintf(what, 48, "Your %s presets", kFxNames[kind_]);
+        for (int n = 0; n < 8; n++)
+        {
+            const UserPreset& preset = ui.userPresets->at(kind_, n);
+            snprintf(names[n], 12, "%s", preset.used ? preset.name : "Save");
+        }
+        return true;
+    }
     if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
     {
         snprintf(what, 48, "Hold the grains at that place");

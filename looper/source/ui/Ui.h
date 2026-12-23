@@ -12,6 +12,8 @@
 
 class Platform;
 
+#include "UserPresets.h"
+
 namespace looper
 {
 // The panel, numbered as the platform reports it.
@@ -69,6 +71,24 @@ struct Ui
     Gfx* gfx = nullptr;
     Platform* platform = nullptr;
     int track = 0;
+    // Names. A project's is saved with it; a loop's too. Empty is unnamed.
+    static constexpr int kProjectName = 14, kLoopName = 10;
+    char projectName[kProjectName + 1] = "";
+    char loopName[kTracks][kLoopName + 1] = {};
+    // Asking for the keyboard: set these and go = kGoName. `named` is set when OK is pressed.
+    const char* nameTitle = "Name";
+    char* nameTarget = nullptr;
+    int nameMost = 12;
+    bool named = false;
+    void askName(const char* title, char* target, int most)
+    {
+        nameTitle = title;
+        nameTarget = target;
+        nameMost = most;
+        named = false;
+        go = kGoName;
+    }
+    UserPresets* userPresets = nullptr;
     bool shift = false;
     uint32_t shiftMs = 0; // when Shift went down
     uint32_t nowMs = 0;
@@ -138,7 +158,9 @@ struct Ui
         kGoUsb,
         kGoUsbEnd,
         kGoTemplates,
-        kGoFile
+        kGoFile,
+        kGoName, // the keyboard, on what nameTitle, nameTarget and nameMost say
+        kGoBack  // from the keyboard, to the page that asked
     };
     Go go = kGoNowhere;
     bool blink(uint32_t periodMs) const { return (nowMs % periodMs) < periodMs / 2; }

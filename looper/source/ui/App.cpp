@@ -78,6 +78,9 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     sample_.init(&sampleCard_, browse);
     browser_.init(&project_, &sample_, browse + SampleFile::kWorkBytes);
     project_.init(&ui_, platform->getFileSystem(), &pager_, &sample_);
+    userPresets_.init(platform->getFileSystem());
+    userPresets_.load();
+    ui_.userPresets = &userPresets_;
     system_.setPager(&pager_);
     log_.init("Tracker Looper " LOOPER_VERSION,
               (bytes - scratchBytes - Engine::reservedBytes()) / 4);
@@ -363,6 +366,14 @@ void App::update()
             to = &templates_;
         else if (ui_.go == Ui::kGoFile)
             to = &file_;
+        else if (ui_.go == Ui::kGoName)
+        {
+            nameFrom_ = page_;
+            name_.begin(ui_.nameTitle, ui_.nameTarget, ui_.nameMost);
+            to = &name_;
+        }
+        else if (ui_.go == Ui::kGoBack)
+            to = nameFrom_ != nullptr ? nameFrom_ : static_cast<Page*>(&home_);
         show(to);
         ui_.go = Ui::kGoNowhere;
     }
@@ -666,6 +677,11 @@ void App::drawTopBar()
     char text[32];
     gfx_.colour(colour::kWhite);
     gfx_.text(kFontBold17, 16, 3, page_->title());
+    if (page_ == &home_ && ui_.projectName[0] != 0)
+    {
+        gfx_.colour(colour::kMid);
+        gfx_.text(kFontRegular14, 90, 6, ui_.projectName);
+    }
 
     if (ui_.nowMs < ui_.hintUntilMs && ui_.hint[0] != 0)
     {

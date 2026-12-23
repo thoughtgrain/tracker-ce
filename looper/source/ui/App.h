@@ -12,6 +12,7 @@
 #include "CardSource.h"
 #include "EditPage.h"
 #include "MidiLink.h"
+#include "NamePage.h"
 #include "Pages.h"
 #include "Project.h"
 #include "StepPages.h"
@@ -90,6 +91,9 @@ class App
     FocusPage focus_;
     EditPage edit_;
     TemplatePage templates_;
+    NamePage name_;
+    UserPresets userPresets_;
+    Page* nameFrom_ = nullptr;
     Page* page_ = nullptr;
 
     // Panel events wait here for the main loop. One writer at a time: the platform reports

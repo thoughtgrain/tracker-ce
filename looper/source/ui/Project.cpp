@@ -56,8 +56,28 @@ void Project::rescan()
     for (int s = 0; s < kSlots; s++)
     {
         path(name, sizeof(name), s, kSettingsFile);
-        if (fs_->exists(name))
-            used_ |= 1u << s;
+        names_[s][0] = 0;
+        if (!fs_->exists(name))
+            continue;
+        used_ |= 1u << s;
+        // The name is the file's second line, "n Name", so the first few bytes are enough.
+        auto [ok, file] = fs_->openFile(name, FileSystem::kRead);
+        if (!ok)
+            continue;
+        alignas(4) char head[64];
+        const int32_t got = fs_->readFile(head, sizeof(head) - 1, file);
+        fs_->closeFile(file);
+        if (got <= 0)
+            continue;
+        head[got] = 0;
+        const char* line = strchr(head, '\n');
+        if (line != nullptr && line[1] == 'n' && line[2] == ' ')
+        {
+            int n = 0;
+            for (const char* c = line + 3; *c >= ' ' && n < Ui::kProjectName; c++)
+                names_[s][n++] = *c;
+            names_[s][n] = 0;
+        }
     }
 }
 
@@ -135,8 +155,16 @@ bool Project::writeSettings(int slot)
         if (n < room - 48)
             n += snprintf(text + n, (size_t)(room - n), format, a, b, c, d, e);
     };
-    n += snprintf(
-      text, (size_t)room, "looper 1\nbar %u\n", (unsigned)ui_->engine->view().barFrames.load());
+    n += snprintf(text,
+                  (size_t)room,
+                  "looper 1\nn %s\nbar %u\n",
+                  ui_->projectName,
+                  (unsigned)ui_->engine->view().barFrames.load());
+    for (int t = 0; t < kTracks; t++)
+    {
+        if (ui_->loopName[t][0] != 0 && n < room - 48)
+            n += snprintf(text + n, (size_t)(room - n), "l %d %s\n", t, ui_->loopName[t]);
+    }
     for (int g = 0; g < kGlobalCount; g++)
         add("g %d %d\n", g, ui_->globals[g]);
     for (int t = 0; t < kTracks; t++)
@@ -219,8 +247,10 @@ bool Project::readSettings(int slot)
         return false;
 
     loadedBar_ = 0;
+    ui_->projectName[0] = 0;
     for (int t = 0; t < kTracks; t++)
     {
+        ui_->loopName[t][0] = 0;
         for (int p = 0; p < kParamCount; p++)
             loadedParams_[t][p] = kParams[p].def;
     }
@@ -249,6 +279,19 @@ bool Project::readSettings(int slot)
         char* end = strchr(line, '\n');
         if (end != nullptr)
             *end = 0;
+        if (line[0] == 'n' && line[1] == ' ')
+        {
+            snprintf(ui_->projectName, sizeof(ui_->projectName), "%s", line + 2);
+            line = end != nullptr ? end + 1 : nullptr;
+            continue;
+        }
+        if (line[0] == 'l' && line[1] == ' ' && line[2] >= '0' && line[2] < '0' + kTracks &&
+            line[3] == ' ')
+        {
+            snprintf(ui_->loopName[line[2] - '0'], sizeof(ui_->loopName[0]), "%s", line + 4);
+            line = end != nullptr ? end + 1 : nullptr;
+            continue;
+        }
         char* at = line + 1;
         const long a = strtol(at, &at, 10);
         const long b = strtol(at, &at, 10);

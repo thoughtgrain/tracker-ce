@@ -52,6 +52,9 @@ bool FilePage::key(Ui& ui, int index, bool down)
         if (confirm(ui, 4, "Press again: New clears every loop"))
         {
             ui.engine->post(Engine::kClearAll);
+            ui.projectName[0] = 0;
+            for (int t = 0; t < kTracks; t++)
+                ui.loopName[t][0] = 0;
             ui.say("All loops cleared");
         }
         return true;
@@ -69,6 +72,12 @@ bool FilePage::key(Ui& ui, int index, bool down)
     if (index == 6)
     {
         ui.go = Ui::kGoTemplates;
+        return true;
+    }
+    if (index == 7)
+    {
+        // The name of what's loaded now. It's written with the next Save.
+        ui.askName("Project name", ui.projectName, Ui::kProjectName);
         return true;
     }
     if (!project_->cardPresent())
@@ -163,6 +172,14 @@ void FilePage::draw(Ui& ui)
         snprintf(text, sizeof(text), "%02d", s + 1);
         g.colour(used ? colour::kWhite : colour::kMid);
         g.text(kFontBold17, x + 10, y + 10, text);
+        // Its name, if it has one: the open project's is the one in hand, saved or not yet.
+        const char* name =
+          s == project_->current() && ui.projectName[0] != 0 ? ui.projectName : project_->name(s);
+        if (used && name[0] != 0)
+        {
+            g.colour(colour::kWhite);
+            g.text(kFontRegular12, x + 10, y + 36, name);
+        }
         g.colour(s == project_->current() ? colour::kAmber : colour::kMid);
         g.text(kFontRegular12, x + 10, y + 58, s == project_->current() ? "open" : (used ? "saved" : "empty"));
     }
@@ -182,6 +199,7 @@ void FilePage::labels(Ui& ui, char text[8][14], bool lit[8])
     copyLabel(text[4], "Samples");
     copyLabel(text[5], "USB");
     copyLabel(text[6], "Templates");
+    copyLabel(text[7], "Name");
 }
 
 // The 32 slots are drawn eight to a row, four rows: the same shape as pads 5-12 of the grid.
