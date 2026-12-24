@@ -1,6 +1,6 @@
 ---
 title: Every button
-description: What each key on the Tracker does in the looper, in the order a loop is built.
+description: What each key on the Tracker does in Loopsie, in the order a loop is built.
 ---
 
 A row of pads is a loop, on every page. The keys below are in the order the [first song](./first-song/index.mdx) uses them.

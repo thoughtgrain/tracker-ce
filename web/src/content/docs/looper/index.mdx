@@ -1,9 +1,9 @@
 ---
-title: Tracker Looper
+title: Loopsie
 description: A four-loop looper firmware for the original Polyend Tracker, with two effects a loop, step locks, scenes and a song page.
 ---
 
-The looper is a separate firmware for the **original Polyend Tracker**. While it's flashed it replaces the tracker firmware: instead of patterns and instruments, the Tracker becomes four loops, each with its own tape controls, two effect slots, four modulators and eight steps of locks, plus scenes to move between and a song page to chain them.
+Loopsie is a separate firmware for the **original Polyend Tracker**. While it's flashed it replaces the tracker firmware: instead of patterns and instruments, the Tracker becomes four loops, each with its own tape controls, two effect slots, four modulators and eight steps of locks, plus scenes to move between and a song page to chain them.
 
 It's written from scratch on this repository's hardware layer. The bootloader isn't touched, so you can always flash the tracker firmware back.
 
@@ -18,7 +18,7 @@ It's written from scratch on this repository's hardware layer. The bootloader is
 ## Where it stands
 
 :::caution
-The looper has **not been verified on a real Tracker by me**. Everything in these pages was checked in the host simulator, which runs the real firmware code against simulated hardware. The simulator has no radio, USB or MIDI ports and doesn't model how fast the Tracker's processor is.
+Loopsie has **not been verified on a real Tracker by me**. Everything in these pages was checked in the host simulator, which runs the real firmware code against simulated hardware. The simulator has no radio, USB or MIDI ports and doesn't model how fast the Tracker's processor is.
 :::
 
 What has been checked:
@@ -35,4 +35,4 @@ It is for the original Tracker only. There's no build for the Tracker+ or the Mi
 2. Put it in `/Firmware` on the SD card.
 3. Flash it from the tracker firmware's Config page, like any firmware.
 
-To go back: **Config** in the looper opens the System page, which lists the `.ptf` files in `/Firmware`. Pick the tracker firmware and press **Flash** twice. If the screen ever stays black, the Tracker's own recovery (the pinhole) still works.
+To go back: **Config** in Loopsie opens the System page, which lists the `.ptf` files in `/Firmware`. Pick the tracker firmware and press **Flash** twice. If the screen ever stays black, the Tracker's own recovery (the pinhole) still works.

@@ -1,5 +1,4 @@
 // @ts-check
-import fs from "node:fs";
 import { defineConfig } from "astro/config";
 import rehypeRepoLinks from "./src/lib/rehype-repo-links.mjs";
 import rehypeEmojiIcons from "./src/lib/rehype-emoji-icons.mjs";
@@ -13,34 +12,12 @@ const base = process.env.BASE_PATH || "/";
 const repo = process.env.RELEASE_REPO || process.env.GITHUB_REPOSITORY || "thoughtgrain/tracker-ce";
 const repoUrl = `https://github.com/${repo}`;
 
-// The docs sidebar comes from docs/_Sidebar.md, the same file the GitHub wiki uses, so the two
-// never drift. `#### Heading` starts a group; `[Label](target)` is a page or an outside link.
-function sidebarFromWiki() {
-  const md = fs.readFileSync(new URL("../docs/_Sidebar.md", import.meta.url), "utf8");
-  const groups = [{ label: "Tracker CE", items: [] }];
-  for (const line of md.split(/\r?\n/)) {
-    const heading = /^####\s+(.+)/.exec(line);
-    if (heading) {
-      groups.push({ label: heading[1].trim(), items: [] });
-      continue;
-    }
-    const link = /\[([^\]]+)\]\(([^)]+)\)/.exec(line);
-    if (!link || !/^\s*[*-]/.test(line)) continue;
-    const [, label, target] = link;
-    const item = /^https?:/.test(target)
-      ? { label, link: target, attrs: { rel: "noopener" } }
-      : { label, slug: target === "Home" ? "docs" : `docs/${target.toLowerCase()}` };
-    groups.at(-1).items.push(item);
-  }
-  return groups.filter((g) => g.items.length);
-}
-
-// The looper's pages are written for the site (src/content/docs/looper), not synced from the
-// wiki, so its sidebar group is listed here. The first-song pages are in the order of the keys.
+// The site is Loopsie's: the looper firmware's own guides (src/content/docs/looper). The
+// first-song pages are in the order of the keys on the panel.
 const looperSidebar = {
-  label: "Looper",
+  label: "Loopsie",
   items: [
-    { label: "What the looper is", slug: "looper" },
+    { label: "What Loopsie is", slug: "looper" },
     {
       label: "Your first song",
       items: [
@@ -77,12 +54,12 @@ export default defineConfig({
   vite: { plugins: [starlightIconsVitePlugin()] },
   integrations: [
     starlight({
-      title: "Tracker CE Docs",
-      description: "Guides and developer docs for the Polyend Tracker Community Edition, the official community firmware.",
+      title: "Loopsie Docs",
+      description: "Guides for Loopsie, a four-loop looper firmware for the original Polyend Tracker.",
       logo: { src: "./src/assets/mark.svg" },
       favicon: "/favicon.svg",
       social: [{ icon: "github", label: "Source on GitHub", href: repoUrl }],
-      sidebar: [...sidebarFromWiki(), looperSidebar],
+      sidebar: looperSidebar.items,
       // The code-block copy button is drawn by Expressive Code, not Starlight's icon table.
       expressiveCode: { styleOverrides: { frames: { copyIcon: iconDataUrl("copy") } } },
       // Heading anchors get their icon from Starlight's Markdown step, which the Vite plugin
