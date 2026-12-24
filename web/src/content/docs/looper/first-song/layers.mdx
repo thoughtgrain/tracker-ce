@@ -39,6 +39,14 @@ Overdub at x2.00 and the layer comes back an octave down. Overdub with the direc
 The first take of a loop is always recorded at normal speed. It's the overdubs that follow the tape. And a double-speed overdub is the heaviest thing the looper does: with a full chain of effects on all four loops it may click on the original Tracker.
 :::
 
+### What keeps it clean
+
+Three things in the engine are there so layer on layer doesn't turn to mush:
+
+- **Off its recorded speed, the tape is read through four frames instead of two.** At half speed a 6 kHz tone used to come out with -26 dB of junk beside it; now it's -45 dB. If the Tracker runs short of time, this is the first thing it gives up and the last it brings back: the sound gets a little duller, it doesn't click.
+- **A slow overdub has its top taken off before it's written**, just under what the slowed tape can hold. Otherwise treble played over a half-speed loop folds over into noise when the loop is sped back up.
+- **Layers press into a ceiling instead of clipping.** Up to three quarters of full scale an overdub is a plain sum; past that it's squeezed into the room that's left. Undo still puts the tape back exactly.
+
 ## Scroll through the loops, and overdub from a spot
 
 [S.Edit](./play.mdx) has a third flag: **Spot**, on key 7, in red.
