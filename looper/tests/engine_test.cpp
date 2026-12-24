@@ -1941,6 +1941,17 @@ void testMorph()
     CHECK(e.step(0, 3, kLaneNote) == 0 && e.mod(0, 0, kFilterCutoff) == 0);
     CHECK(e.scene(0).used.load() == 0 && e.scene(1).used.load() == 0);
     CHECK(e.view().scene.load() == kNoScene);
+
+    // Reset loop: the same for one loop, and the others keep what they have.
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 33);
+    rig.press(Engine::kSetParam, 1, kFilterCutoff, 44);
+    rig.press(Engine::kSetStep, 0, 3 * kLanes + kLaneNote, noteWord(-5));
+    rig.press(Engine::kSetMod, 0, kFilterCutoff, 40);
+    rig.press(Engine::kResetLoop, 0);
+    rig.run(2);
+    CHECK(e.param(0, kFilterCutoff) == kParams[kFilterCutoff].def);
+    CHECK(e.step(0, 3, kLaneNote) == 0 && e.mod(0, 0, kFilterCutoff) == 0);
+    CHECK(e.param(1, kFilterCutoff) == 44);
 }
 
 void testCapture()

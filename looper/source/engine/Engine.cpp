@@ -423,24 +423,7 @@ void Engine::handle(const Message& m)
     if (m.command == kNewProject)
     {
         for (int i = 0; i < kTracks; i++)
-        {
-            clear(i);
-            for (int p = 0; p < kParamCount; p++)
-            {
-                params_[i][p].store(kParams[p].def, std::memory_order_relaxed);
-                morphing_[i][p] = false;
-                for (int slot = 0; slot < kModSlots; slot++)
-                    mods_[i][slot][p].store(0, std::memory_order_relaxed);
-            }
-            for (int n = 0; n < kSteps * kLanes; n++)
-            {
-                steps_[i][n / kLanes][n % kLanes].store(0, std::memory_order_relaxed);
-                for (int k = 0; k < kPatterns; k++)
-                    bank_[i][k][n / kLanes][n % kLanes].store(0, std::memory_order_relaxed);
-            }
-            pattern_[i] = 0;
-            patternNext_[i] = 0xFF;
-        }
+            resetLoop(i);
         cloudsWas_ = false; // Clouds forgets its recording too
         for (int k = 0; k < kScenes; k++)
             scenes_[k].used.store(0);
@@ -448,6 +431,15 @@ void Engine::handle(const Message& m)
         morphLeft_ = 0;
         view_.scene.store(kNoScene);
         view_.settingsSerial.fetch_add(1);
+        return;
+    }
+    if (m.command == kResetLoop)
+    {
+        if (m.track < kTracks)
+        {
+            resetLoop(m.track);
+            view_.settingsSerial.fetch_add(1);
+        }
         return;
     }
     if (m.command == kSceneStore || m.command == kSceneLaunch || m.command == kSceneClear)
@@ -1795,6 +1787,28 @@ void Engine::sampleAt(const Track& t, int64_t at, float& left, float& right) con
     loadFrame(b, bL, bR);
     left = (aL + (bL - aL) * frac) * kScale;
     right = (aR + (bR - aR) * frac) * kScale;
+}
+
+// A loop back to how it starts: empty, and every knob, effect, modulator and step pattern
+// with it. One command, because a knob at a time would be more than the queue holds.
+void Engine::resetLoop(int i)
+{
+    clear(i);
+    for (int p = 0; p < kParamCount; p++)
+    {
+        params_[i][p].store(kParams[p].def, std::memory_order_relaxed);
+        morphing_[i][p] = false;
+        for (int slot = 0; slot < kModSlots; slot++)
+            mods_[i][slot][p].store(0, std::memory_order_relaxed);
+    }
+    for (int n = 0; n < kSteps * kLanes; n++)
+    {
+        steps_[i][n / kLanes][n % kLanes].store(0, std::memory_order_relaxed);
+        for (int k = 0; k < kPatterns; k++)
+            bank_[i][k][n / kLanes][n % kLanes].store(0, std::memory_order_relaxed);
+    }
+    pattern_[i] = 0;
+    patternNext_[i] = 0xFF;
 }
 
 // The same read through four frames instead of two (a Catmull-Rom curve). With the tape off
