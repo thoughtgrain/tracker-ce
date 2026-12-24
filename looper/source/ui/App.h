@@ -12,6 +12,7 @@
 #include "CardSource.h"
 #include "EditPage.h"
 #include "ImportPage.h"
+#include "MachineSettings.h"
 #include "MidiLink.h"
 #include "NamePage.h"
 #include "Pages.h"
@@ -75,6 +76,7 @@ class App
     SettingsPage input_;
     MasterPage master_;
     SettingsPage sync_;
+    MachineSettings machine_;
     UsbPage usb_;
     bool usbOn_ = false; // the card is with a computer: nothing here may touch it
     void usbStart();
@@ -111,11 +113,13 @@ class App
     std::atomic<int> encoder_{ 0 };
 
     bool radioOn_ = false;
+    int region_ = -1; // the region the tuner was last given
     static void powerButton(int down);
     uint32_t powerHeldMs_ = 0;     // when the power button went down, 0 while it is up
     uint32_t powerOffMs_ = 0;      // the pads are out and the power follows; 0 = not switching off
     int codecLevel_ = 0;           // the codec input gain step last set, 0..15
     int tuned_ = -1, wanted_ = -1; // the station the radio is on, and the one last asked for
+    int tuneTries_ = 0;            // failed tunes of the station asked for; it stops at three
     uint32_t wantedMs_ = 0;
 
     uint8_t ledShadow_[kPads];
