@@ -154,6 +154,9 @@ void App::render(const int16_t* input, int16_t* left, int16_t* right)
         const int bands = engine_.ringBands();
         if (took > kBlockUs * 85 / 100)
         {
+            // The finer tape read is worth up to a tenth of a block with every loop off its
+            // speed. It goes before anything that can be heard going.
+            engine_.setFineRead(false);
             engine_.setGrainCeiling(sounding > 8 ? sounding - 4 : 4);
             easeHold_ = 0;
             if (sounding <= 16 && ++shedHold_ >= 8)
@@ -170,7 +173,17 @@ void App::render(const int16_t* input, int16_t* left, int16_t* right)
         else if (took < kBlockUs * 65 / 100)
         {
             shedHold_ = 0;
-            if (engine_.lean() > 0 || bands < Ring::kBands)
+            if (!engine_.fineRead() && engine_.lean() == 0 && bands == Ring::kBands)
+            {
+                // Last to come back, once everything else has: it costs the most to hold.
+                if (++easeHold_ >= 64)
+                {
+                    engine_.setFineRead(true);
+                    easeHold_ = 0;
+                }
+                engine_.setGrainCeiling(engine_.grainCeiling() + 1);
+            }
+            else if (engine_.lean() > 0 || bands < Ring::kBands)
             {
                 // Devices come back before resonators do, both of them slowly. Going takes
                 // a block over its time and coming back takes one well under it, so a

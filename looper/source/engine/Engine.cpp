@@ -31,6 +31,28 @@ inline int16_t saturate(int32_t v)
     return (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
 }
 
+// One frame of an overdub going onto the tape. Up to three quarters of full scale it's a
+// plain sum. Past that the sum is pressed into the room that's left instead of being cut
+// flat at the top, which is what layer on layer used to end in. It never pulls down what was
+// already there: silence overdubbed on a loud loop leaves it bit for bit.
+inline int16_t layer(int32_t old, int32_t add)
+{
+    constexpr int32_t kKnee = 24576, kRoom = 32767 - kKnee;
+    const int32_t sum = old + add;
+    const int32_t size = sum < 0 ? -sum : sum;
+    if (size <= kKnee)
+        return (int16_t)sum;
+    const int32_t was = old < 0 ? -old : old;
+    const bool sameSide = (sum ^ old) >= 0;
+    if (sameSide && size <= was)
+        return (int16_t)sum; // coming back down: exact
+    const int32_t over = size - kKnee;
+    int32_t out = kKnee + kRoom * over / (kRoom + over);
+    if (sameSide && out < was)
+        out = was;
+    return saturate(sum < 0 ? -out : out);
+}
+
 inline uint8_t peakOf(int16_t l, int16_t r)
 {
     const int a = l < 0 ? -(int)l : l;
@@ -1509,8 +1531,8 @@ void Engine::writeInput(int index, const float* inL, const float* inR, uint32_t 
             if (saved)
             {
                 markDirty(index, c);
-                frame[0] = saturate(frame[0] + (int32_t)(inL[i] * t.dubGain * 32767.0f));
-                frame[1] = saturate(frame[1] + (int32_t)(inR[i] * t.dubGain * 32767.0f));
+                frame[0] = layer(frame[0], (int32_t)(inL[i] * t.dubGain * 32767.0f));
+                frame[1] = layer(frame[1], (int32_t)(inR[i] * t.dubGain * 32767.0f));
                 const uint8_t v = peakOf(frame[0], frame[1]);
                 uint8_t& cell = peaks_[index][w >> kPeakShift];
                 if (v > cell)
@@ -1580,23 +1602,6 @@ bool Engine::keepUnder(Track& t, uint32_t w, const int16_t* now)
     return true;
 }
 
-// Adds one frame of an overdub to the tape. True if the loop's picture changed.
-bool Engine::dubFrame(int index, Track& t, uint32_t w, float left, float right)
-{
-    int16_t* frame = frameAt(t.tape, w);
-    if (frame == nullptr || !keepUnder(t, w, frame))
-        return false;
-    markDirty(index, w >> kChunkShift);
-    frame[0] = saturate(frame[0] + (int32_t)(left * 32767.0f));
-    frame[1] = saturate(frame[1] + (int32_t)(right * 32767.0f));
-    const uint8_t v = peakOf(frame[0], frame[1]);
-    uint8_t& cell = peaks_[index][w >> kPeakShift];
-    if (v <= cell)
-        return false;
-    cell = v;
-    return true;
-}
-
 // An overdub with the tape off its recorded speed, or running backwards: sound on sound, the
 // way a tape machine does it. What comes in is written where the head is, at the head's speed
 // and in its direction, so at half speed a second of playing covers half a second of tape and
@@ -1636,21 +1641,49 @@ void Engine::writeAtHead(int index, const float* inL, const float* inR, uint32_t
     {
         t.dubAt = target;
         t.dubAtValid = true;
-        t.dubPrevL = t.dubToneL = inL[0] * t.dubGain;
-        t.dubPrevR = t.dubToneR = inR[0] * t.dubGain;
+        t.dubPrevL = inL[0] * t.dubGain;
+        t.dubPrevR = inR[0] * t.dubGain;
+        for (int side = 0; side < 2; side++)
+        {
+            for (int stage = 0; stage < 2; stage++)
+                t.dubLp[side][stage][0] = t.dubLp[side][stage][1] = 0.0f;
+        }
     }
     else
     {
         step += apart / kBlock;
     }
-    // Slower than recorded, the tape takes fewer frames than came in: the input's top end is
-    // taken off first, in proportion, so it doesn't fold over when the loop is sped back up.
+    // Slower than recorded, the tape takes fewer frames than came in, and what's above half
+    // that rate would fold over when the loop is sped back up: 15 kHz played over a half-speed
+    // loop left -9 dB of aliasing behind a single pole. A fourth-order low-pass just under the
+    // tape's own limit takes it off and leaves what's below alone. The coefficients cost a
+    // tanf, so they're kept until the speed changes.
     const int32_t step20 = (int32_t)(step >> 12);
-    float tone = (float)(step20 < 0 ? -step20 : step20) * (1.0f / 1048576.0f);
-    tone = tone >= 1.0f ? 1.0f : (tone < 0.06f ? 0.06f : tone);
+    const float rate = (float)(step20 < 0 ? -step20 : step20) * (1.0f / 1048576.0f);
+    const bool soften = rate < 0.97f;
+    if (soften && step20 != t.dubLpStep)
+    {
+        t.dubLpStep = step20;
+        const float g = tanf(3.14159265f * 0.45f * (rate < 0.02f ? 0.02f : rate));
+        static constexpr float kDamp[2] = { 1.84776f, 0.76537f }; // 1/Q of the two stages
+        for (int stage = 0; stage < 2; stage++)
+        {
+            const float a1 = 1.0f / (1.0f + g * (g + kDamp[stage]));
+            t.dubLpA[stage][0] = a1;
+            t.dubLpA[stage][1] = g * a1;
+            t.dubLpA[stage][2] = g * g * a1;
+        }
+    }
 
     bool wrote = false;
     int64_t at = t.dubAt;
+    // Everything a frame needs is worked out in 32 bits: the head is at most a few frames
+    // from the write within a sample, and the stretch of tape is under 2^32 frames long.
+    const uint32_t lowFrame = (uint32_t)(low >> 32), spanFrames = (uint32_t)(span >> 32);
+    const float perStep = step20 != 0 ? 1.0f / (float)step20 : 0.0f;
+    // The chunk being written, looked up when the write crosses into another one.
+    uint32_t chunkNow = ~0u;
+    int16_t* chunkData = nullptr;
     for (int i = 0; i < kBlock; i++)
     {
         t.dubGain += t.dubbing ? kRampStep : -kRampStep;
@@ -1665,28 +1698,70 @@ void Engine::writeAtHead(int index, const float* inL, const float* inR, uint32_t
             t.dubAtValid = false;
             break;
         }
-        t.dubToneL += tone * (inL[i] * t.dubGain - t.dubToneL);
-        t.dubToneR += tone * (inR[i] * t.dubGain - t.dubToneR);
-        const float l = t.dubToneL, r = t.dubToneR;
+        float in[2] = { inL[i] * t.dubGain, inR[i] * t.dubGain };
+        if (soften)
+        {
+            for (int side = 0; side < 2; side++)
+            {
+                for (int stage = 0; stage < 2; stage++)
+                {
+                    float* z = t.dubLp[side][stage];
+                    const float* a = t.dubLpA[stage];
+                    const float v3 = in[side] - z[1];
+                    const float v1 = a[0] * z[0] + a[1] * v3;
+                    const float v2 = z[1] + a[1] * z[0] + a[2] * v3;
+                    z[0] = 2.0f * v1 - z[0];
+                    z[1] = 2.0f * v2 - z[1];
+                    in[side] = v2;
+                }
+            }
+        }
+        const float l = in[0], r = in[1];
         const int64_t to = at + step;
         if (step20 != 0)
         {
             // The whole frames between here and there: after `at` up to `to` going up the
-            // tape, from `to` up to before `at` going down it.
-            int64_t n = step > 0 ? (at >> 32) + 1 : -((-at) >> 32) - 1;
-            const int64_t last = step > 0 ? (to >> 32) : -((-to) >> 32);
-            const int64_t one = step > 0 ? 1 : -1;
-            const float perStep = 1.0f / (float)step20;
-            for (; step > 0 ? n <= last : n >= last; n += one)
+            // tape, from `to` up to before `at` going down it. `gap` is how far the first of
+            // them is from `at`, in 2^-20 of a frame, and each one after is a frame further.
+            const bool up = step > 0;
+            const uint32_t part = (uint32_t)at >> 12; // how far `at` is past its frame
+            int32_t n = up ? (int32_t)(at >> 32) + 1 : (int32_t)(-((-at) >> 32)) - 1;
+            const int32_t last = up ? (int32_t)(to >> 32) : (int32_t)(-((-to) >> 32));
+            int32_t gap =
+              up ? (int32_t)(0x100000u - part) : -(int32_t)(part != 0 ? part : 0x100000u);
+            const float dl = l - t.dubPrevL, dr = r - t.dubPrevR;
+            for (; up ? n <= last : n >= last; n += up ? 1 : -1, gap += up ? 0x100000 : -0x100000)
             {
-                const float along = (float)(int32_t)((n * kOne - at) >> 12) * perStep;
-                const uint32_t frame = (uint32_t)(wrap(n * kOne) >> 32);
-                if (frame < t.length && dubFrame(index,
-                                                 t,
-                                                 frame,
-                                                 t.dubPrevL + (l - t.dubPrevL) * along,
-                                                 t.dubPrevR + (r - t.dubPrevR) * along))
+                uint32_t frame = (uint32_t)n;
+                if (n < (int32_t)lowFrame)
+                    frame += spanFrames;
+                else if (frame >= lowFrame + spanFrames)
+                    frame -= spanFrames;
+                if (frame >= t.length)
+                    continue;
+                const uint32_t c = frame >> kChunkShift;
+                if (c != chunkNow)
+                {
+                    chunkNow = c;
+                    chunkData = frameAt(t.tape, c << kChunkShift);
+                    if (chunkData != nullptr)
+                        markDirty(index, c);
+                }
+                if (chunkData == nullptr)
+                    continue;
+                int16_t* out = chunkData + 2 * (frame & kChunkMask);
+                if (!keepUnder(t, frame, out))
+                    break;
+                const float along = (float)gap * perStep;
+                out[0] = layer(out[0], (int32_t)((t.dubPrevL + dl * along) * 32767.0f));
+                out[1] = layer(out[1], (int32_t)((t.dubPrevR + dr * along) * 32767.0f));
+                const uint8_t v = peakOf(out[0], out[1]);
+                uint8_t& cell = peaks_[index][frame >> kPeakShift];
+                if (v > cell)
+                {
+                    cell = v;
                     wrote = true;
+                }
             }
         }
         t.dubPrevL = l;
@@ -1705,7 +1780,10 @@ void Engine::sampleAt(const Track& t, int64_t at, float& left, float& right) con
     const uint32_t whole = (uint32_t)(at >> 32);
     const float frac = (float)((uint32_t)at >> 8) * (1.0f / 16777216.0f);
     const int16_t* a = frameAt(t.tape, whole);
-    const int16_t* b = frameAt(t.tape, whole + 1 >= t.length ? 0 : whole + 1);
+    // The frame after is nearly always the next one in the same chunk: one look-up, not two.
+    const int16_t* b = a != nullptr && (whole & kChunkMask) != kChunkMask && whole + 1 < t.length
+                         ? a + 2
+                         : frameAt(t.tape, whole + 1 >= t.length ? 0 : whole + 1);
     if (a == nullptr || b == nullptr)
     {
         left = right = 0.0f;
@@ -1717,6 +1795,41 @@ void Engine::sampleAt(const Track& t, int64_t at, float& left, float& right) con
     loadFrame(b, bL, bR);
     left = (aL + (bL - aL) * frac) * kScale;
     right = (aR + (bR - aR) * frac) * kScale;
+}
+
+// The same read through four frames instead of two (a Catmull-Rom curve). With the tape off
+// its recorded speed every output sample falls between frames, and a straight line between
+// two of them dulls the top and leaves images of it: at half speed a 6 kHz tone came out
+// with -26 dB of what wasn't the tone. At a chunk's edge and the loop's ends it's the
+// straight line again, for one frame in sixteen thousand.
+void Engine::sampleCubic(const Track& t, int64_t at, float& left, float& right) const
+{
+    const uint32_t whole = (uint32_t)(at >> 32);
+    const uint32_t in = whole & kChunkMask;
+    if (in == 0 || in + 2 > kChunkMask || whole + 2 >= t.length)
+    {
+        sampleAt(t, at, left, right);
+        return;
+    }
+    const int16_t* p = frameAt(t.tape, whole - 1);
+    if (p == nullptr)
+    {
+        left = right = 0.0f;
+        return;
+    }
+    const float f = (float)((uint32_t)at >> 8) * (1.0f / 16777216.0f);
+    float l0, r0, l1, r1, l2, r2, l3, r3;
+    loadFrame(p, l0, r0);
+    loadFrame(p + 2, l1, r1);
+    loadFrame(p + 4, l2, r2);
+    loadFrame(p + 6, l3, r3);
+    constexpr float kScale = 1.0f / 32768.0f;
+    const float lA = 0.5f * (l2 - l0), lB = l0 - 2.5f * l1 + 2.0f * l2 - 0.5f * l3,
+                lC = 0.5f * (l3 - l0) + 1.5f * (l1 - l2);
+    const float rA = 0.5f * (r2 - r0), rB = r0 - 2.5f * r1 + 2.0f * r2 - 0.5f * r3,
+                rC = 0.5f * (r3 - r0) + 1.5f * (r1 - r2);
+    left = (((lC * f + lB) * f + lA) * f + l1) * kScale;
+    right = (((rC * f + rB) * f + rA) * f + r1) * kScale;
 }
 
 // Reads the loop at the tape head into left/right and moves the head on by one block.
@@ -1937,6 +2050,9 @@ void Engine::readTape(int index, float* left, float* right)
             offsetStep = (after - before) * (1.0f / kBlock);
         }
         const uint32_t edge = windowLength < 128 ? windowLength / 4 : 32;
+        // Off its speed (the knob, or a pitched step) the read is through four frames. At
+        // x1.00 with wow on, the head is a hair either side of a frame: two are enough.
+        const bool cubic = !locked && fineRead_.load(std::memory_order_relaxed) != 0;
         for (int i = 0; i < kBlock; i++)
         {
             int64_t at = wow > 0.0f ? head + fixed32(offsetNow) : head;
@@ -1946,7 +2062,10 @@ void Engine::readTape(int index, float* left, float* right)
             else if (at < low)
                 at += span;
             float l, r;
-            sampleAt(t, at, l, r);
+            if (cubic)
+                sampleCubic(t, at, l, r);
+            else
+                sampleAt(t, at, l, r);
             if (windowed)
             {
                 // A slice's ends aren't a loop point: fade a few frames either side.

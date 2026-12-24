@@ -155,8 +155,22 @@ void Clouds::process(const float* inLeft,
         }
         s.player.Play(s.buffer, p, &s.out[0].l, size);
 
-        s.diffuser.set_amount(diffusion);
-        s.diffuser.Process(s.out, size);
+        // The diffuser is only heard with Texture in its top quarter. Below that the module
+        // still runs it and throws the result away: eight all-passes a sample, a quarter of
+        // what Clouds costs here. Left out, and started from silence when it comes back so
+        // nothing old rings out of it.
+        if (diffusion > 0.0f)
+        {
+            if (!diffusing_)
+                s.diffuser.Init(reinterpret_cast<float*>(memory_ + kSamples * 2));
+            diffusing_ = true;
+            s.diffuser.set_amount(diffusion);
+            s.diffuser.Process(s.out, size);
+        }
+        else
+        {
+            diffusing_ = false;
+        }
         for (size_t i = 0; i < size; i++)
             s.back[i] = s.out[i];
 

@@ -66,6 +66,7 @@ class Clouds
     float sampleRate_ = 44100.0f;
     uint8_t cells_[kCells] = {};
     float cellPeak_ = 0.0f;
+    bool diffusing_ = false;
 };
 } // namespace looper
 

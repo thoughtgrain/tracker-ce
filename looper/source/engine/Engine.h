@@ -217,6 +217,10 @@ class Engine
                     std::memory_order_relaxed);
     }
     int lean() const { return lean_.load(std::memory_order_relaxed); }
+    // The first thing the load guard gives up, before any grain or device: the four-frame
+    // read of a tape that's off its speed goes back to two frames. Duller, never a click.
+    void setFineRead(bool on) { fineRead_.store(on ? 1 : 0, std::memory_order_relaxed); }
+    bool fineRead() const { return fineRead_.load(std::memory_order_relaxed) != 0; }
 
     // Main loop, read-only.
     const TrackView& track(int index) const { return views_[index]; }
@@ -357,8 +361,11 @@ class Engine
         int64_t dubAt = 0;               // where the write is, 32.32
         bool dubAtValid = false;
         float dubPrevL = 0.0f, dubPrevR = 0.0f; // the input sample before, for the frames between
-        float dubToneL = 0.0f,
-              dubToneR = 0.0f; // slower than recorded: the input's top is taken off
+        // Slower than recorded, the input's top is taken off before it's written: two
+        // two-pole low-passes a side (a fourth-order Butterworth), set from the speed.
+        float dubLp[2][2][2] = {}; // side, stage, state
+        float dubLpA[2][3] = {};   // stage, coefficients
+        int32_t dubLpStep = 0;     // the speed they were worked out for
         uint32_t fixChunk[2] = { 0, 0 };
         int fixCount = 0;
         uint32_t fixCursor = 0;
@@ -419,7 +426,6 @@ class Engine
     void startOverdub(Track& t);
     void seek(int index, uint32_t frame);
     bool keepUnder(Track& t, uint32_t frame, const int16_t* now);
-    bool dubFrame(int index, Track& t, uint32_t frame, float left, float right);
     void writeAtHead(int index, const float* inL, const float* inR, uint32_t back);
     void finishUndo(Track& t);
     void fixUndoEdges(Track& t);
@@ -445,6 +451,7 @@ class Engine
     void click(float* left, float* right);
     int16_t* frameAt(const Tape& tape, uint32_t frame) const;
     void sampleAt(const Track& t, int64_t at, float& left, float& right) const;
+    void sampleCubic(const Track& t, int64_t at, float& left, float& right) const;
     void publish();
 
     Pool pool_;
@@ -454,6 +461,7 @@ class Engine
     std::atomic<uint8_t> grainCeiling_{ kGrainPool };
     std::atomic<uint8_t> ringBands_{ Ring::kBands };
     std::atomic<uint8_t> lean_{ 0 };
+    std::atomic<uint8_t> fineRead_{ 1 };
     TrackView views_[kTracks];
     EngineView view_;
     std::atomic<uint8_t> params_[kTracks][kParamCount];

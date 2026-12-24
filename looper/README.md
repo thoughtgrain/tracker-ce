@@ -498,6 +498,14 @@ S.Edit opens the selected loop's waveform with two flags on it, Start and End. W
 
 The engine treats the trimmed region as a window: it already fades the edges of a window and wraps inside it (that's how Slice works), so a trimmed loop gets click-free ends without new code in the interrupt. The shortest region is 512 samples.
 
+### How the tape keeps its sound
+
+A few things in the engine are there for sound quality, and I measure each in the host tests:
+
+- **Off its recorded speed, the tape is read through four frames** (a Catmull-Rom curve) instead of two. At half speed a 6 kHz tone used to come out with -26 dB of junk beside it; now it's -45 dB (-78 dB at 1 kHz). It costs about 2.5 % of a block per off-speed loop, so it's the first thing the load guard gives up and the last it brings back: under pressure the read goes back to two frames, which is duller but never clicks.
+- **A slow overdub is low-passed before it's written**, fourth order, just under what the slowed tape can hold. Without it, treble played over a half-speed loop folds over when the loop is sped back up: 15 kHz went from -9 dB of aliasing left on tape to -27 dB.
+- **Layers press into a ceiling instead of clipping.** An overdub sums onto the tape as before up to three quarters of full scale; past that the sum is squeezed into the room that's left. Overdubbing silence still leaves the tape bit for bit.
+
 ### The spot: scroll through the loops, and overdub from a place
 
 **Spot** (key 7) puts a third, red flag on the waveform and hands it the encoder. Two things come of it.

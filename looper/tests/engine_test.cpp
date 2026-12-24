@@ -1722,6 +1722,120 @@ void testSpotAndThreshold()
     CHECK(rig.state(1) == TrackState::kCountIn);
 }
 
+// How clean the tape is off its recorded speed: a tone recorded, played at half speed, and
+// everything in the output that isn't that tone an octave down, against the tone.
+double offSpeedResidualDb(double hz)
+{
+    Rig rig;
+    rig.hz = hz;
+    rig.amplitude = 12000.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(700);
+    rig.press(Engine::kRecord, 0);
+    rig.run(12);
+    rig.hz = 0.0;
+    rig.press(Engine::kSetParam, 0, kTapeSpeed, 100);
+    rig.run(60);
+    rig.out.clear();
+    rig.keep = true;
+    rig.run(64);
+    rig.keep = false;
+    // The tone, fitted (sine and cosine at half the pitch), and what's left once it's taken out.
+    const size_t n = rig.out.size() / 2;
+    double ss = 0, cc = 0, sc = 0, xs = 0, xc = 0, xx = 0;
+    const double w = 2.0 * M_PI * (hz * 0.5) / 44100.0;
+    for (size_t i = 0; i < n; i++)
+    {
+        const double x = rig.out[2 * i], sn = sin(w * (double)i), cs = cos(w * (double)i);
+        ss += sn * sn;
+        cc += cs * cs;
+        sc += sn * cs;
+        xs += x * sn;
+        xc += x * cs;
+        xx += x * x;
+    }
+    const double det = ss * cc - sc * sc;
+    const double a = (xs * cc - xc * sc) / det, b = (xc * ss - xs * sc) / det;
+    const double tone = a * xs + b * xc;
+    return 10.0 * log10((xx - tone) / tone);
+}
+
+// What a slowed tape can't hold: 15 kHz played over a half-speed loop would be 30 kHz on tape,
+// which doesn't exist, so whatever lands there is aliasing. How loud it is against the input.
+double slowDubAliasDb()
+{
+    Rig rig;
+    rig.hz = 0.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(700);
+    rig.press(Engine::kRecord, 0);
+    rig.run(12);
+    rig.press(Engine::kSetParam, 0, kTapeSpeed, 100);
+    rig.run(8);
+    rig.hz = 15000.0;
+    rig.amplitude = 12000.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(1500);
+    rig.press(Engine::kRecord, 0);
+    rig.run(6);
+    const std::vector<int16_t> tape = rig.tape(0);
+    double sum = 0;
+    for (size_t i = 0; i < tape.size(); i += 2)
+        sum += (double)tape[i] * tape[i];
+    const double rms = sqrt(sum / (double)(tape.size() / 2));
+    return 20.0 * log10((rms + 1e-9) / (12000.0 / sqrt(2.0)));
+}
+
+// Layers pile up: two loud overdubs on a loud loop go past full scale. They press into a
+// ceiling instead of being cut flat, and an overdub of nothing leaves the tape alone.
+void testOverdubCeiling()
+{
+    printf("overdub ceiling\n");
+    Rig rig;
+    rig.hz = 220.0;
+    rig.amplitude = 20000.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(700);
+    rig.press(Engine::kRecord, 0);
+    rig.run(12);
+    rig.hz = 0.0;
+    rig.run(8);
+    const std::vector<int16_t> first = rig.tape(0);
+    // Silence over it: nothing moves, however loud the loop is.
+    rig.press(Engine::kRecord, 0);
+    rig.run(800);
+    rig.press(Engine::kRecord, 0);
+    rig.run(60);
+    CHECK(rig.tape(0) == first);
+    rig.hz = 220.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(1500);
+    rig.press(Engine::kRecord, 0);
+    rig.run(60);
+    const std::vector<int16_t> loud = rig.tape(0);
+    size_t flat = 0;
+    int peak = 0;
+    for (size_t i = 2; i < loud.size(); i += 2)
+    {
+        flat += abs(loud[i]) >= 32767 && loud[i] == loud[i - 2];
+        peak = abs(loud[i]) > peak ? abs(loud[i]) : peak;
+    }
+    printf("  two layers past full scale: peak %d, %zu frames cut flat\n", peak, flat);
+    CHECK(flat == 0);
+    CHECK(peak > 28000);
+}
+
+void testOffSpeedQuality()
+{
+    printf("the tape off its speed\n");
+    printf("  15 kHz overdubbed at half speed leaves %.1f dB of aliasing on tape\n",
+           slowDubAliasDb());
+    const double low = offSpeedResidualDb(1000.0), high = offSpeedResidualDb(6000.0);
+    printf("  at half speed, what isn't the tone: 1 kHz %.1f dB, 6 kHz %.1f dB\n", low, high);
+    CHECK(low < -50.0);
+    CHECK(high < -35.0);
+}
+
 void testSoften()
 {
     printf("grain soften: a squared window, so a grain starts from nothing with no slope\n");
@@ -2508,6 +2622,8 @@ int main()
     testMorph();
     testClouds();
     testSoften();
+    testOffSpeedQuality();
+    testOverdubCeiling();
     testSpotAndThreshold();
     testOverdubFollowsTheHead();
     testPatterns();
