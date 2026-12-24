@@ -296,12 +296,12 @@ I'm keeping sections 1 to 12 as they were written, because the reasoning in them
 | 0. Groundwork | Partly. Question 1 (linking against `platforms/mk66` without the tracker app) and question 6 (the simulator) are answered by the builds. Questions 2 to 5 need a device: SD throughput, SDRAM speed from the interrupt, the flash limit and codec latency are still unmeasured. The System page's Card test and Audio load rows exist so those can be read off a Tracker without a debugger |
 | 1. Engine on the host | Done. 187 engine checks and 2,146 pager checks under ASan and UBSan |
 | 2. Looper in the simulator | Done, with one gap: the scripts check audio and saved files, and take a screenshot of every page, but there are no golden-screenshot comparisons and no every-control-on-every-page test |
-| 3. First boot on a Tracker | **Not done.** The `.ptf` builds and the way back (System page → Flash) is written, but nothing has been flashed |
-| 4. Recording on the device | Written, not run on a device |
+| 3. First boot on a Tracker | **Done.** It has been flashed to an original Tracker and runs |
+| 4. Recording on the device | The firmware runs on the device. This phase's own checks (a recording kept, audio load, SD throughput while recording) don't have results written down yet |
 | 5. Files | Done on the host: projects round-trip identically in the simulator. "No dropout while saving" needs a device |
-| 6. Release 0.1 | Waits on phases 3 and 4 |
+| 6. Release 0.1 | Waits on the device measurements and the device test checklist |
 
-Everything that can be proven without hardware has been. The next real step is phase 3, and it needs someone with an original Tracker and a paperclip for the recovery pinhole.
+Everything that can be proven without hardware has been, and it now runs on an original Tracker. The next real step is measuring there: the load log for audio load, and the questions from phase 0 that need a device.
 
 ### The 0.1 list
 
