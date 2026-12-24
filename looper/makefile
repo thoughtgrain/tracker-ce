@@ -5,7 +5,7 @@
 #   make cost      estimate the audio load on the original Tracker: the engine's ARM code in a
 #                  Cortex-M4 emulator (tools/cost; needs the toolchain and pip's unicorn,
 #                  capstone and pyelftools)
-#   make device    the firmware image for the original Tracker: build-device/PolyendTracker_Loop1.ptf
+#   make device    the firmware image for the original Tracker: build-device/PolyendTracker_Loopsie.ptf
 #                  needs the GNU Arm toolchain 10.3-2021.10: TOOLCHAIN=/path/to/bin/arm-none-eabi-
 #
 # The device image is platforms/mk66, unchanged, linked against the looper where it normally
@@ -13,12 +13,12 @@
 # makefile a TRACKER_DIR that holds it.
 
 VERSION   ?= 0.1-dev
-# The image is PolyendTracker_<IMAGE_TAG>.ptf, and the tag is five characters on purpose. The
-# Config page only lists names that start with PolyendTracker, and the update bootloader
-# reads the name into 32 bytes, so 32 characters or more and it can't find the file (it
-# flashed another firmware from the card instead). Five makes the name 24 characters, the
-# same as the stock PolyendTracker_1.6.0.ptf, which is the one length known to work.
-IMAGE_TAG ?= Loop1
+# The image is PolyendTracker_<IMAGE_TAG>.ptf. The prefix has to stay: the tracker firmware's
+# Config page only lists names that start with PolyendTracker. And the tag has to stay short:
+# the update bootloader reads the name into 32 bytes, so 32 characters or more and it can't
+# find the file (it flashed another firmware from the card instead). "Loopsie" makes the name
+# 26 characters. (It was Loop1, 24 characters, the same as the stock PolyendTracker_1.6.0.ptf.)
+IMAGE_TAG ?= Loopsie
 TOOLCHAIN ?= arm-none-eabi-
 ROOT      := ..
 CORE      := $(ROOT)/core
