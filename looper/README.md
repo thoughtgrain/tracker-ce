@@ -1,4 +1,4 @@
-# Tracker Looper
+# Loopsie
 
 A four-track looper firmware for the original Polyend Tracker. It replaces the tracker firmware while it's flashed (the bootloader is untouched, so you can always go back), and it's written from scratch on this repo's `platforms/mk66` hardware layer. [Retrack](https://github.com/math0ne/retrack-tracker) was the inspiration for what a looper on this panel could be; none of its code is here. [`PLAN.md`](PLAN.md) has the reasoning.
 
@@ -20,28 +20,28 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 | Estimated audio load on the original (`make cost`) | 4 loops: about 19% of a block. Filter, Color, Echo, Motion and Space on all 4: about 68%. Ring on all 4 adds about 32%. A grain costs about 1.4% at the loop's own pitch and about 3% pitched, so 16 grains on one loop is about 31%, 48 is about 77%, and all 64 at once is about 113%: more than a block, which is what the grain ceiling is for. Every device on every loop with Grain: about 119%, so that would break up. An estimate from emulated ARM code, not a measurement |
 | On a Tracker | **Not done.** Boot, display, pads, codec levels, CPU load and SD speed are all unmeasured |
 
-The simulated hardware is the Tracker+ board (that's what `platforms/host` models). The looper only talks to the `Platform` interface, which is the same on both, but "it works in the simulator" is not "it works on an OG".
+The simulated hardware is the Tracker+ board (that's what `platforms/host` models). Loopsie only talks to the `Platform` interface, which is the same on both, but "it works in the simulator" is not "it works on an OG".
 
 ### What I'd check first on a device
 
 1. **Does it boot and draw.** If the screen stays black, use the Tracker's own firmware recovery (the pinhole) and flash the tracker firmware again; nothing here touches the bootloader.
 2. **System page → Card test.** It measures your card's read and write speed. One stereo track is 172 KB/s; the number tells you how many long tracks the card can feed.
-3. **CPU.** Four tracks with every device on is a lot of float maths for a 180 MHz Cortex-M4 reading from SDRAM. The System page has an **Audio load** row for this: how much of each audio block's time the looper used, averaged, and the worst block since you opened the page. Anything near 100% is a dropout. I'd read it with four loops playing, then with Grain on all four, then with a Mod send open. It reads 0% in the simulator, which doesn't model the processor's speed. Better than reading it: switch the **Log** on (next section) and send me the file.
+3. **CPU.** Four tracks with every device on is a lot of float maths for a 180 MHz Cortex-M4 reading from SDRAM. The System page has an **Audio load** row for this: how much of each audio block's time Loopsie used, averaged, and the worst block since you opened the page. Anything near 100% is a dropout. I'd read it with four loops playing, then with Grain on all four, then with a Mod send open. It reads 0% in the simulator, which doesn't model the processor's speed. Better than reading it: switch the **Log** on (next section) and send me the file.
 4. **Latency.** Input page → Latency moves overdubs earlier by the codec's round trip. It's 0 until someone measures it.
-0. **Sound at all.** The first flash booted and was silent on every output: the platform holds the output stage off at start-up and the looper never switched it on. It does now (`LooperMain.cpp`). The simulator couldn't catch this, because its WAV capture doesn't go through that switch.
-0. **Sound, second try.** With the output stage on there was hiss and nothing else. The looper had pointed the codec's converter at its built-in processor without enabling the processor. It now sets the routing with the same call the tracker firmware uses.
-0. **Power.** Hold the power button for a second and a half to switch off. An earlier build locked up when the button was pressed and then couldn't be switched off at all: the platform calls the firmware's power-button handler without checking there is one, and the looper hadn't set one. Check the pads go dark too: the platform's own lights-out only re-sends the brightness each pad already has, so the looper now puts every pad out itself a quarter of a second before it cuts the power.
+0. **Sound at all.** The first flash booted and was silent on every output: the platform holds the output stage off at start-up and Loopsie never switched it on. It does now (`LooperMain.cpp`). The simulator couldn't catch this, because its WAV capture doesn't go through that switch.
+0. **Sound, second try.** With the output stage on there was hiss and nothing else. Loopsie had pointed the codec's converter at its built-in processor without enabling the processor. It now sets the routing with the same call the tracker firmware uses.
+0. **Power.** Hold the power button for a second and a half to switch off. An earlier build locked up when the button was pressed and then couldn't be switched off at all: the platform calls the firmware's power-button handler without checking there is one, and Loopsie hadn't set one. Check the pads go dark too: the platform's own lights-out only re-sends the brightness each pad already has, so Loopsie now puts every pad out itself a quarter of a second before it cuts the power.
 5. **Input level.** The Input knob (Input page) is unity at 50. Below that it turns the input down; above it, it raises the codec's own input gain in sixteen steps, up to +22.5 dB at 100. The first time on a real Tracker the radio was very quiet at 50, which is why the top half does that now.
 
 ### An estimate before anyone flashes it
 
-`make cost` runs the engine's real ARM code in a Cortex-M4 emulator and estimates what a block costs on the original Tracker, scenario by scenario, with a profile of where it goes. It's a range, not a reading, and [`tools/cost/README.md`](tools/cost/README.md) says which parts are solid. Its first run said the full chain on four loops wouldn't fit and named four causes, which are fixed. It now puts four plain loops at about 18% of a block, the chain on all four at about 67%, the chain plus Wow and Mod at about 99%, and everything on every loop with Grain at about 138%: that last one would still break up. Those figures are from when every effect ran on every loop. With two effect slots a loop, the same tool now puts four loops with a filter each at about 30%, four with a resonator each at about 62%, and the heaviest case a loop can be set to (two effects, every send, Wow, modulators moving 24 knobs a loop) at about 94%, in a range of 79% to 120% depending on how fast the Tracker's memory turns out to be. Read that before trusting the looper on stage. Given a load log (`--log`), it estimates the session the log recorded: play something in the simulator with the Log on, and that says what it would cost on a Tracker.
+`make cost` runs the engine's real ARM code in a Cortex-M4 emulator and estimates what a block costs on the original Tracker, scenario by scenario, with a profile of where it goes. It's a range, not a reading, and [`tools/cost/README.md`](tools/cost/README.md) says which parts are solid. Its first run said the full chain on four loops wouldn't fit and named four causes, which are fixed. It now puts four plain loops at about 18% of a block, the chain on all four at about 67%, the chain plus Wow and Mod at about 99%, and everything on every loop with Grain at about 138%: that last one would still break up. Those figures are from when every effect ran on every loop. With two effect slots a loop, the same tool now puts four loops with a filter each at about 30%, four with a resonator each at about 62%, and the heaviest case a loop can be set to (two effects, every send, Wow, modulators moving 24 knobs a loop) at about 94%, in a range of 79% to 120% depending on how fast the Tracker's memory turns out to be. Read that before trusting Loopsie on stage. Given a load log (`--log`), it estimates the session the log recorded: play something in the simulator with the Log on, and that says what it would cost on a Tracker.
 
 ### The load log
 
 The numbers on the System page are a glance. To tune this firmware I need the record: what the load was, and what was running when it was that. So the System page has a **Log** key (the third screen key).
 
-- **Log** starts it; the key stays lit and reads **Stop log**. Then play the looper the way you would: record, turn devices on, hold Perform pads, go to other pages. It keeps logging wherever you are.
+- **Log** starts it; the key stays lit and reads **Stop log**. Then play Loopsie the way you would: record, turn devices on, hold Perform pads, go to other pages. It keeps logging wherever you are.
 - **Mark** (the fourth key, there while the log is on) puts a mark in the log. Press it when you hear a click or a dropout, so I can find the second it happened.
 - **Stop log** ends it. The file is `/Looper/Logs/log001.csv` on the card, the next free number each time; an old log is never written over.
 
@@ -59,7 +59,7 @@ Once a second it writes one row:
 | `grain_ceiling`, `ring_bands`, `lean` | What the load guard is holding back: the most grains allowed (64 is no limit), resonators a bank (8 is all), and devices switched off (0 is none; 1 to 4 is Ring off on that many loops, 5 to 8 Grain as well) |
 | `t1_state` … `t4_away` | For each loop: what it's doing (empty, live, recording, playing, muted, overdubbing, stopped), which chain devices are on (`T-F-E-` is Tape, Filter and Echo), its length, its grain mix and its Mod and Space sends, the Perform effects held on it, and how much of it is on the card |
 
-**How it stays out of its own measurements.** Rows wait in memory and go to the card ten at a time, from the main loop, never from the audio interrupt, so the log can't add to `load_us`. The file is opened and closed for each write, so if the looper freezes or you pull the power, everything up to the last ten seconds is on the card: the log matters most exactly when things go wrong. The one place it can show up is a long loop streaming from the same card, and `card_ms` is there so that can be told apart.
+**How it stays out of its own measurements.** Rows wait in memory and go to the card ten at a time, from the main loop, never from the audio interrupt, so the log can't add to `load_us`. The file is opened and closed for each write, so if Loopsie freezes or you pull the power, everything up to the last ten seconds is on the card: the log matters most exactly when things go wrong. The one place it can show up is a long loop streaming from the same card, and `card_ms` is there so that can be told apart.
 
 The RAM columns are 0 in the simulator, which has no heap and stack to measure. On the device the free RAM is filled with a pattern at start-up, and the measurement is how much of the pattern is still there.
 
@@ -72,7 +72,7 @@ looper/tests/sim/run.sh  # the scripted sessions, with screenshots in looper/bui
 make -C looper device TOOLCHAIN=/path/to/gcc-arm-none-eabi-10.3-2021.10/bin/arm-none-eabi-
 ```
 
-The device build writes `looper/build-device/PolyendTracker_Loop1.ptf`. Don't rename it to something longer. Two rules decide the name, and I broke both before getting here: the tracker firmware's Config page only lists `.ptf` files that start with `PolyendTracker`, and the update bootloader reads the chosen name into a 32-byte buffer, so a name of 32 characters or more can't be found. The first try at fixing the menu rule was 33 characters, and the Tracker flashed the stock 1.6.0 from the card instead. This name is 24 characters, the same length as the stock `PolyendTracker_1.6.0.ptf`. CI builds it on every push to the looper (the `Looper` workflow, artifact `tracker-looper-original`).
+The device build writes `looper/build-device/PolyendTracker_Loop1.ptf`. Don't rename it to something longer. Two rules decide the name, and I broke both before getting here: the tracker firmware's Config page only lists `.ptf` files that start with `PolyendTracker`, and the update bootloader reads the chosen name into a 32-byte buffer, so a name of 32 characters or more can't be found. The first try at fixing the menu rule was 33 characters, and the Tracker flashed the stock 1.6.0 from the card instead. This name is 24 characters, the same length as the stock `PolyendTracker_1.6.0.ptf`. CI builds it on every push to Loopsie (the `Looper` workflow, artifact `tracker-looper-original`).
 
 To try it in a window with your keyboard as the panel: `make -C looper/host WINDOW=1` (needs SDL2), then `looper/host/build-window/looper-sim --card card.img`. `platforms/host/README.md` has the key map and how to make a card image.
 
@@ -123,7 +123,7 @@ Pad lights mean one thing each: off is nothing there, dim is there and idle, lit
 
 ## USB: samples and firmware without taking the card out
 
-**File → USB** hands the SD card to a computer as a drive, over the Tracker's USB port. Copy samples anywhere on the card, put a firmware `.ptf` in `/Firmware`, eject the card on the computer, then press **End**. This is the platform's own mass-storage mode, the one the tracker firmware uses for its file transfer; the looper only decides when it's safe to start and stop it.
+**File → USB** hands the SD card to a computer as a drive, over the Tracker's USB port. Copy samples anywhere on the card, put a firmware `.ptf` in `/Firmware`, eject the card on the computer, then press **End**. This is the platform's own mass-storage mode, the one the tracker firmware uses for its file transfer; Loopsie only decides when it's safe to start and stop it.
 
 A card can have one owner at a time, so while the computer has it:
 
@@ -133,7 +133,7 @@ A card can have one owner at a time, so while the computer has it:
 
 When you press End the card is mounted afresh, since the computer may have changed anything on it.
 
-**Updating the firmware from the looper.** Config → the list on the right shows the `.ptf` files in `/Firmware`; pick one and press Flash twice. That's how you move to a newer looper build or back to the tracker firmware. The looper refuses a file whose name is over 31 characters, because the bootloader can't find those and flashes something else instead. So the whole update can be done over the cable: File → USB, copy the new `.ptf`, eject, End, Config, Flash.
+**Updating the firmware from Loopsie.** Config → the list on the right shows the `.ptf` files in `/Firmware`; pick one and press Flash twice. That's how you move to a newer looper build or back to the tracker firmware. Loopsie refuses a file whose name is over 31 characters, because the bootloader can't find those and flashes something else instead. So the whole update can be done over the cable: File → USB, copy the new `.ptf`, eject, End, Config, Flash.
 
 Not tried on a real Tracker yet: the simulator has no USB port.
 
@@ -141,13 +141,13 @@ Not tried on a real Tracker yet: the simulator has no USB port.
 
 On the jack and on USB, both ways. The settings are on the MIDI page (S.Rec twice, or System → MIDI).
 
-- **Clock out.** 24 clocks a beat, with Start when the transport starts and Stop when it stops, so other gear follows the looper. The clock is counted from the bar the loops are cut to, not from the tempo number, so it can't drift from the audio. Each clock goes out at its own moment inside the audio block (the tracker firmware's clock timer does that), not at the block's edge. Before the first loop sets the bar, the clock runs at the tempo on the Input page.
+- **Clock out.** 24 clocks a beat, with Start when the transport starts and Stop when it stops, so other gear follows Loopsie. The clock is counted from the bar the loops are cut to, not from the tempo number, so it can't drift from the audio. Each clock goes out at its own moment inside the audio block (the tracker firmware's clock timer does that), not at the block's edge. Before the first loop sets the bar, the clock runs at the tempo on the Input page.
 - **Transport in.** Start, Continue and Stop run the transport.
 - **Notes in.** Sixteen notes from C2 (36) work the loops, four a loop, in the order of the left four pads of its row: record, play or stop, mute, undo. So loop 1 is 36 to 39, loop 2 is 40 to 43, and so on. That's the layout of a 4 by 4 pad controller, and it's what makes a foot controller useful.
 - **Program changes** 1 to 8 launch scenes 1 to 8, on the bar line like the Scenes page.
 - **Channel** is for the notes and program changes: Any, or 1 to 16.
 
-What it doesn't do: follow a clock coming in. A loop is recorded audio of a fixed length, and following another machine's tempo would mean stretching it. Make the looper the clock.
+What it doesn't do: follow a clock coming in. A loop is recorded audio of a fixed length, and following another machine's tempo would mean stretching it. Make Loopsie the clock.
 
 What's tested: the clock's timing has a host test (96 a bar exactly, evenly spaced, never two in a block). Nothing has been checked against real MIDI gear, and the simulator has no MIDI ports.
 
@@ -273,12 +273,12 @@ Clouds is a granular processor, not a reverb: it records the last three seconds 
 
 It's Emilie Gillet's own code (MIT), the module's granular mode, in `third_party/mutable` with a thin wrapper in `source/engine/Clouds.cpp`. The knobs are the module's: Position, Size, Pitch, Density (left of the middle the grains come evenly, right of it at random, the middle is none), Texture, Feedback, Spread and Freeze. What I left out and why:
 
-- **Its reverb.** The looper already has one. In its place is **To Space**: how much of the cloud goes on into the shared reverb.
+- **Its reverb.** Loopsie already has one. In its place is **To Space**: how much of the cloud goes on into the shared reverb.
 - **The other three modes** (pitch shifter, looping delay, spectral). The spectral one needs an FFT that won't fit beside four loops; the other two overlap what the tape and the echo already do.
-- **Stereo recording and 32 kHz.** It records mono at the looper's own rate, 16-bit, so there's no resampling: 256 KB, about three seconds, out of loop memory.
+- **Stereo recording and 32 kHz.** It records mono at Loopsie's own rate, 16-bit, so there's no resampling: 256 KB, about three seconds, out of loop memory.
 - **Most of its grains.** The module allows 32; this plays 10. By `make cost`, four loops sending to Clouds is about 47 % of a block against 32 % for the chorus; at full density with 20 grains it was 92 % with blocks over 100 %, which is a click. With 10 the same case is 68 %. With echo, reverb, a filter and a drive on all four loops as well it's 77 % likely, 103 % on the pessimistic model: that's the number I'd check first on a device. Clouds and a Grain effect on every loop at once won't fit.
 
-The other Mutable modules: Rings is what the Resonator effect already is in spirit (the looper's own, cheaper), and Warps, Elements and Beads each want more processor than is left. I'd rather have one of these that fits than three that click.
+The other Mutable modules: Rings is what the Resonator effect already is in spirit (Loopsie's own, cheaper), and Warps, Elements and Beads each want more processor than is left. I'd rather have one of these that fits than three that click.
 
 ### The Master pages
 
@@ -354,11 +354,11 @@ It's one small number per loop handed to the engine, which uses it in place of t
 
 - **Mod** is the CE firmware's own modulation effect, the one on its Perform page's Engine side: chorus, flanger, vibrato, phaser, ring mod, crush and noise. Each loop has a Mod send on the Mix page; everything about it is on Master's third page. The eighth choice in its list is **Clouds**, below.
 
-**How Mod got here, and why it's a send.** I didn't rewrite it. The looper compiles `core/AudioEngine/performEngine/PerformModules.cpp` exactly as it is in the CE tree, so the two firmwares run the same code and a fix in one is a fix in the other. On the CE side that engine only runs on the Tracker+ and Mini, because the original Tracker's processor doesn't have room for it next to eight tracks of sampler. The looper is a lighter load, but it's the same 180 MHz chip, so there's one Mod for all four loops instead of one each: the cost is fixed no matter how many loops send to it, and it stops running a moment after the last send closes. Of the CE engine's modules, Mod is the only one I took. Its delays, reverb and grains overlap what Echo, Space and Grain already do here, and each would have been more load on the processor for no new sound.
+**How Mod got here, and why it's a send.** I didn't rewrite it. Loopsie compiles `core/AudioEngine/performEngine/PerformModules.cpp` exactly as it is in the CE tree, so the two firmwares run the same code and a fix in one is a fix in the other. On the CE side that engine only runs on the Tracker+ and Mini, because the original Tracker's processor doesn't have room for it next to eight tracks of sampler. Loopsie is a lighter load, but it's the same 180 MHz chip, so there's one Mod for all four loops instead of one each: the cost is fixed no matter how many loops send to it, and it stops running a moment after the last send closes. Of the CE engine's modules, Mod is the only one I took. Its delays, reverb and grains overlap what Echo, Space and Grain already do here, and each would have been more load on the processor for no new sound.
 
 An effect page is one effect (or Tape, Motion or Mix) on one loop, and the whole page is that loop's: it's laid out the way the Tracker lays out its own parameter pages, so there's nothing new to learn to read it. Each knob is a column over its screen key, with the Tracker's footer under it: the knob's name in grey over its value in white. An amount is the Tracker's full-height bar, a white block rising in a dark track (a knob that rests part of the way up, like speed, pitch, tilt and pan, fills away from where it rests); a choice is a list with the white frame on what's chosen. **The red frame is always and only the column the encoder will turn.** The last column is the four loops as a list, each with what it's doing and a line for how loud it is right now; the white frame is on the loop this page is showing, and Up and Down move between them. Along the top, the device on show has the same white frame, and a device that's doing nothing to this loop is greyed; Left and Right move along the chain. Shift + encoder turns the knob on every loop, and while Shift is held every loop in the list is framed to say so; key 8 resets the device (Shift: on all loops). The pads still reach all four loops at once: each row's strip sets this knob on that row's loop, so the grid is where loops are played against each other and the screen is where one is shaped. The Input and Space pages are the same parameter page without the loop list.
 
-Overdubbing works at any speed and in either direction; it needs only Slice off and a direction other than Rnd. The looper says so if you try.
+Overdubbing works at any speed and in either direction; it needs only Slice off and a direction other than Rnd. Loopsie says so if you try.
 
 ### Sound on sound: overdubbing at other speeds
 
@@ -445,13 +445,13 @@ The original Tracker has an FM radio, and on the board it shares the codec's lin
 
 What I haven't done: station names (RDS), a region setting (the tuner's default band and spacing are used), and a level for the radio separate from the line input's. And like everything else here it has only run in the simulator, which has no tuner, so this is the part I'd trust least until it's tried: the switch's direction and the tuner's start-up are taken from how the tracker firmware's sample recorder drives them.
 
-While adding it I found the looper never set that switch at all, and relied on where the platform's start-up left it. It now selects the jack explicitly at start-up.
+While adding it I found Loopsie never set that switch at all, and relied on where the platform's start-up left it. It now selects the jack explicitly at start-up.
 
 ### How many loops: 1 to 4
 
 The System page's fifth key, **Loops**, sets how many of the four tracks are in use. The rows past that number switch off: they show as Off on the Loops page, their pads say so, and the engine gives them no recordings. A loop that holds something has to be cleared before its track can be switched off; the setting never throws audio away. It's saved with the project.
 
-Today that's a way to make the looper a one, two or three-track machine. What it's for is the processor budget: the load estimate says the full chain on four loops is at the limit of the original Tracker, and with two loops in use there's twice the room for each. The engine has the number (`Engine::activeTracks()`), and the plan is for the expensive parts to size themselves from it, more grains per loop when there are fewer loops, for one. That part isn't built; the grain count is still fixed at six a loop.
+Today that's a way to make Loopsie a one, two or three-track machine. What it's for is the processor budget: the load estimate says the full chain on four loops is at the limit of the original Tracker, and with two loops in use there's twice the room for each. The engine has the number (`Engine::activeTracks()`), and the plan is for the expensive parts to size themselves from it, more grains per loop when there are fewer loops, for one. That part isn't built; the grain count is still fixed at six a loop.
 
 ### Resampling: a track can record the other loops
 
@@ -505,7 +505,7 @@ The engine treats the trimmed region as a window: it already fades the edges of 
 
 **Import**, pressed twice, starts a new looper project at the tracker project's tempo, renders each chosen track to a WAV in `/Looper/Import`, loads it into its loop and goes back to Loops. A 32-step pattern comes in as two bars, a 16-step one as one; a length that isn't whole bars comes in at its own length. After that they're ordinary loops, and nothing of the tracker project stays in memory.
 
-How it works, and why it's built this way: the looper doesn't run the tracker's engine. That's a real-time audio graph tied to the whole tracker firmware, and it wouldn't fit beside the looper on the original Tracker. What a loop needs is one pass over a track's steps with no deadline, so `source/import/TrackerRender` reads the tracker's own files (`project.mt`, the `.mtp` patterns, `.pti` instruments, and the older `.mti` with a WAV beside it) and plays them the way the tracker's code does: a track is one voice, a note cuts the one before, and the pattern is run through once before the pass that's kept, so a note still ringing at the end of the pattern is ringing at the start of the loop.
+How it works, and why it's built this way: Loopsie doesn't run the tracker's engine. That's a real-time audio graph tied to the whole tracker firmware, and it wouldn't fit beside Loopsie on the original Tracker. What a loop needs is one pass over a track's steps with no deadline, so `source/import/TrackerRender` reads the tracker's own files (`project.mt`, the `.mtp` patterns, `.pti` instruments, and the older `.mti` with a WAV beside it) and plays them the way the tracker's code does: a track is one voice, a note cuts the one before, and the pattern is run through once before the pass that's kept, so a note still ringing at the end of the pattern is ringing at the start of the loop.
 
 What it plays:
 
@@ -614,7 +614,7 @@ A project is a folder on the card, `/Looper/01` … `/Looper/32`: one stereo 16-
 
 ## Samples: S.Load
 
-S.Load opens the card. It's the Tracker's Sample Loader in the looper's terms: a WAV from any folder becomes a loop, and the other loops keep playing while it loads.
+S.Load opens the card. It's the Tracker's Sample Loader in Loopsie's terms: a WAV from any folder becomes a loop, and the other loops keep playing while it loads.
 
 | Control | What it does |
 | :--- | :--- |
@@ -629,7 +629,7 @@ S.Load opens the card. It's the Tracker's Sample Loader in the looper's terms: a
 
 It starts in `/Samples` if the card has one, which is where the tracker firmware keeps them, and remembers where you were. The right-hand side says what's under the cursor: length, rate, bit depth, mono or stereo, and what it would become as a loop.
 
-**What loads.** 8, 16, 24 and 32 bit PCM and 32 bit float, mono or stereo, at any sample rate, including the "extensible" header DAWs write for 24 bit files. The decoding is the tracker firmware's own: the looper compiles `core/FileManager/AudioDataUtilities.cpp` as it is, so a file that loads there loads here. The rest of the tracker's file manager is built around instruments and projects the looper doesn't have, so the browser, the WAV chunk walk and the change of sample rate are the looper's (`source/ui/BrowserPage.cpp`, `SampleFile.cpp`). I do the rate change myself for two reasons: the tracker converts a whole sample in memory and a loop can be minutes long, so it has to work a slice at a time without a click at each slice edge; and I used a tighter interpolation curve (Catmull-Rom). In the host test, a 48 kHz file of an 882 Hz tone comes out within 0.01 % of full scale of the tone itself; with the tracker's cubic it was 0.55 %.
+**What loads.** 8, 16, 24 and 32 bit PCM and 32 bit float, mono or stereo, at any sample rate, including the "extensible" header DAWs write for 24 bit files. The decoding is the tracker firmware's own: Loopsie compiles `core/FileManager/AudioDataUtilities.cpp` as it is, so a file that loads there loads here. The rest of the tracker's file manager is built around instruments and projects Loopsie doesn't have, so the browser, the WAV chunk walk and the change of sample rate are Loopsie's (`source/ui/BrowserPage.cpp`, `SampleFile.cpp`). I do the rate change myself for two reasons: the tracker converts a whole sample in memory and a loop can be minutes long, so it has to work a slice at a time without a click at each slice edge; and I used a tighter interpolation curve (Catmull-Rom). In the host test, a 48 kHz file of an 882 Hz tone comes out within 0.01 % of full scale of the tone itself; with the tracker's cubic it was 0.55 %.
 
 **Fit.** A sample is rarely a whole number of bars. With Fit on Bars and other loops running, it's cut or padded with silence to the nearest whole number of bars, so it stays in step. On Free it keeps its own length and drifts against the others, which is sometimes what you want. If nothing else is playing, the sample sets the bar, the same as a first take does. The longest loop is still 6 min 20 s; a longer file loads its start.
 
@@ -646,7 +646,7 @@ It starts in `/Samples` if the card has one, which is where the tracker firmware
 - Steps finer than eighths. Eight a loop is coarse once a loop is more than a couple of bars; 16 and 32 with the strip as a window is the next step.
 - Morphing between scenes, and chaining them into an arrangement.
 - The plan's "hold a key and turn" gesture, and its single binding table that generates the control reference; the controls currently live in `source/ui/App.cpp` and the pages.
-- A card pulled while long loops are playing from it: the audio that was on the card is gone, and the looper doesn't yet say so.
+- A card pulled while long loops are playing from it: the audio that was on the card is gone, and Loopsie doesn't yet say so.
 
 ## Layout
 
@@ -656,6 +656,6 @@ looper/
   source/ui/       Gfx (display lists), pages (StepPages: Note, FX and Scenes; BrowserPage: samples), App (the panel),
                    Project, CardReels, SampleFile (a WAV as loop audio)
   source/app/      LooperMain: the Tracker interface platforms/mk66 links against
-  host/            the simulator build (platforms/host with the looper in place of core/)
+  host/            the simulator build (platforms/host with Loopsie in place of core/)
   tests/           engine_test, pager_test, sample_test, sim/ scripts
 ```

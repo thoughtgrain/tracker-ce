@@ -1,4 +1,4 @@
-# Tracker Looper.
+# Loopsie (the Tracker looper firmware).
 #
 #   make test      the engine's host tests (g++, AddressSanitizer + UBSan, -Werror)
 #   make sim       the looper in the host simulator: host/build/looper-sim

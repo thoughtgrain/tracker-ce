@@ -1,6 +1,6 @@
-name: Looper
+name: Loopsie
 
-# The Tracker Looper (looper/): host tests, the simulator sessions, and the firmware image for
+# Loopsie, the looper firmware (looper/): host tests, the simulator sessions, and the firmware image for
 # the original Tracker. Runs when the looper or anything it's built on changes.
 on:
   push:
@@ -62,7 +62,7 @@ jobs:
           export PATH="$PWD/agt/10.3/bin:$PATH"
           make -C looper -j"$(nproc)" device | tee looper-build.log
           {
-            echo '### Tracker Looper, original Tracker'
+            echo '### Loopsie, original Tracker'
             echo '```'
             grep -A4 'Memory region' looper-build.log
             echo '```'
