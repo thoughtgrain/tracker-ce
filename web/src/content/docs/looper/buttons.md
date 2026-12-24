@@ -21,8 +21,8 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | :--- | :--- |
 | S.Load | The sample browser |
 | S.Play | Tape: speed, slice, wow, direction, source, what Rec records. **Shift + S.Play** solos the loop |
-| S.Edit | The loop editor: start, end, snap, zoom, name |
-| S.Rec | Input: line or radio, gain, monitor, metronome, tempo, latency. Again: MIDI |
+| S.Edit | The loop editor: start, end, snap, zoom, name. **Spot** (key 7): the encoder scrolls all the loops, and **Rec** overdubs from the flag after a bar's lead-in |
+| S.Rec | Input: line or radio, gain, monitor, metronome, tempo, latency. Again: MIDI, and **Rec waits** (recording starts on sound) |
 
 ## The row above: sequence, mix, effects
 
@@ -53,7 +53,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | Shift (held) | Draws the pad grid on screen: each pad's job here, and in amber its job with Shift |
 | Up / Down | Select a loop |
 | Left / Right | The other effect slot on an FX page; the neighbouring page on Tape, Motion and Mix |
-| Rec | Record or overdub the selected loop. **Shift + Rec**: record the output to the card |
+| Rec | Record or overdub the selected loop, at whatever speed and direction it's running. **Shift + Rec**: record the output to the card |
 | Play | Stop everything, or start it all from bar 1. **Shift + Play**: metronome |
 | Copy | Duplicate the selected loop into the next empty one |
 | Insert | What Rec records into the selected loop: the input, the other loops, or both |

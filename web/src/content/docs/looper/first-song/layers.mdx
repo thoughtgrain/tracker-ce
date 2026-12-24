@@ -1,6 +1,6 @@
 ---
 title: "12. Layer, undo, copy, bounce"
-description: "Overdub on a loop, take it back, duplicate a loop, and record the other loops into one."
+description: "Overdub on a loop at any speed, from any spot, take it back, duplicate a loop, and record the other loops into one."
 ---
 
 import KeyPath from '../../../../components/KeyPath.astro';
@@ -20,8 +20,46 @@ The fourth pad of the row is **Undo**: it takes the last overdub off. Press it a
 ![Loop 3 after Undo: the waveform is back to the chords alone and the key reads Redo.](../../../../assets/looper/131-undone.png)
 
 :::note
-Overdub needs the loop running forwards at normal speed with no slicing. If it isn't, the looper says so rather than recording something you can't line up.
+Overdub needs Slice off and a direction other than Rnd. If it isn't, the looper says so.
 :::
+
+## Sound on sound: overdub at other speeds
+
+This is the tape trick. An overdub is written where the tape head is, at the head's speed and in its direction, so the speed you overdub at decides the pitch the layer ends up with.
+
+1. On [S.Play](./play.mdx), turn **Speed** down to x0.50. The loop drops an octave.
+2. Overdub something over it.
+3. Turn Speed back to x1.00. The loop is where it was, and what you just played is an octave up and twice as fast.
+
+Overdub at x2.00 and the layer comes back an octave down. Overdub with the direction set to Rev and the layer is backwards once the loop is turned round. Speed can be turned while the overdub runs. Then do it again: layer, repitch, layer. Every pass stays at the pitch it was put there, and Undo still takes the last one off.
+
+:::caution
+The first take of a loop is always recorded at normal speed. It's the overdubs that follow the tape. And a double-speed overdub is the heaviest thing the looper does: with a full chain of effects on all four loops it may click on the original Tracker.
+:::
+
+## Scroll through the loops, and overdub from a spot
+
+[S.Edit](./play.mdx) has a third flag: **Spot**, on key 7, in red.
+
+![The editor with the red Spot flag a quarter of the way in.](../../../../assets/looper/135-spot.png)
+
+With Spot chosen, **the encoder scrolls the loops**. All of them move together to where the flag is, so with the loops playing you hear the song at that place as you turn: every loop that isn't muted. Stopped, it sets where Play will start from. Snap on moves in sixteenths of the loop; Snap off moves a pixel at a time, so zoom in for fine work.
+
+With Spot chosen, **Rec overdubs from the flag**. The loops go back a bar, the click counts that bar in, and the overdub starts at the flag. Rec again ends it; Rec during the lead-in calls it off.
+
+![The lead-in: the head is a bar before the flag and the page says the overdub starts at the spot.](../../../../assets/looper/136-leadin.png)
+
+It takes whatever **Rec from** is set to, so a loop can pick a place and record the other loops from there.
+
+## Recording that waits for sound
+
+**S.Rec** twice, key 5: **Rec waits**. Off, or a level from -48 dB to -18 dB.
+
+![Rec waits set to -36 dB on the MIDI & Rec page.](../../../../assets/looper/137-rec-waits.png)
+
+With it on, a first take doesn't start when you press Rec. The loop waits, and recording starts the moment the input passes that level, with the note that set it off included. From a spot it works the same way: no lead-in, the loops stand at the flag until you play.
+
+![Waiting: the loops are stopped at the flag until something is played.](../../../../assets/looper/138-waiting.png)
 
 ## Copy
 
