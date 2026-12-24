@@ -1,6 +1,6 @@
-# Building a song on the looper, start to finish
+# Building a song on Loopsie, start to finish
 
-I wanted to know whether the looper holds up when someone sits down and makes a whole piece on it, rather than poking at one page at a time. So I scripted that session in the simulator: record something, load some samples, name things, put effects on, save a preset, modulate, sequence, make scenes, morph between them, arrange them into a song, record the result, save, wipe, and load it all back. Every screenshot here is the real firmware code drawing its real screen; only the hardware underneath is simulated.
+I wanted to know whether Loopsie holds up when someone sits down and makes a whole piece on it, rather than poking at one page at a time. So I scripted that session in the simulator: record something, load some samples, name things, put effects on, save a preset, modulate, sequence, make scenes, morph between them, arrange them into a song, record the result, save, wipe, and load it all back. Every screenshot here is the real firmware code drawing its real screen; only the hardware underneath is simulated.
 
 Along the way I wrote down everything that felt missing or wrong, and fixed what I could. That list is at the end, and it's the part I'd read first if you're short on time.
 

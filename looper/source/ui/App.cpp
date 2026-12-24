@@ -94,11 +94,11 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     userPresets_.load();
     ui_.userPresets = &userPresets_;
     system_.setPager(&pager_);
-    log_.init("Tracker Looper " LOOPER_VERSION,
+    log_.init("Loopsie " LOOPER_VERSION,
               (bytes - scratchBytes - Engine::reservedBytes()) / 4);
     system_.setLog(&log_);
     file_.init(&project_);
-    system_.init("Tracker Looper " LOOPER_VERSION, bytes - scratchBytes, scratch + ((HomePage::kScratchBytes + 3) & ~3u));
+    system_.init("Loopsie " LOOPER_VERSION, bytes - scratchBytes, scratch + ((HomePage::kScratchBytes + 3) & ~3u));
 
     Sgtl5000* codec = platform->getCodecAudio();
     codec->setInputType(Sgtl5000::kLineIn);
