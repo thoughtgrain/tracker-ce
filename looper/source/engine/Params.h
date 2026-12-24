@@ -465,6 +465,9 @@ enum Global : uint8_t
     kModColor,  // by type: feedback (chorus, flanger, phaser), pitch (ring), bits (crush), tone
                 // (noise)
     kModStereo, // how far apart the two sides sweep
+    // 0: recording starts when Rec is pressed (after the count-in, if there is one). 1..6:
+    // it waits for the input to pass a level, -48 dB up to -18 dB in steps of 6.
+    kRecThreshold,
     kGlobalCount
 };
 
@@ -521,6 +524,7 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Shape", 0, 0, 6 },
     { "Colour", 30, 0, 100 },
     { "Stereo", 50, 0, 100 },
+    { "Rec waits", 0, 0, 6 },
 };
 
 // -- step locks --------------------------------------------------------------------------------

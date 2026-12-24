@@ -45,6 +45,8 @@ struct TrackView
     std::atomic<bool> muted{ false };
     std::atomic<bool> closing{ false };  // recording on to the bar line
     std::atomic<uint32_t> countIn{ 0 };  // frames of count-in left
+    // 0, or what the loop is waiting for before it records: 1 the lead-in to its spot, 2 sound
+    std::atomic<uint8_t> armed{ 0 };
     std::atomic<uint32_t> generation{ 0 }; // changes when the track is cleared
     std::atomic<uint32_t> underruns{ 0 };  // blocks the head spent on audio still on the card
     std::atomic<uint16_t> punch{ 0 };      // Punch bits held on the track
@@ -131,8 +133,12 @@ class Engine
         kSetPattern,  // track, a = pattern: the loop plays it from the next bar line (b = 1: now)
         kSetBankStep, // track, a = pattern * kSteps * kLanes + step * kLanes + lane, b = the word
         kCopyPattern, // track, a = from, b = to: one of the loop's patterns copied over another
-        kNewProject,  // every loop cleared and every knob, modulator, lock and scene back to how it
-                      // starts
+        kSeek,     // track, a = frame of its loop: every loop moves so this one is there. Stopped,
+                   // it's where Play will start
+        kRecordAt, // track, a = frame of its loop: overdub from there, after a bar's lead-in
+                   // (or, with Rec waits on, when the input is heard)
+        kNewProject, // every loop cleared and every knob, modulator, lock and scene back to how it
+                     // starts
     };
 
     // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
@@ -296,6 +302,10 @@ class Engine
         uint32_t recorded = 0;   // frames written in the take so far
         uint32_t target = 0;     // take length once it's decided, else 0
         uint32_t countIn = 0;    // frames of count-in left
+        bool waitSound = false;  // recording starts when the input passes the threshold
+        bool spotArmed = false;  // an overdub starts when the loop reaches `spot`
+        uint32_t spot = 0;
+        uint32_t spotLead = 0;   // frames of lead-in left before it
         uint32_t blend = 0;      // frames of the loop start still to blend with the live input
 
         // tape head
@@ -340,6 +350,15 @@ class Engine
         uint32_t undoStart = 0, undoCount = 0; // the run of frames whose old audio was kept
         bool undoValid = false, undone = false;
         bool undoLost = false; // this overdub ran out of room to keep what was underneath
+        // An overdub with the tape off its recorded speed, or running backwards, is written
+        // where the head is and at the head's speed. readTape leaves what writeInput needs:
+        int64_t dubStep = 0;             // the head's move a sample, 32.32, last block
+        int64_t dubLow = 0, dubSpan = 0; // the stretch of tape the head stays in
+        int64_t dubAt = 0;               // where the write is, 32.32
+        bool dubAtValid = false;
+        float dubPrevL = 0.0f, dubPrevR = 0.0f; // the input sample before, for the frames between
+        float dubToneL = 0.0f,
+              dubToneR = 0.0f; // slower than recorded: the input's top is taken off
         uint32_t fixChunk[2] = { 0, 0 };
         int fixCount = 0;
         uint32_t fixCursor = 0;
@@ -398,6 +417,10 @@ class Engine
     void record(int index);
     void closeTake(int index, uint32_t length, uint32_t offset);
     void startOverdub(Track& t);
+    void seek(int index, uint32_t frame);
+    bool keepUnder(Track& t, uint32_t frame, const int16_t* now);
+    bool dubFrame(int index, Track& t, uint32_t frame, float left, float right);
+    void writeAtHead(int index, const float* inL, const float* inR, uint32_t back);
     void finishUndo(Track& t);
     void fixUndoEdges(Track& t);
     void clear(int index);
@@ -494,6 +517,7 @@ class Engine
     std::atomic<uint32_t> queueRead_{ 0 };
 
     uint8_t inputPeak_ = 0, outputPeak_ = 0;
+    bool startHere_ = false; // a seek while stopped: Play starts from there, once
 
     std::atomic<uint8_t> dirty_[kTracks][kMaxChunks];
     ChunkQueue<8> lent_;

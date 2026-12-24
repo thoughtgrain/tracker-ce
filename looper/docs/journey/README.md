@@ -32,15 +32,15 @@ A row of pads is a loop, on every page. That one rule carries most of the instru
 | S.Load | Sample browser |
 | S.Edit | Loop editor: start, end, name |
 | S.Rec | Input: line or radio, gain, monitor, metronome, tempo. Again: MIDI |
-| S.Play | Solo the selected loop |
+| S.Play | Tape: speed, slice, wow, direction. Shift + S.Play: solo the selected loop |
 | FX1 / FX2 | The loop's two effects. Again: the effect's second page. Shift + either: swap them |
-| Instr | Tape (speed, slice, direction). Again: Motion, the modulators |
-| Master | Mix, then Space (echo and reverb), then Mod and master level |
-| Params | Space directly |
-| Note | Step locks: Note, FX 1, FX 2 lanes. Shift + Note: all four loops as a pattern |
+| Instr | Mix: the loop's level, pan and its three sends, with Mute and Solo |
+| Master | What all four loops share: Echo, then Space (the reverb), then Mod (or Clouds). Key 8 is the master level on every one |
+| Params | Motion: the loop's four modulators |
+| Note | The pattern: steps down the screen, a note and two effects a loop. Shift + Note: the lane view. Shift + pad or Shift + encoder: one of the loop's eight patterns |
 | Song | Scenes. Again: the Song page |
 | Perform | Punch-in effects on the pads |
-| Copy | Duplicate the selected loop into the next empty one |
+| Copy | Duplicate the selected loop into the next empty one. On Note: copy the pattern into the loop's next empty one |
 | Insert | What Rec records: the input, the other loops (a bounce), or both |
 | Delete | Clear the selected loop (twice to confirm) |
 | File | Projects: save, load, new, name, templates, USB |
@@ -118,7 +118,7 @@ I dialled something in, saved it as GRIT, and it shows up in the legend from the
 ![Saved](27-user-preset-saved.png)
 ![In the legend](28-legend-user-preset.png)
 
-**FX2** is Grain on the same loop. Pressing FX2 again opens its second page: Contour, Warp, Pattern, Detune, Smear, and Play grains.
+**FX2** is Grain on the same loop. Pressing FX2 again opens its second page: Contour, Warp, Pattern, Detune, Smear and Soften (longer grains that fade in and out), with Play grains on the last key.
 
 ![Grain](30-grain-mix.png)
 ![Grain page 2](31-grain-page2.png)
@@ -150,33 +150,46 @@ Hold a knob's screen key and turn the encoder: that links a modulator to the kno
 
 ## 8. Tape
 
-**Instr** once. I reversed the pluck and cut it into quarter-note slices.
+**S.Play**. I reversed the pluck and cut it into quarter-note slices.
 
 ![Tape](43-tape-reverse-slice.png)
 
 ## 9. Mix and the shared effects
 
-**Master** is Mix: level, pan and three sends for the selected loop, with all four meters on the right. Master again is Space, the echo and reverb every loop sends to; Shift shows its presets on the pads.
+**Instr** is Mix: level, pan and three sends for the selected loop, with all four meters on the right. Across the top is the loop's route: tape, FX 1, FX 2, level, and the sends going off to the shared effects, each as bright as it's open. An amber M marks anything a modulator is moving.
 
 ![Mix](45-mix-sends.png)
-![Space presets](47-legend-space.png)
-![Dub](48-space-dub.png)
 
-A third press is Mod, a shared chorus/flanger/phaser send, plus the master level.
+**Master** is where the sends arrive, and it walks three pages. Each has a picture of what it's doing, the effect's level on key 7 and the **master level on key 8** with the output meter beside it.
+
+Echo draws the repeats across two bars; Space draws the reverb's tail, with its top end in grey. Shift on either shows eight presets on the pads.
+
+![Echo](46-echo.png)
+![Space](47-space.png)
+
+Mod is one effect from a list of eight. For chorus, flanger and vibrato the picture is the sweep itself, left and right, so Rate, Depth, Shape and Stereo can all be seen.
 
 ![Mod](49-mod-master.png)
 
-## 10. Sequencing: step locks
+The eighth is **Clouds**, Mutable Instruments' granular processor: it records the last three seconds of what the loops send it and plays grains of that back. The bars are its recording and the bracket is where the grains come from. It has two pages (the two dots after its name); the second has Freeze, and To Space, which sends the cloud on into the reverb.
 
-**Note** gives each loop eight steps. Pick a step with the pads, press a key to write on it. Note again moves through the lanes: Note (pitch), FX 1 (reverse, repeat, filter…), FX 2 (level, sends).
+![Clouds](49b-clouds.png)
+![Clouds, frozen](49c-clouds-2.png)
 
-![Notes](52-notes-written.png)
-![FX 1 lane](53-fx1-lane.png)
-![FX 2 lane](54-fx2-lane.png)
+## 10. Sequencing: patterns
 
-**Shift + Note** shows all four loops side by side as a pattern, tracker style, with the loop names as column heads.
+**Note** opens the pattern, laid out the way the Tracker's own is: steps down the screen, the four loops as columns, a note and two effects in each cell. Up and Down walk the steps; Left and Right cross the three fields and go on into the next loop. A pad jumps to a step, a screen key writes on it.
 
-![Pattern view](56-pattern-view.png)
+![Written](52-notes-written.png)
+
+Each loop has eight patterns. **Copy** puts the one that's playing into the next empty one and switches to it, which is how a variation gets made; **Shift + a pad** (or Shift + the encoder) picks one, on the next bar line while the loops run.
+
+![Copied](53-pattern-copy.png)
+![Legend](54-legend-patterns.png)
+
+**Shift + Note** turns it on its side, one row a loop.
+
+![Lanes](56-lanes.png)
 
 ## 11. Scenes, and morphing between them
 
@@ -188,7 +201,11 @@ I stored scene 1, then muted the pluck and closed a filter and stored that as sc
 ![Scene 1](59-scene1-stored.png)
 ![Scene 2](60-scene2-stored.png)
 
-Each loop is a band with its name on it and each stored scene is a column of cells: a filled square plays, a hollow one is stopped, a grey one is muted, the letters are the effects doing something, and the bars underneath are step locks. (This page got redrawn during this walk: it used to be marks floating on black with nothing saying which row or column they belonged to.)
+Each loop is a band with its name on it and each stored scene is a column of cells: a filled square plays, a hollow one is stopped, a grey one is muted, the letters are the effects doing something, P1 to P8 is the pattern that loop is on in the scene, and the bars underneath are where that pattern has locks. A scene names a pattern, it doesn't keep its own copy of the steps.
+
+![Scenes with their patterns](60b-scenes-patterns.png)
+
+ (This page got redrawn during this walk: it used to be marks floating on black with nothing saying which row or column they belonged to.)
 
 **The biggest gap of the whole walk was here.** You asked for scenes to morph between, and scenes could only *cut*: launch one and at the bar line everything jumped. That's right for a drop and wrong for a build. So there's now **Morph**, on the encoder of this page: off, 1, 2, 4 or 8 bars.
 
@@ -316,7 +333,9 @@ Things I noticed and left alone, for you to judge:
 
 ## What was checked
 
-- Host tests: 321 engine checks pass, including new ones for the recorder, the click staying out of it, Morph, and New.
+- Host tests: 344 engine checks pass, including patterns, Clouds and Soften.
 - The simulator suite passes.
-- The OG build links: flash 30.3 %, RAM 77.4 %.
-- Not run: anything on a real Tracker. Audio load with a recording running is the first thing I'd look at there, since the card is now being written while the loops play.
+- The OG build links: flash 35.0 %, RAM 80.8 %.
+- Not run: anything on a real Tracker. Audio load with Clouds on the Mod send, and with a recording running, are the first things I'd look at there.
+
+Sections 8 to 10 and the scene cells were redone after the first walk, when Note became the pattern view, loops got eight patterns, Master became three pages and Clouds arrived. The other screenshots are from the first walk and a few show the top row of keys as it was before.

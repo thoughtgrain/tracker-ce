@@ -343,6 +343,7 @@ void Engine::handle(const Message& m)
         if (running_)
         {
             running_ = false;
+            startHere_ = false;
             for (int i = 0; i < kTracks; i++)
             {
                 Track& t = tracks_[i];
@@ -350,6 +351,7 @@ void Engine::handle(const Message& m)
                     clear(i);
                 else if (t.state == TrackState::kOverdubbing)
                     t.dubbing = false;
+                t.spotArmed = t.waitSound = false;
                 // Stopped, a loop waits where it will start: bar 1. (It's what the screen
                 // should show, and it lets a long loop's opening be fetched from the card
                 // before Play is pressed.)
@@ -360,6 +362,14 @@ void Engine::handle(const Message& m)
                     t.declick = kDeclickFrames;
                 }
             }
+        }
+        else if (startHere_)
+        {
+            // A spot was picked while stopped: the loops are already there.
+            startHere_ = false;
+            running_ = true;
+            for (int i = 0; i < kTracks; i++)
+                tracks_[i].waitSound = false; // started by hand instead of by sound
         }
         else
         {
@@ -569,6 +579,34 @@ void Engine::handle(const Message& m)
                 rescan_[m.track].store(1);
             }
             break;
+        case kSeek:
+            if (t.length > 0 && t.state != TrackState::kRecording && m.a >= 0)
+            {
+                seek(m.track, (uint32_t)m.a);
+                startHere_ = !running_;
+            }
+            break;
+        case kRecordAt:
+            if (t.length > 0 && m.a >= 0 && t.direction != kDirRandom && t.sliceLength == 0 &&
+                (t.state == TrackState::kPlaying || t.state == TrackState::kStopped))
+            {
+                const bool wait = globals_[kRecThreshold].load() != 0;
+                // By sound: the loops stand at the spot until something is played. Otherwise
+                // they start a bar before it (a short loop: once round) and the click counts
+                // the bar in.
+                const uint32_t lead =
+                  wait ? 0 : (barFrames_ != 0 ? barFrames_ : (uint32_t)(2 * kSampleRate));
+                const uint32_t spot = (uint32_t)m.a % t.length;
+                seek(m.track, (spot + t.length - lead % t.length) % t.length);
+                t.spot = spot;
+                t.spotLead = lead;
+                t.spotArmed = true;
+                t.waitSound = wait;
+                t.state = TrackState::kPlaying;
+                running_ = !wait;
+                startHere_ = wait;
+            }
+            break;
         case kJump:
             if (t.length > 0 && m.a >= 0 && m.a < 8 && t.state != TrackState::kRecording)
             {
@@ -730,6 +768,12 @@ void Engine::record(int index)
     Track& t = tracks_[index];
     if (index >= activeTracks() && t.state == TrackState::kEmpty)
         return; // switched off by the Loops setting
+    if (t.spotArmed)
+    {
+        // Rec again before the spot is reached: called off.
+        t.spotArmed = t.waitSound = false;
+        return;
+    }
     switch (t.state)
     {
         case TrackState::kEmpty: {
@@ -745,6 +789,12 @@ void Engine::record(int index)
             t.recorded = 0;
             t.target = 0;
             t.peakNow = 0;
+            // Rec waits: the take starts when the input is heard instead of now. (Only when
+            // it's the input being recorded: the other loops are never silent on cue.)
+            const bool wait =
+              globals_[kRecThreshold].load() != 0 &&
+              params_[index][kRecordFrom].load(std::memory_order_relaxed) % kRecordFromCount !=
+                kFromLoops;
             if (first)
             {
                 running_ = true;
@@ -752,17 +802,26 @@ void Engine::record(int index)
                 barPosition_ = 0;
                 barFromTempo_ = globals_[kMetronome].load() != 0;
                 if (barFromTempo_)
-                {
                     setBar((uint32_t)(kSampleRate * 240.0f / (float)globals_[kTempo].load() + 0.5f));
+                else
+                    barFrames_ = 0;
+                if (barFromTempo_ && !wait)
+                {
                     t.countIn = barFrames_;
                     t.state = TrackState::kCountIn;
                     return;
                 }
-                barFrames_ = 0;
             }
             else if (!running_)
             {
                 return; // the other loops are stopped: there's no bar line to record against
+            }
+            if (wait)
+            {
+                t.waitSound = true;
+                t.countIn = 0;
+                t.state = TrackState::kCountIn;
+                return;
             }
             t.state = TrackState::kRecording;
             break;
@@ -872,11 +931,38 @@ void Engine::closeTake(int index, uint32_t length, uint32_t offset)
     views_[index].peakSerial.fetch_add(1);
 }
 
+// Moves every loop so that this one is at `frame`: the bar clock is set, and each loop is
+// where it would be at that point of it. They stay in step with each other, which a jump of
+// one loop alone wouldn't keep.
+void Engine::seek(int index, uint32_t frame)
+{
+    const Track& from = tracks_[index];
+    if (from.length == 0)
+        return;
+    const uint32_t length = from.length;
+    clock_ = (frame % length + length - from.startPhase % length) % length;
+    barPosition_ = barFrames_ != 0 ? (uint32_t)(clock_ % barFrames_) : 0;
+    for (int i = 0; i < kTracks; i++)
+    {
+        Track& t = tracks_[i];
+        if (t.length == 0 || t.state == TrackState::kRecording)
+            continue;
+        t.position = (uint32_t)((t.startPhase + clock_) % t.length);
+        t.head = (int64_t)t.position << 32;
+        t.pongBack = false;
+        t.declick = kDeclickFrames;
+        t.dubAtValid = false;
+    }
+}
+
 void Engine::startOverdub(Track& t)
 {
-    // Writing has to land where the head reads, so only at the recorded speed.
-    if (!t.baseLocked || t.direction != kDirForward || t.sliceLength != 0 || t.length == 0)
+    // Off the recorded speed, backwards or ping-pong, the overdub is written where the head
+    // is (writeAtHead). A slice and Random throw the head about, and what's kept for undo is
+    // one run of tape, so those two still have to be off to start one.
+    if (t.direction == kDirRandom || t.sliceLength != 0 || t.length == 0)
         return;
+    t.dubAtValid = false;
     for (uint32_t c = 0; c < kMaxChunks; c++)
     {
         if (t.tape.undo[c] != kNoChunk)
@@ -983,6 +1069,7 @@ void Engine::clear(int index)
         }
     }
     t.state = TrackState::kEmpty;
+    t.spotArmed = t.waitSound = false;
     t.ringLength = 0; // its chunks went back with the rest
     t.ringHeld = false;
     t.length = t.position = t.startPhase = t.recorded = t.target = t.blend = 0;
@@ -1387,6 +1474,15 @@ void Engine::writeInput(int index, const float* inL, const float* inR, uint32_t 
     if (!t.dubbing && t.dubGain <= 0.0f)
         return;
 
+    // With the tape at its recorded speed and running forwards the write follows the bar
+    // clock, frame for frame. Any other way, it follows the head.
+    if (!t.baseLocked || t.direction != kDirForward || t.sliceLength != 0)
+    {
+        writeAtHead(index, inL, inR, back);
+        return;
+    }
+    t.dubAtValid = false;
+
     // An overdub lands where it was played against: back by the codec's round trip.
     // A resample didn't go through the codec: it belongs exactly where the loops were.
     const uint32_t latency = (back != 0 ? back : (uint32_t)globals_[kLatency].load()) % t.length;
@@ -1409,39 +1505,7 @@ void Engine::writeInput(int index, const float* inL, const float* inR, uint32_t 
         int16_t* frame = frameAt(t.tape, w);
         if (frame != nullptr)
         {
-            if (!t.undoStarted)
-            {
-                t.undoStarted = true;
-                t.undoStart = w;
-            }
-            bool saved = true;
-            if (t.undoCount < t.length)
-            {
-                if (t.tape.undo[c] == kNoChunk)
-                    t.tape.undo[c] = pool_.take();
-                if (t.tape.undo[c] == kNoChunk && paging_)
-                {
-                    // A loop longer than memory can't keep a whole pass of what was
-                    // underneath. The overdub goes on; this pass just can't be undone.
-                    dropUndo(t);
-                    t.undoLost = true;
-                    t.undoCount = t.length;
-                }
-                else if (t.tape.undo[c] == kNoChunk)
-                {
-                    // No memory to keep what's underneath: stop rather than lose the undo.
-                    t.dubbing = false;
-                    t.dubGain = 0.0f;
-                    saved = false;
-                }
-                else
-                {
-                    int16_t* keep = pool_.data(t.tape.undo[c]) + 2 * (w & kChunkMask);
-                    keep[0] = frame[0];
-                    keep[1] = frame[1];
-                    t.undoCount++;
-                }
-            }
+            const bool saved = keepUnder(t, w, frame);
             if (saved)
             {
                 markDirty(index, c);
@@ -1459,6 +1523,179 @@ void Engine::writeInput(int index, const float* inL, const float* inR, uint32_t 
         if (++w >= t.length)
             w = 0;
     }
+    if (wrote)
+        views_[index].peakSerial.fetch_add(1);
+}
+
+// Keeps what is under a frame the overdub is about to write on, for undo. What's kept is one
+// run of tape, grown a frame at a time from either end: a head that turns round goes back over
+// frames already kept, and one that carries on the other way adds to the front of the run.
+// False: there was no memory for it, and the overdub has been stopped.
+bool Engine::keepUnder(Track& t, uint32_t w, const int16_t* now)
+{
+    if (t.undoCount >= t.length)
+        return true; // the whole loop is kept already, or this pass can't be undone
+    if (!t.undoStarted)
+    {
+        t.undoStarted = true;
+        t.undoStart = w;
+    }
+    const uint32_t along = w >= t.undoStart ? w - t.undoStart : w + t.length - t.undoStart;
+    if (along < t.undoCount)
+        return true;
+    const bool front = along != t.undoCount;
+    if (front && along != t.length - 1)
+    {
+        // The head jumped (a slice, a throw to another step): the run would have a hole in
+        // it. The overdub goes on; this pass just can't be undone.
+        dropUndo(t);
+        t.undoLost = true;
+        t.undoCount = t.length;
+        return true;
+    }
+    const uint32_t c = w >> kChunkShift;
+    if (t.tape.undo[c] == kNoChunk)
+        t.tape.undo[c] = pool_.take();
+    if (t.tape.undo[c] == kNoChunk && paging_)
+    {
+        // A loop longer than memory can't keep a whole pass of what was underneath.
+        dropUndo(t);
+        t.undoLost = true;
+        t.undoCount = t.length;
+        return true;
+    }
+    if (t.tape.undo[c] == kNoChunk)
+    {
+        // No memory to keep what's underneath: stop rather than lose the undo.
+        t.dubbing = false;
+        t.dubGain = 0.0f;
+        return false;
+    }
+    int16_t* keep = pool_.data(t.tape.undo[c]) + 2 * (w & kChunkMask);
+    keep[0] = now[0];
+    keep[1] = now[1];
+    if (front)
+        t.undoStart = w;
+    t.undoCount++;
+    return true;
+}
+
+// Adds one frame of an overdub to the tape. True if the loop's picture changed.
+bool Engine::dubFrame(int index, Track& t, uint32_t w, float left, float right)
+{
+    int16_t* frame = frameAt(t.tape, w);
+    if (frame == nullptr || !keepUnder(t, w, frame))
+        return false;
+    markDirty(index, w >> kChunkShift);
+    frame[0] = saturate(frame[0] + (int32_t)(left * 32767.0f));
+    frame[1] = saturate(frame[1] + (int32_t)(right * 32767.0f));
+    const uint8_t v = peakOf(frame[0], frame[1]);
+    uint8_t& cell = peaks_[index][w >> kPeakShift];
+    if (v <= cell)
+        return false;
+    cell = v;
+    return true;
+}
+
+// An overdub with the tape off its recorded speed, or running backwards: sound on sound, the
+// way a tape machine does it. What comes in is written where the head is, at the head's speed
+// and in its direction, so at half speed a second of playing covers half a second of tape and
+// is an octave up when the loop goes back to x1.00. Every frame the write passes gets one
+// value, drawn between the two input samples either side of it, so there are no holes at
+// double speed and nothing is added twice at half.
+void Engine::writeAtHead(int index, const float* inL, const float* inR, uint32_t back)
+{
+    Track& t = tracks_[index];
+    const int64_t span = t.dubSpan, low = t.dubLow;
+    if (span <= 0)
+        return;
+    const auto wrap = [low, span](int64_t at)
+    {
+        if (at >= low + span)
+            at -= span;
+        else if (at < low)
+            at += span;
+        return at;
+    };
+    // It lands where it was played against: back along the head's path by the codec's round
+    // trip. (Once a block, so a division of 64 bits is affordable here.)
+    const int64_t latency = back != 0 ? back : (uint32_t)globals_[kLatency].load();
+    int64_t target = t.head - latency * t.dubStep;
+    target = low + (((target - low) % span) + span) % span;
+    // The write has its own place on the tape and is steered to the target over a block. When
+    // the speed changes, the target moves by the latency's worth of the change; steering
+    // keeps the write in one piece through that, where a jump would leave a gap.
+    constexpr int64_t kSteer = (int64_t)2048 << 32;
+    int64_t step = t.dubStep;
+    int64_t apart = target - t.dubAt;
+    if (apart > span / 2)
+        apart -= span;
+    else if (apart < -span / 2)
+        apart += span;
+    if (!t.dubAtValid || apart > kSteer || apart < -kSteer)
+    {
+        t.dubAt = target;
+        t.dubAtValid = true;
+        t.dubPrevL = t.dubToneL = inL[0] * t.dubGain;
+        t.dubPrevR = t.dubToneR = inR[0] * t.dubGain;
+    }
+    else
+    {
+        step += apart / kBlock;
+    }
+    // Slower than recorded, the tape takes fewer frames than came in: the input's top end is
+    // taken off first, in proportion, so it doesn't fold over when the loop is sped back up.
+    const int32_t step20 = (int32_t)(step >> 12);
+    float tone = (float)(step20 < 0 ? -step20 : step20) * (1.0f / 1048576.0f);
+    tone = tone >= 1.0f ? 1.0f : (tone < 0.06f ? 0.06f : tone);
+
+    bool wrote = false;
+    int64_t at = t.dubAt;
+    for (int i = 0; i < kBlock; i++)
+    {
+        t.dubGain += t.dubbing ? kRampStep : -kRampStep;
+        if (t.dubGain >= 1.0f)
+            t.dubGain = 1.0f;
+        if (t.dubGain <= 0.0f)
+        {
+            t.dubGain = 0.0f;
+            if (t.state == TrackState::kOverdubbing)
+                t.state = TrackState::kPlaying;
+            finishUndo(t);
+            t.dubAtValid = false;
+            break;
+        }
+        t.dubToneL += tone * (inL[i] * t.dubGain - t.dubToneL);
+        t.dubToneR += tone * (inR[i] * t.dubGain - t.dubToneR);
+        const float l = t.dubToneL, r = t.dubToneR;
+        const int64_t to = at + step;
+        if (step20 != 0)
+        {
+            // The whole frames between here and there: after `at` up to `to` going up the
+            // tape, from `to` up to before `at` going down it.
+            int64_t n = step > 0 ? (at >> 32) + 1 : -((-at) >> 32) - 1;
+            const int64_t last = step > 0 ? (to >> 32) : -((-to) >> 32);
+            const int64_t one = step > 0 ? 1 : -1;
+            const float perStep = 1.0f / (float)step20;
+            for (; step > 0 ? n <= last : n >= last; n += one)
+            {
+                const float along = (float)(int32_t)((n * kOne - at) >> 12) * perStep;
+                const uint32_t frame = (uint32_t)(wrap(n * kOne) >> 32);
+                if (frame < t.length && dubFrame(index,
+                                                 t,
+                                                 frame,
+                                                 t.dubPrevL + (l - t.dubPrevL) * along,
+                                                 t.dubPrevR + (r - t.dubPrevR) * along))
+                    wrote = true;
+            }
+        }
+        t.dubPrevL = l;
+        t.dubPrevR = r;
+        at = wrap(to);
+        if (!t.dubbing && t.dubGain <= 0.0f)
+            break; // keepUnder ran out of memory and stopped it
+    }
+    t.dubAt = at;
     if (wrote)
         views_[index].peakSerial.fetch_add(1);
 }
@@ -1759,6 +1996,10 @@ void Engine::readTape(int index, float* left, float* right)
         }
     }
     t.movingBack = step < 0;
+    // For an overdub that follows the head (writeAtHead).
+    t.dubStep = step;
+    t.dubLow = low;
+    t.dubSpan = span;
     if (t.declick == 0)
     {
         t.lastL = left[kBlock - 1];
@@ -2049,7 +2290,7 @@ void Engine::click(float* left, float* right)
     const bool countIn = [this] {
         for (int i = 0; i < kTracks; i++)
         {
-            if (tracks_[i].state == TrackState::kCountIn)
+            if (tracks_[i].state == TrackState::kCountIn || tracks_[i].spotArmed)
                 return true;
         }
         return false;
@@ -2136,6 +2377,10 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         clearBlock(inR);
     }
 
+    // Rec waits: the input has passed the level a waiting loop starts on.
+    const int threshold = globals_[kRecThreshold].load();
+    const bool heardInput = threshold != 0 && inputPeak > (int)(130 << (threshold - 1));
+
     // Cleared by hand: "= {}" is a call to the C library's memset (see clearBlock).
     float outL[kBlock], outR[kBlock], sendL[kBlock], sendR[kBlock], echoL[kBlock], echoR[kBlock];
     clearBlock(outL);
@@ -2198,7 +2443,20 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         t.live = false;
         if (t.state == TrackState::kLoading)
             continue;
-        if (t.state == TrackState::kCountIn)
+        if (t.state == TrackState::kCountIn && t.waitSound)
+        {
+            if (heardInput)
+            {
+                t.waitSound = false;
+                t.state = TrackState::kRecording;
+                if (!anyLoop())
+                {
+                    clock_ = 0;
+                    barPosition_ = 0;
+                }
+            }
+        }
+        else if (t.state == TrackState::kCountIn)
         {
             if (t.countIn <= (uint32_t)kBlock)
             {
@@ -2213,6 +2471,30 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         }
         else if (t.state != TrackState::kEmpty)
         {
+            if (t.spotArmed && t.length > 0)
+            {
+                if (t.waitSound && heardInput)
+                {
+                    t.waitSound = false;
+                    startHere_ = false;
+                    running_ = true;
+                }
+                // The lead-in is counted down rather than read off the tape, so a loop of
+                // exactly a bar goes once round before it. The block that reaches the spot
+                // starts the overdub; its gain ramps in.
+                if (running_ && !t.waitSound && t.spotLead >= (uint32_t)kBlock)
+                {
+                    t.spotLead -= kBlock;
+                }
+                else if (running_ && !t.waitSound)
+                {
+                    t.spotArmed = false;
+                    if (t.state == TrackState::kStopped)
+                        t.state = TrackState::kPlaying;
+                    if (t.state == TrackState::kPlaying)
+                        startOverdub(t);
+                }
+            }
             if (t.fixCount > 0)
                 fixUndoEdges(t);
             if (resample[index] == kFromInput)
@@ -2961,6 +3243,7 @@ void Engine::publish()
         v.pattern.store(pattern_[i], std::memory_order_relaxed);
         v.patternNext.store(patternNext_[i], std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
+        v.armed.store(t.waitSound ? 2 : (t.spotArmed ? 1 : 0), std::memory_order_relaxed);
         if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)
             v.underruns.fetch_add(1, std::memory_order_relaxed);
     }

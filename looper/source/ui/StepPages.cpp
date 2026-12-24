@@ -905,7 +905,8 @@ void ScenePage::draw(Ui& ui)
                 char pat[8];
                 snprintf(pat, sizeof(pat), "P%d", scene.pattern[t].load() % kPatterns + 1);
                 g.colour(colour::kMid);
-                g.text(kFontRegular12, x + 10, y + 36, pat);
+                // Beside the square and under the letters, clear of both.
+                g.text(kFontRegular12, x + 34, y + 38, pat);
             }
             // Its step locks, as one mark for each run of locked steps.
             for (int s = 0; s < kSteps; s++)

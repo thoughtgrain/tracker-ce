@@ -357,6 +357,16 @@ def scenarios():
         r.run(4)
         if r.m.call('cost_state', 0) != OVERDUBBING:
             sys.exit('track 1 is not overdubbing')
+    def overdub_at(speed):
+        def go(r):
+            four_all(r)
+            r.param(0, 'speed', speed)
+            r.run(2)
+            r.post(RECORD, 0)
+            r.run(4)
+            if r.m.call('cost_state', 0) != OVERDUBBING:
+                sys.exit('track 1 is not overdubbing')
+        return go
     def double_speed(r):
         r.loops(4)
         for t in range(4):
@@ -383,7 +393,8 @@ def scenarios():
         ('4 loops, 16 grains each (all 64)', cloud(4, 16)),
         ('1 loop, 16 grains pitched up 7', cloud(1, 16, 31)),
         ('4 loops, Filter Color Echo Motion Space', four_chain), ('The same plus Wow and Mod', four_all),
-        ('The same, overdubbing one', overdub), ('3 loops and a live track, chain on', live),
+        ('The same, overdubbing one', overdub),
+        ('The same, overdubbing one at half speed', overdub_at(100)), ('The same, overdubbing one at double speed', overdub_at(160)), ('3 loops and a live track, chain on', live),
         ('Everything on, Grain too', everything),
         ('Everything on with Ring, no modulators', unmoved),
         ('Everything on with Ring, eased: 16 grains, 4 resonators', eased(16, 4, 0)),

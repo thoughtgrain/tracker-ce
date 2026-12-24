@@ -106,7 +106,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Instr | The loop's strip: level, pan, and its sends to the shared echo, reverb and Mod, with Mute and Solo. Where the tracker firmware keeps an instrument's volume, panning and sends |
 | Master | What all four loops share: Echo, then Space (the reverb), then Mod (or Clouds). The master level is key 8 on every one of them |
 | Params | Motion: the loop's four modulators, and what each one moves |
-| S.Rec | Input: source, gain, monitoring, metronome, tempo, latency. Pressed again: MIDI |
+| S.Rec | Input: source, gain, monitoring, metronome, tempo, latency. Pressed again: MIDI, and Rec waits (recording that starts on sound) |
 | S.Play | Tape: how the loop plays. Speed, slice, wow, direction, and what an empty loop plays. Shift + S.Play: solo the selected loop |
 | Insert | What Rec records into the selected loop: the input, the other loops (a bounce), or both |
 | File | Projects: 32 slots. New starts a clean project: loops, names, effects, modulators, step locks, scenes, song, tempo, echo, reverb, Mod and Morph all go back to how they start. Only the machine's own settings stay (input, monitor, latency, MIDI, loop count), and what's saved on the card is untouched; Samples opens the browser; USB turns the Tracker into a card reader; Templates sets up all four loops in one go |
@@ -260,7 +260,7 @@ Loops and Both are what make a track a bus. Set loop 4 to Loops, put Grain on it
 
 ### Freeze and Smear: two ideas from Clouds
 
-**Shift + Play grains** (key 7 on the Grain effect's second page) is **Freeze**. The grains stop following the loop and stay on what was under the head when you pressed it. On a live track it also stops new sound coming in, so the last bar stays put for the grains to work on while you play something else. The key reads "Frozen" while it's on.
+**Shift + Play grains** (the last key on the Grain effect's second page) is **Freeze**. The grains stop following the loop and stay on what was under the head when you pressed it. On a live track it also stops new sound coming in, so the last bar stays put for the grains to work on while you play something else. The key reads "Frozen" while it's on.
 
 **Smear** (the last knob on that page) sends the grains, and only the grains, through a diffuser: two all-pass filters a side, one after the other. An all-pass keeps every frequency as loud as it was and changes when each one arrives, so a grain's hard edge turns into a breath and a dense cloud turns into something close to a reverb tail. It sits before the grains join the loop, so the loop underneath stays sharp.
 
@@ -357,7 +357,21 @@ It's one small number per loop handed to the engine, which uses it in place of t
 
 An effect page is one effect (or Tape, Motion or Mix) on one loop, and the whole page is that loop's: it's laid out the way the Tracker lays out its own parameter pages, so there's nothing new to learn to read it. Each knob is a column over its screen key, with the Tracker's footer under it: the knob's name in grey over its value in white. An amount is the Tracker's full-height bar, a white block rising in a dark track (a knob that rests part of the way up, like speed, pitch, tilt and pan, fills away from where it rests); a choice is a list with the white frame on what's chosen. **The red frame is always and only the column the encoder will turn.** The last column is the four loops as a list, each with what it's doing and a line for how loud it is right now; the white frame is on the loop this page is showing, and Up and Down move between them. Along the top, the device on show has the same white frame, and a device that's doing nothing to this loop is greyed; Left and Right move along the chain. Shift + encoder turns the knob on every loop, and while Shift is held every loop in the list is framed to say so; key 8 resets the device (Shift: on all loops). The pads still reach all four loops at once: each row's strip sets this knob on that row's loop, so the grid is where loops are played against each other and the screen is where one is shaped. The Input and Space pages are the same parameter page without the loop list.
 
-Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
+Overdubbing works at any speed and in either direction; it needs only Slice off and a direction other than Rnd. The looper says so if you try.
+
+### Sound on sound: overdubbing at other speeds
+
+This is the tape trick, and the one a TimeFactor's looper is loved for: turn Speed, overdub, turn it again, overdub again. With the tape off x1.00, or running backwards or ping-pong, the overdub is written **where the head is, at the head's speed and in its direction**. Play over a loop at half speed and a second of playing covers half a second of tape, so back at x1.00 that layer is an octave up and twice as fast. Play over it at x2.00 and the layer comes back an octave down. Overdub with the tape backwards and the layer is backwards once the loop is turned round. Speed can be turned while the overdub runs, through stopped and out the other side, and the write follows it. Layer, repitch, layer: every pass keeps what's under it, at whatever pitch it was put there.
+
+How it works, and why it's built like this:
+
+- At x1.00 forwards nothing changed: the write follows the bar clock, frame for frame, as before.
+- Otherwise each block the engine knows where the head is and how far it moves a sample. Every tape frame the write passes gets one value, drawn between the two input samples either side of it. That's what stops holes at double speed (two frames a sample) and stops the same frame being added to twice at half speed.
+- Slower than recorded, fewer frames are written than samples came in, so the input's top end is rolled off in proportion first. Without that it folds over when the loop is sped back up.
+- Latency is taken off along the head's path, so a layer still lands where it was played against. When the speed changes that point moves, and the write is steered to it over a block instead of jumping, which would leave a gap.
+- Undo keeps one run of tape, grown from either end, so a head that turns round mid-overdub is still undone bit for bit. A slice or Rnd would punch holes in that run, which is why those two have to be off.
+
+What it costs: by `make cost`, with everything else on, an overdub is about 94 % of a block at x1.00, 96 % at half speed and 112 % at double. That scenario is the worst case I measure (four loops with filter, drive, echo, reverb, Mod, wow and a modulator each), so on a normal song there's room, but a double-speed overdub over a full chain on every loop is the one I'd expect to hear clicks from on a device. The first take of a loop is still recorded at x1.00; it's the overdubs that follow the tape.
 
 ### Perform
 
@@ -483,6 +497,22 @@ S.Edit opens the selected loop's waveform with two flags on it, Start and End. W
 - **Name** (key 5) names the loop.
 
 The engine treats the trimmed region as a window: it already fades the edges of a window and wraps inside it (that's how Slice works), so a trimmed loop gets click-free ends without new code in the interrupt. The shortest region is 512 samples.
+
+### The spot: scroll through the loops, and overdub from a place
+
+**Spot** (key 7) puts a third, red flag on the waveform and hands it the encoder. Two things come of it.
+
+**Scrolling.** While Spot is chosen, turning the encoder moves the loops to where the flag is. All of them move together, so what you hear as you turn is the song at that place, every loop that isn't muted (solo one with Shift + S.Play to hear it alone). With the loops playing it's a scrub: turn, listen, turn. Stopped, it sets where Play will start from, once. Snap decides how far a click goes: sixteenths of the loop with it on, a pixel of the view with it off, so zoom in for fine work. The pads drop the flag on an eighth.
+
+**Rec from the spot.** With Spot chosen, Rec doesn't start an overdub where the loop happens to be. The loops go back a bar, the click counts that bar in whether the metronome is on or not, and the overdub starts at the flag. Rec again ends it; Rec during the lead-in calls it off. It's an ordinary overdub from there on: it can be undone, it follows the tape's speed and direction, and it takes whatever **Rec from** says, so a loop can pick a place and record the other loops from it.
+
+**Rec waits** (S.Rec twice, key 5) is recording that starts on sound: Off, or a level from -48 dB to -18 dB. With it on:
+
+- A first take doesn't start when Rec is pressed (and there's no count-in): the loop reads Count and "waits" until the input passes the level, and the take starts in that block, so the note that set it off is in it.
+- Rec from the spot doesn't use a lead-in: the loops stand at the flag, stopped, until you play, then start from there with the overdub running. Play starts them by hand instead.
+- It only applies when the input is what's being recorded. A loop set to record the other loops starts when it's told to.
+
+Why the loops all move: one loop jumping alone would land it out of step with the others for good (the pad strip's jump stays in time only because it keeps its place within the eighth). Moving the bar clock keeps every loop where it belongs against the rest, which is also why scrolling plays them all. The lead-in is counted down in frames, not read off the tape, so a loop that's exactly a bar long still goes once round before the spot.
 
 ## One loop: Pattern again
 

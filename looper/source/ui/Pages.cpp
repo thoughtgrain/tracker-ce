@@ -257,9 +257,8 @@ void HomePage::recordPressed(Ui& ui, int track)
 {
     const uint8_t* p = ui.params[track];
     if (ui.engine->track(track).state.load() == TrackState::kPlaying &&
-        (p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0 ||
-         p[kTapeDirection] != kDirForward))
-        ui.say("Overdub needs the tape forwards at x1.00, Slice off");
+        (p[kTapeSlice] != 0 || p[kTapeDirection] == kDirRandom))
+        ui.say("Overdub needs Slice off and a direction other than Rnd");
     else if (ui.engine->track(track).state.load() == TrackState::kEmpty && ui.engine->view().freeFrames.load() < 22050)
         ui.say("Loop memory is full");
     else
@@ -464,7 +463,15 @@ void HomePage::draw(Ui& ui)
                y + 12,
                live ? (muted ? "Muted" : "Live") : stateWord(state, view.closing.load(), muted));
 
-        if (state == TrackState::kCountIn && bar > 0)
+        if (view.armed.load() == 2)
+        {
+            snprintf(text, sizeof(text), "waits");
+        }
+        else if (view.armed.load() == 1)
+        {
+            snprintf(text, sizeof(text), "to spot");
+        }
+        else if (state == TrackState::kCountIn && bar > 0)
         {
             const uint32_t beat = bar / 4;
             snprintf(text, sizeof(text), "in %u", (unsigned)(view.countIn.load() / (beat ? beat : 1) + 1));
@@ -934,7 +941,8 @@ bool ChainPage::key(Ui& ui, int index, bool down)
         link_ = (int8_t)(index - 4);
         return true;
     }
-    if (fx_ >= 0 && kind_ == kFxGrain && index == 6 && count <= 6 && ui.shift && ui.track < kTracks)
+    if (fx_ >= 0 && kind_ == kFxGrain && index == (count <= 6 ? 6 : 7) && second_ && ui.shift &&
+        ui.track < kTracks)
     {
         // Freeze, in the line of Clouds: the grains stop following the loop and stay on
         // what's under the head now. On a live track nothing new comes in while it's on.
@@ -945,7 +953,7 @@ bool ChainPage::key(Ui& ui, int index, bool down)
                                  : "Grains follow the loop again");
         return true;
     }
-    if (fx_ >= 0 && kind_ == kFxGrain && index == 6 && count <= 6)
+    if (fx_ >= 0 && kind_ == kFxGrain && index == (count <= 6 ? 6 : 7) && second_)
     {
         pinMode_ = !pinMode_;
         if (!pinMode_)
@@ -2129,16 +2137,19 @@ void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
         copyLabel(text[6], "Solo");
         lit[5] = ui.track < ui.trackCount() && ui.engine->track(ui.track).muted.load();
     }
-    if (fx_ >= 0 && kind_ == kFxGrain && count <= 6)
+    copyLabel(text[7], "Reset");
+    if (fx_ >= 0 && kind_ == kFxGrain && second_)
     {
-        // (With Shift the key is Freeze, for the loop on show.)
+        // Grain's second page is full of knobs since Soften, so its key takes the last place
+        // and Reset stays on the first page. (With Shift the key is Freeze, for the loop on
+        // show.)
+        const int at = count <= 6 ? 6 : 7;
         const bool frozen = ui.track < kTracks && frozen_[ui.track];
-        copyLabel(text[6],
+        copyLabel(text[at],
                   ui.shift ? (frozen ? "Unfreeze" : "Freeze")
                            : (frozen ? "Frozen" : "Play grains"));
-        lit[6] = ui.shift ? frozen : (pinMode_ || frozen);
+        lit[at] = ui.shift ? frozen : (pinMode_ || frozen);
     }
-    copyLabel(text[7], "Reset");
 }
 
 bool ChainPage::values(Ui& ui, char text[8][14])
