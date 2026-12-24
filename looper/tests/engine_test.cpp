@@ -732,10 +732,7 @@ void testDirections()
         play(rig, kDirReverse, 1600);
         CHECK(count(rig, L, 2 * L, [&](uint32_t i) { return tape(L - 1 - (i - L)); }) == 0);
         CHECK(rig.engine->track(0).backward.load());
-        // Overdubbing writes where the clock is, so it needs the tape going forwards.
-        rig.press(Engine::kRecord, 0);
         rig.run(2);
-        CHECK(rig.state(0) == TrackState::kPlaying);
         // Back to forwards, the loop is exactly where it would have been: nothing drifted.
         rig.press(Engine::kSetParam, 0, kTapeDirection, kDirForward);
         rig.run(1598);
@@ -1495,6 +1492,122 @@ void testClouds()
     rig.out.clear();
     rig.run(100);
     CHECK(loudest(rig.out) == 0);
+}
+
+// An overdub with the tape off its recorded speed is written where the head is and at the
+// head's speed: what's played over a half-speed loop is an octave up once the loop is back at
+// x1.00, and an octave down after double speed. Backwards works the same way, every frame the
+// write passes gets a value, and undo puts back exactly what was there.
+void testOverdubFollowsTheHead()
+{
+    printf("overdub at other speeds\n");
+    const auto crossings = [](const std::vector<int16_t>& tape)
+    {
+        int count = 0;
+        for (size_t i = 2; i < tape.size(); i += 2)
+            count += tape[i - 2] < 0 && tape[i] >= 0;
+        return count;
+    };
+    struct Case
+    {
+        int speed, direction;
+        double ratio; // the pitch on tape against what was played
+        const char* name;
+    };
+    const Case cases[] = { { 100, kDirForward, 2.0, "half speed" },
+                           { 160, kDirForward, 0.5, "double speed" },
+                           { 100, kDirReverse, 2.0, "half speed, backwards" },
+                           { 120, kDirReverse, 1.0, "backwards" },
+                           { 140, kDirPingPong, 1.0 / 1.5, "x1.50, ping-pong" } };
+    for (const Case& c : cases)
+    {
+        Rig rig;
+        rig.hz = 0.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(700);
+        rig.press(Engine::kRecord, 0);
+        rig.run(12);
+        const std::vector<int16_t> before = rig.tape(0);
+        const double seconds = (double)before.size() / 2.0 / 44100.0;
+
+        rig.press(Engine::kSetParam, 0, kTapeSpeed, c.speed);
+        rig.press(Engine::kSetParam, 0, kTapeDirection, c.direction);
+        rig.run(8);
+        rig.hz = 440.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(1);
+        CHECK(rig.state(0) == TrackState::kOverdubbing);
+        rig.run(1500); // more than once round at any of these speeds
+        rig.press(Engine::kRecord, 0);
+        rig.run(4);
+        CHECK(rig.state(0) == TrackState::kPlaying);
+        rig.hz = 0.0;
+        rig.run(60);
+        const std::vector<int16_t> after = rig.tape(0);
+        const double hz = (double)crossings(after) / seconds;
+        // No holes: a sine has few samples near nothing, a tape with gaps has many.
+        size_t quiet = 0;
+        for (size_t i = 0; i < after.size(); i += 2)
+            quiet += abs(after[i]) < 40;
+        printf("  %s: %.0f Hz on tape (played 440), %.1f%% of frames near silent\n",
+               c.name,
+               hz,
+               100.0 * (double)quiet / (double)(after.size() / 2));
+        CHECK(fabs(hz - 440.0 * c.ratio) < 440.0 * c.ratio * 0.03);
+        CHECK(quiet < after.size() / 2 / 20);
+        CHECK(rig.engine->track(0).undo.load() == 1);
+        rig.press(Engine::kUndo, 0);
+        rig.run(2);
+        CHECK(rig.tape(0) == before);
+    }
+
+    {
+        // Random throws the head from step to step: no overdub while it's on.
+        Rig rig;
+        rig.hz = 220.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(700);
+        rig.press(Engine::kRecord, 0);
+        rig.run(12);
+        rig.press(Engine::kSetParam, 0, kTapeDirection, kDirRandom);
+        rig.run(4);
+        rig.press(Engine::kRecord, 0);
+        rig.run(2);
+        CHECK(rig.state(0) == TrackState::kPlaying);
+    }
+
+    // The collage: a layer at half speed, the speed turned while the overdub runs, and a
+    // partial pass undone bit for bit.
+    Rig rig;
+    rig.hz = 220.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(700);
+    rig.press(Engine::kRecord, 0);
+    rig.run(12);
+    rig.hz = 0.0;
+    rig.press(Engine::kSetParam, 0, kTapeSpeed, 100);
+    rig.run(40);
+    const std::vector<int16_t> before = rig.tape(0);
+    rig.hz = 330.0;
+    rig.press(Engine::kRecord, 0);
+    rig.run(60);
+    for (int speed = 100; speed >= 60; speed -= 2)
+    {
+        // Down through stopped and out the other side: the head turns round mid-overdub.
+        rig.press(Engine::kSetParam, 0, kTapeSpeed, speed);
+        rig.run(6);
+    }
+    rig.run(60);
+    rig.press(Engine::kRecord, 0);
+    rig.run(4);
+    rig.hz = 0.0;
+    rig.run(60);
+    CHECK(rig.state(0) == TrackState::kPlaying);
+    CHECK(rig.tape(0) != before);
+    CHECK(rig.engine->track(0).undo.load() == 1);
+    rig.press(Engine::kUndo, 0);
+    rig.run(2);
+    CHECK(rig.tape(0) == before);
 }
 
 void testSoften()
@@ -2283,6 +2396,7 @@ int main()
     testMorph();
     testClouds();
     testSoften();
+    testOverdubFollowsTheHead();
     testPatterns();
     testGrainPin();
     testColor();

@@ -257,9 +257,8 @@ void HomePage::recordPressed(Ui& ui, int track)
 {
     const uint8_t* p = ui.params[track];
     if (ui.engine->track(track).state.load() == TrackState::kPlaying &&
-        (p[kTapeSpeed] != kParams[kTapeSpeed].def || p[kTapeSlice] != 0 ||
-         p[kTapeDirection] != kDirForward))
-        ui.say("Overdub needs the tape forwards at x1.00, Slice off");
+        (p[kTapeSlice] != 0 || p[kTapeDirection] == kDirRandom))
+        ui.say("Overdub needs Slice off and a direction other than Rnd");
     else if (ui.engine->track(track).state.load() == TrackState::kEmpty && ui.engine->view().freeFrames.load() < 22050)
         ui.say("Loop memory is full");
     else

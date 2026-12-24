@@ -340,6 +340,15 @@ class Engine
         uint32_t undoStart = 0, undoCount = 0; // the run of frames whose old audio was kept
         bool undoValid = false, undone = false;
         bool undoLost = false; // this overdub ran out of room to keep what was underneath
+        // An overdub with the tape off its recorded speed, or running backwards, is written
+        // where the head is and at the head's speed. readTape leaves what writeInput needs:
+        int64_t dubStep = 0;             // the head's move a sample, 32.32, last block
+        int64_t dubLow = 0, dubSpan = 0; // the stretch of tape the head stays in
+        int64_t dubAt = 0;               // where the write is, 32.32
+        bool dubAtValid = false;
+        float dubPrevL = 0.0f, dubPrevR = 0.0f; // the input sample before, for the frames between
+        float dubToneL = 0.0f,
+              dubToneR = 0.0f; // slower than recorded: the input's top is taken off
         uint32_t fixChunk[2] = { 0, 0 };
         int fixCount = 0;
         uint32_t fixCursor = 0;
@@ -398,6 +407,9 @@ class Engine
     void record(int index);
     void closeTake(int index, uint32_t length, uint32_t offset);
     void startOverdub(Track& t);
+    bool keepUnder(Track& t, uint32_t frame, const int16_t* now);
+    bool dubFrame(int index, Track& t, uint32_t frame, float left, float right);
+    void writeAtHead(int index, const float* inL, const float* inR, uint32_t back);
     void finishUndo(Track& t);
     void fixUndoEdges(Track& t);
     void clear(int index);

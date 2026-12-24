@@ -357,7 +357,21 @@ It's one small number per loop handed to the engine, which uses it in place of t
 
 An effect page is one effect (or Tape, Motion or Mix) on one loop, and the whole page is that loop's: it's laid out the way the Tracker lays out its own parameter pages, so there's nothing new to learn to read it. Each knob is a column over its screen key, with the Tracker's footer under it: the knob's name in grey over its value in white. An amount is the Tracker's full-height bar, a white block rising in a dark track (a knob that rests part of the way up, like speed, pitch, tilt and pan, fills away from where it rests); a choice is a list with the white frame on what's chosen. **The red frame is always and only the column the encoder will turn.** The last column is the four loops as a list, each with what it's doing and a line for how loud it is right now; the white frame is on the loop this page is showing, and Up and Down move between them. Along the top, the device on show has the same white frame, and a device that's doing nothing to this loop is greyed; Left and Right move along the chain. Shift + encoder turns the knob on every loop, and while Shift is held every loop in the list is framed to say so; key 8 resets the device (Shift: on all loops). The pads still reach all four loops at once: each row's strip sets this knob on that row's loop, so the grid is where loops are played against each other and the screen is where one is shaped. The Input and Space pages are the same parameter page without the loop list.
 
-Overdubbing needs the tape at its recorded speed with Slice off, because writing has to land where the head reads. The looper says so if you try.
+Overdubbing works at any speed and in either direction; it needs only Slice off and a direction other than Rnd. The looper says so if you try.
+
+### Sound on sound: overdubbing at other speeds
+
+This is the tape trick, and the one a TimeFactor's looper is loved for: turn Speed, overdub, turn it again, overdub again. With the tape off x1.00, or running backwards or ping-pong, the overdub is written **where the head is, at the head's speed and in its direction**. Play over a loop at half speed and a second of playing covers half a second of tape, so back at x1.00 that layer is an octave up and twice as fast. Play over it at x2.00 and the layer comes back an octave down. Overdub with the tape backwards and the layer is backwards once the loop is turned round. Speed can be turned while the overdub runs, through stopped and out the other side, and the write follows it. Layer, repitch, layer: every pass keeps what's under it, at whatever pitch it was put there.
+
+How it works, and why it's built like this:
+
+- At x1.00 forwards nothing changed: the write follows the bar clock, frame for frame, as before.
+- Otherwise each block the engine knows where the head is and how far it moves a sample. Every tape frame the write passes gets one value, drawn between the two input samples either side of it. That's what stops holes at double speed (two frames a sample) and stops the same frame being added to twice at half speed.
+- Slower than recorded, fewer frames are written than samples came in, so the input's top end is rolled off in proportion first. Without that it folds over when the loop is sped back up.
+- Latency is taken off along the head's path, so a layer still lands where it was played against. When the speed changes that point moves, and the write is steered to it over a block instead of jumping, which would leave a gap.
+- Undo keeps one run of tape, grown from either end, so a head that turns round mid-overdub is still undone bit for bit. A slice or Rnd would punch holes in that run, which is why those two have to be off.
+
+What it costs: by `make cost`, with everything else on, an overdub is about 94 % of a block at x1.00, 96 % at half speed and 112 % at double. That scenario is the worst case I measure (four loops with filter, drive, echo, reverb, Mod, wow and a modulator each), so on a normal song there's room, but a double-speed overdub over a full chain on every loop is the one I'd expect to hear clicks from on a device. The first take of a loop is still recorded at x1.00; it's the overdubs that follow the tape.
 
 ### Perform
 
