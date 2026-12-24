@@ -57,8 +57,13 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
       browse + ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u);
     const uint32_t scratchBytes = ((Gfx::kScratchBytes + 3) & ~3u) +
                                   ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u) +
-                                  Project::kTextBytes + Recorder::kWorkBytes;
+                                  Project::kTextBytes + Recorder::kWorkBytes +
+                                  ((ImportPage::kWorkBytes + 3) & ~3u);
     engine_.init(memory + scratchBytes, bytes - scratchBytes);
+    // And the tracker import's: its instruments, a window on a sample, a block of output.
+    import_.init(&project_,
+                 platform->getFileSystem(),
+                 projectText + Project::kTextBytes + Recorder::kWorkBytes);
     recorder_.init(&ui_,
                    platform->getFileSystem(),
                    reinterpret_cast<int16_t*>(projectText + Project::kTextBytes));
@@ -407,6 +412,8 @@ void App::update()
             name_.begin(ui_.nameTitle, ui_.nameTarget, ui_.nameMost);
             to = &name_;
         }
+        else if (ui_.go == Ui::kGoHome)
+            to = &home_;
         else if (ui_.go == Ui::kGoBack)
             to = nameFrom_ != nullptr ? nameFrom_ : static_cast<Page*>(&home_);
         show(to);
@@ -416,6 +423,8 @@ void App::update()
     const bool busy = usbOn_ ? false : project_.update();
     if (page_ == &browser_ && !busy && !usbOn_)
         browser_.update(ui_);
+    if (!usbOn_)
+        import_.update(ui_);
     updateInput();
     if (!usbOn_)
         log_.update(ui_, &pager_, page_->title());
@@ -591,7 +600,8 @@ void App::handleButton(Button button, bool down)
             break;
         // S.Rec is the input; pressed again, what goes in and out over MIDI.
         case kBtnSampleRec: show(page_ == &input_ ? &sync_ : &input_); break;
-        case kBtnFile: show(&file_); break;
+        // File is the projects; pressed again, importing a tracker project.
+        case kBtnFile: show(page_ == &file_ ? static_cast<Page*>(&import_) : &file_); break;
         case kBtnConfig: show(&system_); break;
 
         case kBtnRec:

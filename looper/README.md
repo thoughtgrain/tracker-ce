@@ -14,6 +14,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 | Pager tests on the host | A 55 s take in 17.8 s of memory plays, overdubs, reverses and runs at double speed **sample-identical** to an engine with room for all of it |
 | Simulator: every page (`tests/sim/tour.txt`) | Passes; screenshots of each page, and the load log it switches on comes off the card well formed |
 | Simulator: locks and scenes through a project (`tests/sim/locks.txt`) | Set, saved, cleared, loaded and saved again: the two settings files are identical |
+| Host: tracker import (`tests/import_test.cpp`) | A tracker project built in memory, rendered: notes on their steps at their pitch and level, loops, releases, slices, filter, tempo changes, old pattern and instrument formats |
 | Simulator: long loop (`tests/sim/long.txt`) | 40 s recorded into 15 s of memory, saved, cleared, loaded, played, on a simulated card of 4 MB/s read and 2 MB/s write with pauses: no holes in the audio or the saved WAV. It also holds at 1 MB/s and 0.5 MB/s, and breaks up at 0.3 MB/s |
 | ARM build, original Tracker | Flash 233 KB of 1 MB, RAM 137 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
 | Estimated audio load on the original (`make cost`) | 4 loops: about 19% of a block. Filter, Color, Echo, Motion and Space on all 4: about 68%. Ring on all 4 adds about 32%. A grain costs about 1.4% at the loop's own pitch and about 3% pitched, so 16 grains on one loop is about 31%, 48 is about 77%, and all 64 at once is about 113%: more than a block, which is what the grain ceiling is for. Every device on every loop with Grain: about 119%, so that would break up. An estimate from emulated ARM code, not a measurement |
@@ -497,6 +498,24 @@ S.Edit opens the selected loop's waveform with two flags on it, Start and End. W
 - **Name** (key 5) names the loop.
 
 The engine treats the trimmed region as a window: it already fades the edges of a window and wraps inside it (that's how Slice works), so a trimmed loop gets click-free ends without new code in the interrupt. The shortest region is 512 samples.
+
+### Importing a tracker project
+
+**File** twice is **Import**. It lists the tracker projects in `/Projects` on the card. Open one and there's a row for each loop: a **pattern** and one of that pattern's **sample tracks**. The encoder changes whichever of the two is framed (keys 1 and 2, or left/right), up/down or **Next loop** moves between loops, **Off** leaves a loop out and **Auto** gives every loop a track of the pattern under the cursor. The strip underneath shows that pattern's eight tracks with how many notes each has; tracks with only MIDI notes, or none, can't be picked.
+
+**Import**, pressed twice, starts a new looper project at the tracker project's tempo, renders each chosen track to a WAV in `/Looper/Import`, loads it into its loop and goes back to Loops. A 32-step pattern comes in as two bars, a 16-step one as one; a length that isn't whole bars comes in at its own length. After that they're ordinary loops, and nothing of the tracker project stays in memory.
+
+How it works, and why it's built this way: the looper doesn't run the tracker's engine. That's a real-time audio graph tied to the whole tracker firmware, and it wouldn't fit beside the looper on the original Tracker. What a loop needs is one pass over a track's steps with no deadline, so `source/import/TrackerRender` reads the tracker's own files (`project.mt`, the `.mtp` patterns, `.pti` instruments, and the older `.mti` with a WAV beside it) and plays them the way the tracker's code does: a track is one voice, a note cuts the one before, and the pattern is run through once before the pass that's kept, so a note still ringing at the end of the pattern is ringing at the start of the loop.
+
+What it plays:
+
+- One-shot, forward, backward and ping-pong loops, slice and beat slice, with the instrument's tune, fine tune, volume, pan, volume envelope, filter, overdrive and bit depth.
+- Step volume and micro-move, note off, fade and cut.
+- Step effects: volume, pan, tune, fine tune, glide, slide, roll, chance, gate, position, slice, reverse, the three filters, overdrive, bit depth, micro-move, and tempo, swing and break from any track of the pattern.
+
+What it doesn't, and says so when the import ends: wavetable and granular instruments, chords and arpeggios, the random effects, LFOs (an LFO on volume plays flat), and the delay and reverb sends. The mixer's track volumes aren't applied either: levels are the instruments' own. Roll's volume ramps and the overdrive curve are close rather than exact.
+
+I check it with a host test (`tests/import_test.cpp`) that builds a project in memory from the tracker's file layouts and measures the render: where notes land, their pitch, level and pan, loops and releases, slices, the filter, a tempo change, and both older file formats. It hasn't been compared against a real Tracker playing the same pattern yet, and it hasn't run on hardware.
 
 ### How the tape keeps its sound
 
