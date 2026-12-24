@@ -329,9 +329,9 @@ void SystemPage::enter(Ui& ui)
 
 bool SystemPage::key(Ui& ui, int index, bool down)
 {
-    if (down && (index == 5 || index == 6))
+    if (down && index == 5)
     {
-        ui.go = index == 5 ? Ui::kGoMidi : Ui::kGoInput;
+        ui.go = Ui::kGoMidi;
         return true;
     }
     if (!down)
@@ -622,7 +622,6 @@ void SystemPage::labels(Ui& ui, char text[8][14], bool lit[8])
         copyLabel(text[3], "Mark");
     snprintf(text[4], 14, "Loops: %d", ui.trackCount());
     copyLabel(text[5], "Settings");
-    copyLabel(text[6], "Input");
     copyLabel(text[7], live ? "Sure?" : "Flash");
     lit[7] = live;
 }

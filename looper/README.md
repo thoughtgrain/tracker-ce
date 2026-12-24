@@ -443,7 +443,7 @@ The original Tracker has an FM radio, and on the board it shares the codec's lin
 - **Station** (second knob): turn to tune, a channel at a time. Shift + turn seeks to the next station the radio can hear, and the knob then shows where it stopped. Tuning waits for the knob to rest for a moment, so sweeping the band doesn't send the tuner a command per channel.
 - Source and Station are saved with the project.
 
-- **Region** (Config → Settings, last knob): Europe, Americas, Australia or Japan. It sets the tuner's band, how far apart its channels are (100 or 200 kHz) and its de-emphasis, so pick where you are. The Station knob steps by the region's spacing and shows the channel the tuner really landed on.
+- **Region** (Config → Settings, or S.Rec twice; last knob): Europe, Americas, Australia or Japan. It sets the tuner's band, how far apart its channels are (100 or 200 kHz) and its de-emphasis, so pick where you are. The Station knob steps by the region's spacing and shows the channel the tuner really landed on.
 
 The radio did not tune at all before this: the tuner's driver needs a region before it knows its band, and Loopsie never gave it one, so every tune was refused and the radio sat on 87.5 MHz. That's fixed in the code and the setting is checked in the simulator, but the simulator has no radio, so tuning itself is not confirmed on a Tracker yet. If a tune fails three times the screen now says "The radio isn't answering" instead of showing a station it isn't on.
 
