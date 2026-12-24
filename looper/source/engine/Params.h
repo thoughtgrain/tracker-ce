@@ -468,6 +468,10 @@ enum Global : uint8_t
     // 0: recording starts when Rec is pressed (after the count-in, if there is one). 1..6:
     // it waits for the input to pass a level, -48 dB up to -18 dB in steps of 6.
     kRecThreshold,
+    // The FM band, channel spacing and de-emphasis the radio uses: 0 Europe (87.5 to 108 MHz,
+    // 100 kHz, 50 us), 1 the Americas (200 kHz, 75 us), 2 Australia (200 kHz, 50 us), 3 Japan
+    // (76 to 108 MHz, 100 kHz, 50 us). The values are Radio::Region's.
+    kRadioRegion,
     kGlobalCount
 };
 
@@ -525,7 +529,24 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Colour", 30, 0, 100 },
     { "Stereo", 50, 0, 100 },
     { "Rec waits", 0, 0, 6 },
+    { "Region", 0, 0, 3 },
 };
+
+// The settings that belong to this Tracker and the room it's in rather than to a song. They
+// are kept in a file of their own on the card (MachineSettings), a project neither saves over
+// them nor brings its own, and New leaves them alone.
+constexpr Global kMachineGlobals[] = { kInputSource,  kRadioFreq,       kRadioRegion, kInputGain,
+                                       kMonitor,      kClickLevel,      kLatency,     kLaneStyle,
+                                       kMidiClockOut, kMidiTransportIn, kMidiNotesIn, kMidiChannel,
+                                       kRecThreshold };
+constexpr int kMachineGlobalCount = sizeof(kMachineGlobals) / sizeof(kMachineGlobals[0]);
+constexpr bool isMachineGlobal(Global id)
+{
+    for (Global g : kMachineGlobals)
+        if (g == id)
+            return true;
+    return false;
+}
 
 // -- step locks --------------------------------------------------------------------------------
 // A loop is laid out as eight steps, the same eighths the pad strip shows, and each step can

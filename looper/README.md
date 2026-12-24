@@ -139,7 +139,7 @@ USB card-reader mode works on a real Tracker. The simulator has no USB port, so 
 
 ## MIDI
 
-On the jack and on USB, both ways. The settings are on the MIDI page (S.Rec twice, or System → MIDI).
+On the jack and on USB, both ways. The settings are on the Settings page (S.Rec twice, or Config → Settings).
 
 - **Clock out.** 24 clocks a beat, with Start when the transport starts and Stop when it stops, so other gear follows Loopsie. The clock is counted from the bar the loops are cut to, not from the tempo number, so it can't drift from the audio. Each clock goes out at its own moment inside the audio block (the tracker firmware's clock timer does that), not at the block's edge. Before the first loop sets the bar, the clock runs at the tempo on the Input page.
 - **Transport in.** Start, Continue and Stop run the transport.
@@ -443,7 +443,15 @@ The original Tracker has an FM radio, and on the board it shares the codec's lin
 - **Station** (second knob): turn to tune, a channel at a time. Shift + turn seeks to the next station the radio can hear, and the knob then shows where it stopped. Tuning waits for the knob to rest for a moment, so sweeping the band doesn't send the tuner a command per channel.
 - Source and Station are saved with the project.
 
-What I haven't done: station names (RDS), a region setting (the tuner's default band and spacing are used), and a level for the radio separate from the line input's. And like everything else here it has only run in the simulator, which has no tuner, so this is the part I'd trust least until it's tried: the switch's direction and the tuner's start-up are taken from how the tracker firmware's sample recorder drives them.
+- **Region** (Config → Settings, last knob): Europe, Americas, Australia or Japan. It sets the tuner's band, how far apart its channels are (100 or 200 kHz) and its de-emphasis, so pick where you are. The Station knob steps by the region's spacing and shows the channel the tuner really landed on.
+
+The radio did not tune at all before this: the tuner's driver needs a region before it knows its band, and Loopsie never gave it one, so every tune was refused and the radio sat on 87.5 MHz. That's fixed in the code and the setting is checked in the simulator, but the simulator has no radio, so tuning itself is not confirmed on a Tracker yet. If a tune fails three times the screen now says "The radio isn't answering" instead of showing a station it isn't on.
+
+What I haven't done: station names (RDS), and a level for the radio separate from the line input's.
+
+### This Tracker's settings
+
+Some settings belong to the Tracker and the room, not to a song: the input source, the radio's region and station, input level, monitoring, click level, latency, the MIDI settings, when Rec waits for sound, and how loops are drawn. They're kept in `/Looper/settings.txt`, written two seconds after one of them stops changing, and read at power-on. A project doesn't change them when it loads, and New leaves them alone. (Before, they were saved in each project, so they came back at their defaults at every power-on until a project was loaded.)
 
 While adding it I found Loopsie never set that switch at all, and relied on where the platform's start-up left it. It now selects the jack explicitly at start-up.
 

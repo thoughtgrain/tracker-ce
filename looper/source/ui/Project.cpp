@@ -279,8 +279,10 @@ bool Project::readSettings(int slot)
         for (int p = 0; p < kParamCount; p++)
             loadedParams_[t][p] = kParams[p].def;
     }
+    // The Tracker's own settings (the input, the radio, latency, MIDI) aren't a project's to
+    // change: they stay as they are through a load.
     for (int g = 0; g < kGlobalCount; g++)
-        loadedGlobals_[g] = kGlobals[g].def;
+        loadedGlobals_[g] = isMachineGlobal((Global)g) ? ui_->globals[g] : kGlobals[g].def;
     memset(loadedSteps_, 0, sizeof(loadedSteps_));
     memset(loadedBank_, 0, sizeof(loadedBank_));
     memset(loadedPattern_, 0, sizeof(loadedPattern_));
@@ -337,7 +339,8 @@ bool Project::readSettings(int slot)
             ui_->song[a] = (uint8_t)b;
             ui_->songBars[a] = (uint8_t)c;
         }
-        else if (line[0] == 'g' && a >= 0 && a < kGlobalCount && b >= kGlobals[a].min && b <= kGlobals[a].max)
+        else if (line[0] == 'g' && a >= 0 && a < kGlobalCount && !isMachineGlobal((Global)a) &&
+                 b >= kGlobals[a].min && b <= kGlobals[a].max)
         {
             loadedGlobals_[a] = (int16_t)b;
             sharedEcho = sharedEcho || a == kSharedEchoTime;

@@ -22,11 +22,8 @@ void seekDone()
 {
     gSeekDone.store(true, std::memory_order_relaxed);
 }
-constexpr Global kSyncSettings[] = { kMidiClockOut,
-                                     kMidiTransportIn,
-                                     kMidiNotesIn,
-                                     kMidiChannel,
-                                     kRecThreshold };
+constexpr Global kSyncSettings[] = { kMidiClockOut, kMidiTransportIn, kMidiNotesIn,
+                                     kMidiChannel,  kRecThreshold,    kRadioRegion };
 constexpr int kTopBar = 28;
 // The power button changing, for the main loop: 1 went down, 2 came up, 0 nothing new.
 std::atomic<int> gPower{ 0 };
@@ -36,7 +33,7 @@ constexpr uint8_t kNoLed = 0xFF;
 
 App::App()
   : input_("Input", kInputSettings, sizeof(kInputSettings) / sizeof(kInputSettings[0]))
-  , sync_("MIDI & Rec", kSyncSettings, sizeof(kSyncSettings) / sizeof(kSyncSettings[0]))
+  , sync_("Settings", kSyncSettings, sizeof(kSyncSettings) / sizeof(kSyncSettings[0]))
 {
     for (auto& e : events_)
         e.store(0);
@@ -92,6 +89,8 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
       &ui_, platform->getFileSystem(), &pager_, &sample_, reinterpret_cast<char*>(projectText));
     userPresets_.init(platform->getFileSystem());
     userPresets_.load();
+    machine_.init(platform->getFileSystem());
+    machine_.load(ui_);
     ui_.userPresets = &userPresets_;
     system_.setPager(&pager_);
     log_.init("Loopsie " LOOPER_VERSION,
@@ -237,9 +236,14 @@ void App::updateInput()
         if (wantRadio)
         {
             radio->enable(true);
+            // The driver has no band or channel spacing until it's given a region, and without
+            // them it refuses every tune and reads every station back as 0.
+            region_ = ui_.globals[kRadioRegion];
+            radio->setRegion((Radio::Region)region_);
             radio->setSeekCallback(seekDone);
             radio->enableLineInput(true);
             tuned_ = -1;
+            tuneTries_ = 0;
         }
         else
         {
@@ -250,24 +254,50 @@ void App::updateInput()
     }
     if (!radioOn_)
         return;
+    if (region_ != ui_.globals[kRadioRegion])
+    {
+        // A new region is a new band and spacing: the station has to be tuned again in it.
+        region_ = ui_.globals[kRadioRegion];
+        radio->setRegion((Radio::Region)region_);
+        tuned_ = -1;
+        tuneTries_ = 0;
+    }
     radio->updateSeek();
     if (gSeekDone.exchange(false, std::memory_order_relaxed))
     {
         // The radio stopped on a station: that's the setting now.
+        // (A read that failed comes back as 0: keep the station there was.)
         const int found = (int)(radio->getFrequency() * 100.0f + 0.5f);
-        ui_.setGlobal(kRadioFreq, found);
-        tuned_ = ui_.globals[kRadioFreq];
+        if (found > 0)
+        {
+            ui_.setGlobal(kRadioFreq, found);
+            tuned_ = ui_.globals[kRadioFreq];
+        }
     }
     const int want = ui_.globals[kRadioFreq];
     if (want != wanted_)
     {
         wanted_ = want;
         wantedMs_ = ui_.nowMs;
+        tuneTries_ = 0;
     }
-    if (want != tuned_ && ui_.nowMs - wantedMs_ >= 150)
+    if (want != tuned_ && tuneTries_ < 3 && ui_.nowMs - wantedMs_ >= (tuneTries_ ? 500u : 150u))
     {
-        tuned_ = want;
-        radio->setFrequency((float)want * 0.01f);
+        // A tune can fail (the chip didn't answer, or didn't settle in time). Try a few times,
+        // half a second apart, and then say so instead of showing a station it isn't on.
+        if (radio->setFrequency((float)want * 0.01f))
+        {
+            // The tuner rounds to its own channels (200 kHz apart in two regions, and the band
+            // has edges): show the station it's really on.
+            const int on = (int)(radio->getFrequency() * 100.0f + 0.5f);
+            if (on > 0)
+                ui_.setGlobal(kRadioFreq, on);
+            tuned_ = wanted_ = ui_.globals[kRadioFreq];
+        }
+        else if (++tuneTries_ < 3)
+            wantedMs_ = ui_.nowMs;
+        else
+            ui_.say("The radio isn't answering");
     }
 }
 
@@ -426,6 +456,7 @@ void App::update()
     if (!usbOn_)
         import_.update(ui_);
     updateInput();
+    machine_.update(ui_, !usbOn_ && !busy && !import_.busy());
     if (!usbOn_)
         log_.update(ui_, &pager_, page_->title());
 

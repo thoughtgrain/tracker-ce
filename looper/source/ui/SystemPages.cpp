@@ -621,7 +621,7 @@ void SystemPage::labels(Ui& ui, char text[8][14], bool lit[8])
     if (log_->on())
         copyLabel(text[3], "Mark");
     snprintf(text[4], 14, "Loops: %d", ui.trackCount());
-    copyLabel(text[5], "MIDI");
+    copyLabel(text[5], "Settings");
     copyLabel(text[6], "Input");
     copyLabel(text[7], live ? "Sure?" : "Flash");
     lit[7] = live;

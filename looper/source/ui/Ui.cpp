@@ -318,6 +318,12 @@ void formatGlobal(Global id, int value, char* out, int size)
             break;
         case kInputSource: snprintf(out, size, "%s", value ? "Radio" : "Line in"); break;
         case kRadioFreq: snprintf(out, size, "%d.%02d", value / 100, value % 100); break;
+        case kRadioRegion:
+        {
+            static const char* const kRegions[] = { "Europe", "Americas", "Australia", "Japan" };
+            snprintf(out, size, "%s", kRegions[value & 3]);
+            break;
+        }
         case kModType:
         {
             static const char* const kTypes[] = { "Chorus", "Flange", "Vibrato", "Phaser",
