@@ -135,7 +135,7 @@ When you press End the card is mounted afresh, since the computer may have chang
 
 **Updating the firmware from Loopsie.** Config → the list on the right shows the `.ptf` files in `/Firmware`; pick one and press Flash twice. That's how you move to a newer looper build or back to the tracker firmware. Loopsie refuses a file whose name is over 31 characters, because the bootloader can't find those and flashes something else instead. So the whole update can be done over the cable: File → USB, copy the new `.ptf`, eject, End, Config, Flash.
 
-The simulator has no USB port, so this one can only be checked on a Tracker, and I haven't written down a result for it yet.
+USB card-reader mode works on a real Tracker. The simulator has no USB port, so it's the one thing here the automated tests don't cover.
 
 ## MIDI
 
