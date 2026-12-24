@@ -219,7 +219,7 @@ bool StepsPage::padHelp(Ui& ui, int row, bool shifted, char what[48], char names
         char value[16];
         formatStep(lane_, ui.steps[row][s][lane_], value, sizeof(value));
         if (shifted)
-            snprintf(names[s], 12, "Pattern %d", s + 1);
+            snprintf(names[s], 12, "Pat %d", s + 1);
         else if (value[0] != 0)
             snprintf(names[s], 12, "%.11s", value);
         else
