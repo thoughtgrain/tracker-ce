@@ -448,6 +448,14 @@ void Engine::handle(const Message& m)
         }
         return;
     }
+    if (m.command == kSceneBlend)
+    {
+        const int a = m.a & 15, b = (m.a >> 4) & 15;
+        if (a < kScenes && b < kScenes && a != b && scenes_[a].used.load() != 0 &&
+            scenes_[b].used.load() != 0)
+            blendScenes(a, b, m.b < 0 ? 0 : (m.b > 100 ? 100 : m.b));
+        return;
+    }
     if (m.command == kSceneStore || m.command == kSceneLaunch || m.command == kSceneClear)
     {
         if (m.a < 0 || m.a >= kScenes)
@@ -488,6 +496,7 @@ void Engine::handle(const Message& m)
             }
             scene.punched.store(1);
             scene.used.store(1);
+            blendSide_ = kNoScene;
             view_.scene.store((uint8_t)m.a);
         }
         return;
@@ -1374,9 +1383,80 @@ void Engine::usePattern(int track, int pattern)
     view_.settingsSerial.fetch_add(1);
 }
 
+// Between two scenes by hand. Every knob that's an amount sits where the position puts it
+// between A's value and B's, at once: the hand on the dial is the timing, not the bar line.
+// What is a choice (an effect, a direction, mute, playing, the Perform punches, the pattern)
+// can't be part-way, so it is A's below the middle and B's from the middle on, and changes
+// only when the dial crosses it. The pattern still waits for the bar line, as it always does.
+void Engine::blendScenes(int a, int b, int position)
+{
+    const Scene& from = scenes_[a];
+    const Scene& to = scenes_[b];
+    const bool second = position >= 50;
+    const int sideIndex = second ? b : a;
+    const Scene& side = scenes_[sideIndex];
+    const bool crossed = blendSide_ != sideIndex;
+    const float along = (float)position * 0.01f;
+    pendingScene_ = kNoScene; // a launch still waiting for its bar line is overtaken
+    morphLeft_ = 0;           // and so is a glide in progress
+    for (int i = 0; i < kTracks; i++)
+    {
+        Track& t = tracks_[i];
+        for (int p = 0; p < kParamCount; p++)
+        {
+            const float x = (float)from.params[i][p].load(std::memory_order_relaxed);
+            const float y = (float)to.params[i][p].load(std::memory_order_relaxed);
+            if (kParams[p].max == 100 || p == kTapeSpeed)
+                params_[i][p].store((uint8_t)(x + (y - x) * along + 0.5f),
+                                    std::memory_order_relaxed);
+            else if (crossed)
+                params_[i][p].store(side.params[i][p].load(std::memory_order_relaxed),
+                                    std::memory_order_relaxed);
+        }
+        if (!crossed)
+            continue;
+        if (side.punched.load(std::memory_order_relaxed) != 0)
+        {
+            t.punched = 0;
+            for (int k = 0; k < kPunchKindCount; k++)
+            {
+                const uint8_t at = side.punch[i][k].load(std::memory_order_relaxed);
+                t.punch[k] = at <= kPunchValues ? at : 0;
+                if (t.punch[k] != 0)
+                    t.punched = (uint16_t)(t.punched | 1 << k);
+                views_[i].punchAt[k].store(t.punch[k], std::memory_order_relaxed);
+            }
+        }
+        const uint8_t pattern = side.pattern[i].load() % kPatterns;
+        if (!running_ || barFrames_ == 0)
+        {
+            patternNext_[i] = 0xFF;
+            usePattern(i, pattern);
+        }
+        else
+            patternNext_[i] = (uint8_t)(pattern == pattern_[i] ? 0xFF : pattern);
+        const uint8_t flags = side.flags[i].load();
+        t.muted = (flags & Scene::kMuted) != 0;
+        if (t.state == TrackState::kStopped && (flags & Scene::kPlaying) != 0)
+            t.state = TrackState::kPlaying;
+        else if ((t.state == TrackState::kPlaying || t.state == TrackState::kOverdubbing) &&
+                 (flags & Scene::kPlaying) == 0)
+        {
+            t.dubbing = false;
+            t.state = TrackState::kStopped;
+        }
+    }
+    if (crossed && side.punched.load(std::memory_order_relaxed) != 0)
+        view_.punchSerial.fetch_add(1, std::memory_order_relaxed);
+    blendSide_ = (uint8_t)sideIndex;
+    view_.scene.store((uint8_t)sideIndex);
+    view_.settingsSerial.fetch_add(1);
+}
+
 void Engine::applyScene(int index)
 {
     const Scene& scene = scenes_[index];
+    blendSide_ = kNoScene;
     // Morph needs a bar to count in: with nothing running the scene is in at once.
     const int bars = globals_[kSceneMorph].load();
     const uint32_t morph =

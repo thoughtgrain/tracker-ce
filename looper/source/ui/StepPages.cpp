@@ -725,11 +725,41 @@ void FocusPage::leds(Ui& ui, uint8_t level[kTracks][8])
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 bool ScenePage::key(Ui& ui, int index, bool down)
 {
-    if (!down)
+    if (index < 0 || index >= kScenes)
         return true;
+    if (!down)
+    {
+        down_ = (uint8_t)(down_ & ~(1 << index));
+        return true;
+    }
+    const uint8_t others = (uint8_t)(down_ & ~(1 << index));
+    down_ = (uint8_t)(down_ | 1 << index);
     cursor_ = index;
     char text[48];
     const bool used = ui.engine->scene(index).used.load() != 0;
+    if (used && !ui.shift && others != 0)
+    {
+        // A second scene while one is held: the two are a pair to morph between, and this
+        // one isn't launched. Nothing moves until the encoder does.
+        int first = 0;
+        while ((others & (1 << first)) == 0)
+            first++;
+        if (ui.engine->scene(first).used.load() != 0)
+        {
+            if (blendA_ == index && blendB_ == first)
+                blendAt_ = (int8_t)(100 - blendAt_); // the same pair held the other way round
+            else if (blendA_ != first || blendB_ != index)
+                blendAt_ = 0;
+            blendA_ = (int8_t)first;
+            blendB_ = (int8_t)index;
+            armed_ = -1;
+            char pair[64];
+            snprintf(pair, sizeof(pair), "Scene %d to %d: turn the encoder", first + 1, index + 1);
+            ui.say(pair);
+            return true;
+        }
+    }
+    blendA_ = blendB_ = -1;
     if (ui.shift || !used)
     {
         // Storing takes two taps on the same slot: the first asks, the second stores. One
@@ -786,6 +816,15 @@ bool ScenePage::button(Ui& ui, Button button, bool down)
 // The encoder is how long a launched scene takes to arrive.
 bool ScenePage::encoder(Ui& ui, int delta)
 {
+    if (blending())
+    {
+        // Fifty clicks from one scene to the other; with Shift, ten.
+        const int to = blendAt_ + (delta > 0 ? 1 : -1) * (ui.shift ? 10 : 2);
+        blendAt_ = (int8_t)(to < 0 ? 0 : (to > 100 ? 100 : to));
+        ui.engine->post(Engine::kSceneBlend, 0, blendA_ | blendB_ << 4, blendAt_);
+        ui.sceneByHand = true;
+        return true;
+    }
     const int to = ui.globals[kSceneMorph] + (delta > 0 ? 1 : -1);
     ui.setGlobal(kSceneMorph, to < 0 ? 0 : (to > 4 ? 4 : to));
     static const char* const kSaid[] = { "Morph off: a scene is in on the bar line",
@@ -835,6 +874,28 @@ void ScenePage::draw(Ui& ui)
         g.text(kFontRegular14, Gfx::kWidth - 16, kBodyTop + 381, morph, kRight);
         g.colour(colour::kDim);
         g.text(kFontRegular12, Gfx::kWidth - 130, kBodyTop + 383, "encoder", kRight);
+    }
+    if (blendA_ >= 0)
+    {
+        // The pair being morphed by hand, on the same line: A, a track with the place on it, B.
+        // Bright while both are held and the encoder is the morph; grey once it's parked.
+        const bool live = blending();
+        constexpr int kLeft = 96, kWide = 300, kY = kBodyTop + 381;
+        char name[12];
+        g.colour(live ? colour::kText : colour::kMid);
+        snprintf(name, sizeof(name), "Scene %d", blendA_ + 1);
+        g.text(kFontRegular14, kLeft - 12, kY, name, kRight);
+        snprintf(name, sizeof(name), "Scene %d", blendB_ + 1);
+        g.text(kFontRegular14, kLeft + kWide + 12, kY, name);
+        g.colour(colour::kPanel);
+        g.rect(kLeft, kY + 8, kWide, 4);
+        g.colour(live ? colour::kAmber : colour::kMid);
+        g.rect(kLeft, kY + 8, kWide * blendAt_ / 100, 4);
+        g.colour(live ? colour::kWhite : colour::kMid);
+        g.rect(kLeft + (kWide - 4) * blendAt_ / 100, kY + 2, 4, 16);
+        // The middle is where the choices change hands.
+        g.colour(colour::kDim);
+        g.rect(kLeft + kWide / 2, kY + 14, 1, 5);
     }
 
     for (int k = 0; k < kScenes; k++)

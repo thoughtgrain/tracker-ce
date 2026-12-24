@@ -73,6 +73,7 @@ class ScenePage final : public Page
     bool strip(Ui&, int track, int step, bool down) override;
     bool padHelp(Ui&, int row, bool shifted, char what[48], char names[8][12]) override;
     bool encoder(Ui&, int delta) override;
+    void leave(Ui&) override { down_ = 0; }
 
     bool button(Ui&, Button, bool down) override;
     void draw(Ui&) override;
@@ -81,6 +82,16 @@ class ScenePage final : public Page
 
   private:
     int cursor_ = 0; // the scene last touched: what Delete clears
+    // Two scenes held are a pair to morph between by hand: the first one held is A, the
+    // second B, and the encoder is how far from A to B. The pair and the place stay after
+    // the keys are let go, until a scene is launched or stored.
+    uint8_t down_ = 0; // a bit a scene key (or pad) that's down
+    int8_t blendA_ = -1, blendB_ = -1;
+    int8_t blendAt_ = 0; // 0 = A, 100 = B
+    bool blending() const
+    {
+        return blendA_ >= 0 && (down_ & (1 << blendA_)) != 0 && (down_ & (1 << blendB_)) != 0;
+    }
     int8_t armed_ = -1; // the slot whose first store tap has been made
     uint32_t armedMs_ = 0;
 };
