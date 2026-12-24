@@ -463,7 +463,15 @@ void HomePage::draw(Ui& ui)
                y + 12,
                live ? (muted ? "Muted" : "Live") : stateWord(state, view.closing.load(), muted));
 
-        if (state == TrackState::kCountIn && bar > 0)
+        if (view.armed.load() == 2)
+        {
+            snprintf(text, sizeof(text), "waits");
+        }
+        else if (view.armed.load() == 1)
+        {
+            snprintf(text, sizeof(text), "to spot");
+        }
+        else if (state == TrackState::kCountIn && bar > 0)
         {
             const uint32_t beat = bar / 4;
             snprintf(text, sizeof(text), "in %u", (unsigned)(view.countIn.load() / (beat ? beat : 1) + 1));

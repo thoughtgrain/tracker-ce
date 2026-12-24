@@ -343,6 +343,7 @@ void Engine::handle(const Message& m)
         if (running_)
         {
             running_ = false;
+            startHere_ = false;
             for (int i = 0; i < kTracks; i++)
             {
                 Track& t = tracks_[i];
@@ -350,6 +351,7 @@ void Engine::handle(const Message& m)
                     clear(i);
                 else if (t.state == TrackState::kOverdubbing)
                     t.dubbing = false;
+                t.spotArmed = t.waitSound = false;
                 // Stopped, a loop waits where it will start: bar 1. (It's what the screen
                 // should show, and it lets a long loop's opening be fetched from the card
                 // before Play is pressed.)
@@ -360,6 +362,14 @@ void Engine::handle(const Message& m)
                     t.declick = kDeclickFrames;
                 }
             }
+        }
+        else if (startHere_)
+        {
+            // A spot was picked while stopped: the loops are already there.
+            startHere_ = false;
+            running_ = true;
+            for (int i = 0; i < kTracks; i++)
+                tracks_[i].waitSound = false; // started by hand instead of by sound
         }
         else
         {
@@ -569,6 +579,34 @@ void Engine::handle(const Message& m)
                 rescan_[m.track].store(1);
             }
             break;
+        case kSeek:
+            if (t.length > 0 && t.state != TrackState::kRecording && m.a >= 0)
+            {
+                seek(m.track, (uint32_t)m.a);
+                startHere_ = !running_;
+            }
+            break;
+        case kRecordAt:
+            if (t.length > 0 && m.a >= 0 && t.direction != kDirRandom && t.sliceLength == 0 &&
+                (t.state == TrackState::kPlaying || t.state == TrackState::kStopped))
+            {
+                const bool wait = globals_[kRecThreshold].load() != 0;
+                // By sound: the loops stand at the spot until something is played. Otherwise
+                // they start a bar before it (a short loop: once round) and the click counts
+                // the bar in.
+                const uint32_t lead =
+                  wait ? 0 : (barFrames_ != 0 ? barFrames_ : (uint32_t)(2 * kSampleRate));
+                const uint32_t spot = (uint32_t)m.a % t.length;
+                seek(m.track, (spot + t.length - lead % t.length) % t.length);
+                t.spot = spot;
+                t.spotLead = lead;
+                t.spotArmed = true;
+                t.waitSound = wait;
+                t.state = TrackState::kPlaying;
+                running_ = !wait;
+                startHere_ = wait;
+            }
+            break;
         case kJump:
             if (t.length > 0 && m.a >= 0 && m.a < 8 && t.state != TrackState::kRecording)
             {
@@ -730,6 +768,12 @@ void Engine::record(int index)
     Track& t = tracks_[index];
     if (index >= activeTracks() && t.state == TrackState::kEmpty)
         return; // switched off by the Loops setting
+    if (t.spotArmed)
+    {
+        // Rec again before the spot is reached: called off.
+        t.spotArmed = t.waitSound = false;
+        return;
+    }
     switch (t.state)
     {
         case TrackState::kEmpty: {
@@ -745,6 +789,12 @@ void Engine::record(int index)
             t.recorded = 0;
             t.target = 0;
             t.peakNow = 0;
+            // Rec waits: the take starts when the input is heard instead of now. (Only when
+            // it's the input being recorded: the other loops are never silent on cue.)
+            const bool wait =
+              globals_[kRecThreshold].load() != 0 &&
+              params_[index][kRecordFrom].load(std::memory_order_relaxed) % kRecordFromCount !=
+                kFromLoops;
             if (first)
             {
                 running_ = true;
@@ -752,17 +802,26 @@ void Engine::record(int index)
                 barPosition_ = 0;
                 barFromTempo_ = globals_[kMetronome].load() != 0;
                 if (barFromTempo_)
-                {
                     setBar((uint32_t)(kSampleRate * 240.0f / (float)globals_[kTempo].load() + 0.5f));
+                else
+                    barFrames_ = 0;
+                if (barFromTempo_ && !wait)
+                {
                     t.countIn = barFrames_;
                     t.state = TrackState::kCountIn;
                     return;
                 }
-                barFrames_ = 0;
             }
             else if (!running_)
             {
                 return; // the other loops are stopped: there's no bar line to record against
+            }
+            if (wait)
+            {
+                t.waitSound = true;
+                t.countIn = 0;
+                t.state = TrackState::kCountIn;
+                return;
             }
             t.state = TrackState::kRecording;
             break;
@@ -870,6 +929,30 @@ void Engine::closeTake(int index, uint32_t length, uint32_t offset)
     t.playGain = 0.0f;
     t.state = TrackState::kPlaying;
     views_[index].peakSerial.fetch_add(1);
+}
+
+// Moves every loop so that this one is at `frame`: the bar clock is set, and each loop is
+// where it would be at that point of it. They stay in step with each other, which a jump of
+// one loop alone wouldn't keep.
+void Engine::seek(int index, uint32_t frame)
+{
+    const Track& from = tracks_[index];
+    if (from.length == 0)
+        return;
+    const uint32_t length = from.length;
+    clock_ = (frame % length + length - from.startPhase % length) % length;
+    barPosition_ = barFrames_ != 0 ? (uint32_t)(clock_ % barFrames_) : 0;
+    for (int i = 0; i < kTracks; i++)
+    {
+        Track& t = tracks_[i];
+        if (t.length == 0 || t.state == TrackState::kRecording)
+            continue;
+        t.position = (uint32_t)((t.startPhase + clock_) % t.length);
+        t.head = (int64_t)t.position << 32;
+        t.pongBack = false;
+        t.declick = kDeclickFrames;
+        t.dubAtValid = false;
+    }
 }
 
 void Engine::startOverdub(Track& t)
@@ -986,6 +1069,7 @@ void Engine::clear(int index)
         }
     }
     t.state = TrackState::kEmpty;
+    t.spotArmed = t.waitSound = false;
     t.ringLength = 0; // its chunks went back with the rest
     t.ringHeld = false;
     t.length = t.position = t.startPhase = t.recorded = t.target = t.blend = 0;
@@ -2206,7 +2290,7 @@ void Engine::click(float* left, float* right)
     const bool countIn = [this] {
         for (int i = 0; i < kTracks; i++)
         {
-            if (tracks_[i].state == TrackState::kCountIn)
+            if (tracks_[i].state == TrackState::kCountIn || tracks_[i].spotArmed)
                 return true;
         }
         return false;
@@ -2293,6 +2377,10 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         clearBlock(inR);
     }
 
+    // Rec waits: the input has passed the level a waiting loop starts on.
+    const int threshold = globals_[kRecThreshold].load();
+    const bool heardInput = threshold != 0 && inputPeak > (int)(130 << (threshold - 1));
+
     // Cleared by hand: "= {}" is a call to the C library's memset (see clearBlock).
     float outL[kBlock], outR[kBlock], sendL[kBlock], sendR[kBlock], echoL[kBlock], echoR[kBlock];
     clearBlock(outL);
@@ -2355,7 +2443,20 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         t.live = false;
         if (t.state == TrackState::kLoading)
             continue;
-        if (t.state == TrackState::kCountIn)
+        if (t.state == TrackState::kCountIn && t.waitSound)
+        {
+            if (heardInput)
+            {
+                t.waitSound = false;
+                t.state = TrackState::kRecording;
+                if (!anyLoop())
+                {
+                    clock_ = 0;
+                    barPosition_ = 0;
+                }
+            }
+        }
+        else if (t.state == TrackState::kCountIn)
         {
             if (t.countIn <= (uint32_t)kBlock)
             {
@@ -2370,6 +2471,30 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         }
         else if (t.state != TrackState::kEmpty)
         {
+            if (t.spotArmed && t.length > 0)
+            {
+                if (t.waitSound && heardInput)
+                {
+                    t.waitSound = false;
+                    startHere_ = false;
+                    running_ = true;
+                }
+                // The lead-in is counted down rather than read off the tape, so a loop of
+                // exactly a bar goes once round before it. The block that reaches the spot
+                // starts the overdub; its gain ramps in.
+                if (running_ && !t.waitSound && t.spotLead >= (uint32_t)kBlock)
+                {
+                    t.spotLead -= kBlock;
+                }
+                else if (running_ && !t.waitSound)
+                {
+                    t.spotArmed = false;
+                    if (t.state == TrackState::kStopped)
+                        t.state = TrackState::kPlaying;
+                    if (t.state == TrackState::kPlaying)
+                        startOverdub(t);
+                }
+            }
             if (t.fixCount > 0)
                 fixUndoEdges(t);
             if (resample[index] == kFromInput)
@@ -3118,6 +3243,7 @@ void Engine::publish()
         v.pattern.store(pattern_[i], std::memory_order_relaxed);
         v.patternNext.store(patternNext_[i], std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
+        v.armed.store(t.waitSound ? 2 : (t.spotArmed ? 1 : 0), std::memory_order_relaxed);
         if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)
             v.underruns.fetch_add(1, std::memory_order_relaxed);
     }

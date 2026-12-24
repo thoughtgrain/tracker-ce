@@ -46,7 +46,7 @@ void EditPage::setPoint(Ui& ui, int track, int which, uint32_t units)
 void EditPage::view(Ui& ui, uint32_t& start, uint32_t& span) const
 {
     span = kTrimUnits >> (2 * zoom_);
-    const uint32_t centre = point(ui, ui.track, marker_);
+    const uint32_t centre = marker_ == 2 ? spot_[ui.track] : point(ui, ui.track, marker_);
     start = centre > span / 2 ? centre - span / 2 : 0;
     if (start + span > kTrimUnits)
         start = kTrimUnits - span;
@@ -61,6 +61,20 @@ bool EditPage::key(Ui& ui, int index, bool down)
     {
         case 0:
         case 1: marker_ = (uint8_t)index; return true;
+        case 6:
+            if (track.length.load() == 0)
+            {
+                ui.say("Nothing recorded on this loop yet");
+                return true;
+            }
+            // The spot: the dial scrolls through the loop from here on, and the loops move
+            // with it, so what's turned past is heard.
+            marker_ = 2;
+            ui.engine->post(Engine::kSeek,
+                            (uint8_t)ui.track,
+                            (int32_t)trimFrames(track.length.load(), spot_[ui.track]));
+            ui.say("Dial: scroll the loops. Rec: overdub from the spot");
+            return true;
         case 2: snap_ = !snap_; return true;
         case 3: zoom_ = (uint8_t)((zoom_ + 1) % 3); return true;
         case 4: ui.askName("Loop name", ui.loopName[ui.track], Ui::kLoopName); return true;
@@ -86,6 +100,23 @@ bool EditPage::encoder(Ui& ui, int delta)
     uint32_t start, span;
     view(ui, start, span);
     const uint32_t step = snap_ ? (ui.shift ? kGrid / 8 : kGrid) : (ui.shift ? 1 : span / kWidth);
+    if (marker_ == 2)
+    {
+        // The spot can be anywhere in the recording; it goes round at the ends.
+        const uint32_t length = ui.engine->track(ui.track).length.load();
+        if (length == 0)
+            return true;
+        int64_t at = (int64_t)spot_[ui.track];
+        if (snap_ && at % step != 0)
+            at = delta > 0 ? at - at % step + step : at - at % step;
+        else
+            at += (int64_t)delta * (int64_t)(step ? step : 1);
+        at = ((at % (int64_t)kTrimUnits) + kTrimUnits) % kTrimUnits;
+        spot_[ui.track] = (uint32_t)at;
+        ui.engine->post(
+          Engine::kSeek, (uint8_t)ui.track, (int32_t)trimFrames(length, (uint32_t)at));
+        return true;
+    }
     const uint32_t from = point(ui, ui.track, 0), to = point(ui, ui.track, 1);
     int64_t at = (int64_t)(marker_ == 0 ? from : to);
     if (snap_ && at % step != 0)
@@ -104,6 +135,15 @@ bool EditPage::strip(Ui& ui, int track, int step, bool down)
 {
     if (!down || track != ui.track)
         return false;
+    if (marker_ == 2)
+    {
+        const uint32_t length = ui.engine->track(ui.track).length.load();
+        spot_[ui.track] = (uint32_t)step * (kTrimUnits / 8);
+        if (length != 0)
+            ui.engine->post(
+              Engine::kSeek, (uint8_t)ui.track, (int32_t)trimFrames(length, spot_[ui.track]));
+        return true;
+    }
     const uint32_t from = point(ui, ui.track, 0), to = point(ui, ui.track, 1);
     const uint32_t at = (uint32_t)(marker_ == 0 ? step : step + 1) * (kTrimUnits / 8);
     if (marker_ == 0 ? at + kApart <= to : at >= from + kApart)
@@ -192,6 +232,28 @@ void EditPage::draw(Ui& ui)
         g.rect(x, kWaveTop - 14, 2, kWaveHeight + 14);
         g.rect(which == 0 ? x : x - 8, kWaveTop - 14, 10, 8);
     }
+    // The spot: red, the colour of Rec, because that's where Rec will start writing.
+    if (marker_ == 2 || spot_[ui.track] != 0)
+    {
+        const uint32_t at = spot_[ui.track];
+        if (at >= start && at <= start + span)
+        {
+            g.colour(marker_ == 2 ? colour::kRed : colour::kFrame);
+            g.rect(across(at), kWaveTop - 14, 2, kWaveHeight + 14);
+            g.rect(across(at) - 4, kWaveTop - 14, 10, 4);
+        }
+    }
+    const uint8_t armed = track.armed.load();
+    if (armed != 0)
+    {
+        g.colour(colour::kRed);
+        g.text(kFontRegular14,
+               400,
+               kWaveTop + kWaveHeight + 22,
+               armed == 2 ? "Waiting for sound, then overdubbing from the spot"
+                          : "Lead-in: overdub starts at the spot",
+               kCentre);
+    }
     if (state == TrackState::kPlaying || state == TrackState::kOverdubbing)
     {
         const uint32_t head = (uint32_t)((uint64_t)track.position.load() * kTrimUnits / length);
@@ -232,13 +294,41 @@ void EditPage::labels(Ui& ui, char text[8][14], bool lit[8])
     const TrackView& track = ui.engine->track(ui.track);
     copyLabel(text[0], "Start");
     copyLabel(text[1], "End");
-    lit[marker_] = true;
+    lit[marker_ == 2 ? 6 : marker_] = true;
     copyLabel(text[2], snap_ ? "Snap 1/16" : "Snap off");
     static const char* const kZooms[] = { "Zoom x1", "Zoom x4", "Zoom x16" };
     copyLabel(text[3], kZooms[zoom_ % 3]);
     copyLabel(text[4], "Name");
     copyLabel(text[5], track.state.load() == TrackState::kStopped ? "Play" : "Stop");
+    copyLabel(text[6], "Spot");
     copyLabel(text[7], "Whole loop");
+}
+
+// Rec on this page, with the spot chosen, is an overdub that starts at the spot: the loops go
+// back a bar, the click counts it in, and the writing begins there. (With Rec waits on, they
+// stand at the spot until something is played.) Any other time Rec is what it always is.
+bool EditPage::button(Ui& ui, Button button, bool down)
+{
+    if (button != kBtnRec || ui.shift || marker_ != 2)
+        return false;
+    const TrackView& track = ui.engine->track(ui.track);
+    const TrackState state = track.state.load();
+    if (track.armed.load() != 0 || state == TrackState::kOverdubbing || track.length.load() == 0)
+        return false; // Rec calls it off, or ends the overdub, the usual way
+    if (!down)
+        return true;
+    const uint8_t* p = ui.params[ui.track];
+    if (p[kTapeSlice] != 0 || p[kTapeDirection] == kDirRandom)
+    {
+        ui.say("Overdub needs Slice off and a direction other than Rnd");
+        return true;
+    }
+    ui.engine->post(Engine::kRecordAt,
+                    (uint8_t)ui.track,
+                    (int32_t)trimFrames(track.length.load(), spot_[ui.track]));
+    ui.say(ui.globals[kRecThreshold] != 0 ? "Waiting for sound at the spot"
+                                          : "A bar's lead-in, then overdub from the spot");
+    return true;
 }
 
 // The selected row's pads are the eight eighths of the loop: lit where it plays.

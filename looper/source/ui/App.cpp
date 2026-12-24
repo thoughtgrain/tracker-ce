@@ -22,7 +22,11 @@ void seekDone()
 {
     gSeekDone.store(true, std::memory_order_relaxed);
 }
-constexpr Global kSyncSettings[] = { kMidiClockOut, kMidiTransportIn, kMidiNotesIn, kMidiChannel };
+constexpr Global kSyncSettings[] = { kMidiClockOut,
+                                     kMidiTransportIn,
+                                     kMidiNotesIn,
+                                     kMidiChannel,
+                                     kRecThreshold };
 constexpr int kTopBar = 28;
 // The power button changing, for the main loop: 1 went down, 2 came up, 0 nothing new.
 std::atomic<int> gPower{ 0 };
@@ -32,7 +36,7 @@ constexpr uint8_t kNoLed = 0xFF;
 
 App::App()
   : input_("Input", kInputSettings, sizeof(kInputSettings) / sizeof(kInputSettings[0]))
-  , sync_("MIDI", kSyncSettings, sizeof(kSyncSettings) / sizeof(kSyncSettings[0]))
+  , sync_("MIDI & Rec", kSyncSettings, sizeof(kSyncSettings) / sizeof(kSyncSettings[0]))
 {
     for (auto& e : events_)
         e.store(0);
@@ -497,7 +501,8 @@ void App::handleButton(Button button, bool down)
         return;
     }
     // Delete is the page's first too: on a page with a cursor it deletes what's under it.
-    if ((button == kBtnDelete || button == kBtnCopy) && page_->button(ui_, button, down))
+    if ((button == kBtnDelete || button == kBtnCopy || button == kBtnRec) &&
+        page_->button(ui_, button, down))
         return;
     if (!down)
         return;

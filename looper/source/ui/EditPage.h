@@ -17,6 +17,7 @@ class EditPage final : public Page
     void enter(Ui&) override { builtSerial_ = ~0u; }
     bool key(Ui&, int index, bool down) override;
     bool encoder(Ui&, int delta) override;
+    bool button(Ui&, Button, bool down) override;
     bool strip(Ui&, int track, int step, bool down) override;
     bool padHelp(Ui&, int row, bool shifted, char what[48], char names[8][12]) override;
     void draw(Ui&) override;
@@ -29,7 +30,10 @@ class EditPage final : public Page
   private:
     void view(Ui&, uint32_t& start, uint32_t& span) const;
     HomePage* home_ = nullptr;
-    uint8_t marker_ = 0; // which point the encoder moves
+    uint8_t marker_ = 0; // which point the encoder moves: start, end, or the spot (2)
+    // The spot: a place in each loop to listen from and to overdub from, in the units the
+    // loop points use. It belongs to the page; nothing plays differently because of it.
+    uint32_t spot_[kTracks] = {};
     uint8_t zoom_ = 0;   // 0 the whole loop, then a quarter and a sixteenth round the point
     bool snap_ = true;   // move in sixteenths of the loop
     uint32_t builtSerial_ = ~0u, builtStart_ = ~0u, builtSpan_ = 0, builtMs_ = 0;

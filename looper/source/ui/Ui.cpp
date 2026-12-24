@@ -340,6 +340,12 @@ void formatGlobal(Global id, int value, char* out, int size)
             break;
         }
         case kCloudFreeze: snprintf(out, size, "%s", value ? "Frozen" : "Off"); break;
+        case kRecThreshold:
+            if (value == 0)
+                snprintf(out, size, "Off");
+            else
+                snprintf(out, size, "%d dB", -54 + value * 6);
+            break;
         case kCloudPitch: snprintf(out, size, "%+d", value - 24); break;
         case kCloudDensity:
             // The middle is silence: to its left grains come evenly, to its right at random.
