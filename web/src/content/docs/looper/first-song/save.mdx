@@ -43,9 +43,24 @@ Everything that belongs to the song: loops, names, effects, modulators, step loc
 
 What it keeps is what belongs to the machine: the input source and station, input gain, monitoring, the metronome, latency, MIDI settings, and how many loops are in use.
 
+## This Tracker's settings
+
+Most of that machine list isn't saved in a project at all. It lives in one small file, `/Looper/settings.txt`, because it's about this Tracker and the room it's in, not about a song:
+
+- the input source, the radio's station and Region
+- input level and monitoring
+- the click's level
+- latency
+- the MIDI settings and Rec waits
+- how loops are drawn
+
+Loopsie writes the file two seconds after one of them stops changing and reads it at power-on. Loading a project doesn't change any of them. That's deliberate: I don't want an old project putting the radio back on or moving my latency.
+
+Two that stay with the project: whether the metronome is on, and how many loops are in use.
+
 ## The System page
 
-**Config** is the System page: firmware version, how much loop memory is free, the audio load, a card speed test, and on the right the way to flash another firmware.
+**Config** is the System page: firmware version, how much loop memory is free, the audio load, a card speed test, and on the right the way to flash another firmware. Its **Settings** key goes to the same Settings page as S.Rec twice. There's no Input key here: S.Rec is the Input page.
 
 ![The System page with firmware version, loop memory, audio load, card status and screen usage.](../../../../assets/looper/142-system.png)
 

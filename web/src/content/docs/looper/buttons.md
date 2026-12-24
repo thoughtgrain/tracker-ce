@@ -22,7 +22,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | S.Load | The sample browser |
 | S.Play | Tape: speed, slice, wow, direction, source, what Rec records. **Shift + S.Play** solos the loop |
 | S.Edit | The loop editor: start, end, snap, zoom, name. **Spot** (key 7): the encoder scrolls all the loops, and **Rec** overdubs from the flag after a bar's lead-in |
-| S.Rec | Input: line or radio, gain, monitor, metronome, tempo, latency. Again: MIDI, and **Rec waits** (recording starts on sound) |
+| S.Rec | Input: line or radio, gain, monitor, metronome, tempo, latency. Again: **Settings**: MIDI, **Rec waits** (recording starts on sound) and the radio's **Region** |
 
 ## The row above: sequence, mix, effects
 
@@ -42,7 +42,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | Perform | Punch-in effects on the pads |
 | Pattern | Loops, the home page. Again: the selected loop on its own |
 | File | Projects: save, load, new, name, templates, USB. Again: **Import** a tracker project's patterns as loops |
-| Config | System: versions, memory, audio load, card test, flashing |
+| Config | System: versions, memory, audio load, card test, flashing, and a key to Settings |
 
 ## Around the encoder
 

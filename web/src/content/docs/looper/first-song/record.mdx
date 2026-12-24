@@ -24,7 +24,26 @@ import KeyPath from '../../../../components/KeyPath.astro';
 
 ![The Input page with the source set to Radio.](../../../../assets/looper/41-input-radio.png)
 
-Pressing S.Rec again goes to the MIDI page (clock out, transport, notes in, channel).
+Pressing S.Rec again goes to the Settings page: MIDI (clock out, transport, notes in, channel), Rec waits, and the radio's Region.
+
+### The radio
+
+Set **Source** to Radio and turn **Station**. Shift + turn seeks to the next station the tuner can hear, and the knob then shows where it stopped.
+
+Before the radio will find anything, tell it where you are: **S.Rec** twice, key 6, **Region**.
+
+![The Settings page with Region set to Americas.](../../../../assets/looper/143-settings-region.png)
+
+| Region | Band | Channels |
+| :--- | :--- | :--- |
+| Europe | 87.5 to 108 MHz | every 100 kHz |
+| Americas | 87.5 to 108 MHz | every 200 kHz |
+| Australia | 87.5 to 108 MHz | every 200 kHz |
+| Japan | 76 to 108 MHz | every 100 kHz |
+
+It matters because the tuner only lands on its region's channels, and each region also has its own treble correction, so the wrong one sounds a little too bright or too dull. Station steps by the region's spacing and shows the channel the tuner is really on. If the tuner doesn't answer, the screen says so instead of showing a station it isn't on.
+
+The region used to be missing altogether, and without one the tuner refused every station: that's why the radio didn't work in earlier builds. The fix hasn't been confirmed on a Tracker by me yet, since the simulator has no radio.
 
 ## Recording
 
