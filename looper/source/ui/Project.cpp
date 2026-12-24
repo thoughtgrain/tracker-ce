@@ -10,7 +10,7 @@ namespace looper
 {
 namespace
 {
-constexpr char kRoot[] = "/Looper";
+constexpr char kRoot[] = "/Loopsie";
 constexpr char kSettingsFile[] = "project.txt";
 
 void put32(uint8_t* at, uint32_t v)

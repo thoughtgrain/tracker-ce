@@ -138,7 +138,7 @@ Tracker* Tracker::getInstance()
 
 const char* Tracker::getVersion()
 {
-    return "Looper";
+    return "Loopsie";
 }
 
 // The platform reports the panel through these.

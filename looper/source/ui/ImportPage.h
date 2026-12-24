@@ -30,7 +30,7 @@ class ImportFiles final : public ImportCard
 
 // Pick a project, say which pattern and which of its sample tracks goes to each loop, and
 // Import: the looper starts a new project at the tracker project's tempo, renders each track
-// to a WAV in /Looper/Import and loads it as a loop. Nothing of the tracker project is kept in
+// to a WAV in /Loopsie/Import and loads it as a loop. Nothing of the tracker project is kept in
 // memory afterwards; the loops are ordinary loops.
 class ImportPage final : public Page
 {

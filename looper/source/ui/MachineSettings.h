@@ -8,7 +8,7 @@ namespace looper
 {
 // The settings that belong to this Tracker and the room it's in, not to a song: what's on the
 // input, the radio's region and station, latency, MIDI, how loops are drawn (kMachineGlobals).
-// They live in /Looper/settings.txt, so they're there at power-on and a project doesn't change
+// They live in /Loopsie/settings.txt, so they're there at power-on and a project doesn't change
 // them. Everything here runs in the main loop: it reads and writes the card.
 class MachineSettings
 {

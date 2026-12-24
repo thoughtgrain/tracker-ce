@@ -81,6 +81,12 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     // nothing: the Tracker locked up and could not be switched off.
     platform->setPowerButtonCallback(powerButton);
     ui_.reset();
+    // The card folder was /Looper before the firmware was called Loopsie. Move it once, before
+    // anything opens a file in it, so projects, recordings and presets come along. If both
+    // exist, someone put them there: leave both alone.
+    if (FileSystem* fs = platform->getFileSystem())
+        if (fs->exists("/Looper") && !fs->exists("/Loopsie"))
+            fs->rename("/Looper", "/Loopsie");
     pager_.init(&engine_, reels_.init(platform->getFileSystem()) ? &reels_ : nullptr);
     sampleCard_.init(platform->getFileSystem());
     sample_.init(&sampleCard_, browse);

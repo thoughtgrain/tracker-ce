@@ -8,7 +8,7 @@ class FileSystem;
 namespace looper
 {
 // The audio interrupt copies each block it has just made into a ring in the loop memory
-// (Engine::capture*), and this takes it from there to /Looper/Recordings in the main loop,
+// (Engine::capture*), and this takes it from there to /Loopsie/Recordings in the main loop,
 // which is the only place the card may be touched. It records what you hear: every loop,
 // effect and the input if it's monitored, after the master level.
 class Recorder

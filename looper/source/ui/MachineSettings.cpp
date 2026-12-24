@@ -10,8 +10,8 @@ namespace looper
 {
 namespace
 {
-constexpr char kFolder[] = "/Looper";
-constexpr char kFile[] = "/Looper/settings.txt";
+constexpr char kFolder[] = "/Loopsie";
+constexpr char kFile[] = "/Loopsie/settings.txt";
 // A line is "g <setting> <value>", the same as in a project file, and the numbers are the
 // Global enum's, which only ever grows. Aligned: the card driver is much faster for it.
 alignas(4) char gText[512];
