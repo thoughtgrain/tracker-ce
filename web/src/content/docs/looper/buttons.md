@@ -38,7 +38,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | :--- | :--- |
 | Params | Motion: the loop's four modulators and what each one moves |
 | Master | Echo. Again: Space (the reverb), then Mod (or Clouds, two pages). Key 7 is the effect's level and key 8 the master level on all of them |
-| Song | Scenes. Again: the Song page |
+| Song | Scenes: tap to launch, hold two and turn the encoder to morph between them by hand. Again: the Song page |
 | Perform | Punch-in effects on the pads |
 | Pattern | Loops, the home page. Again: the selected loop on its own |
 | File | Projects: save, load, new, name, templates, USB. Again: **Import** a tracker project's patterns as loops |
