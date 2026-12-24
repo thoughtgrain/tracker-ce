@@ -18,7 +18,7 @@ It runs. In the host simulator I can record four loops, overdub, undo, run each 
 | Simulator: long loop (`tests/sim/long.txt`) | 40 s recorded into 15 s of memory, saved, cleared, loaded, played, on a simulated card of 4 MB/s read and 2 MB/s write with pauses: no holes in the audio or the saved WAV. It also holds at 1 MB/s and 0.5 MB/s, and breaks up at 0.3 MB/s |
 | ARM build, original Tracker | Flash 233 KB of 1 MB, RAM 137 KB of 256 KB, loop memory 16.3 MB of the 16 MB SDRAM |
 | Estimated audio load on the original (`make cost`) | 4 loops: about 19% of a block. Filter, Color, Echo, Motion and Space on all 4: about 68%. Ring on all 4 adds about 32%. A grain costs about 1.4% at the loop's own pitch and about 3% pitched, so 16 grains on one loop is about 31%, 48 is about 77%, and all 64 at once is about 113%: more than a block, which is what the grain ceiling is for. Every device on every loop with Grain: about 119%, so that would break up. An estimate from emulated ARM code, not a measurement |
-| On a Tracker | **Not done.** Boot, display, pads, codec levels, CPU load and SD speed are all unmeasured |
+| On a Tracker | **It boots and runs on an original Tracker.** Not measured there yet: audio load, codec levels and SD speed. The load log (System page, Log key) is how to get the first of those |
 
 The simulated hardware is the Tracker+ board (that's what `platforms/host` models). Loopsie only talks to the `Platform` interface, which is the same on both, but "it works in the simulator" is not "it works on an OG".
 
@@ -135,7 +135,7 @@ When you press End the card is mounted afresh, since the computer may have chang
 
 **Updating the firmware from Loopsie.** Config → the list on the right shows the `.ptf` files in `/Firmware`; pick one and press Flash twice. That's how you move to a newer looper build or back to the tracker firmware. Loopsie refuses a file whose name is over 31 characters, because the bootloader can't find those and flashes something else instead. So the whole update can be done over the cable: File → USB, copy the new `.ptf`, eject, End, Config, Flash.
 
-Not tried on a real Tracker yet: the simulator has no USB port.
+The simulator has no USB port, so this one can only be checked on a Tracker, and I haven't written down a result for it yet.
 
 ## MIDI
 
@@ -515,7 +515,7 @@ What it plays:
 
 What it doesn't, and says so when the import ends: wavetable and granular instruments, chords and arpeggios, the random effects, LFOs (an LFO on volume plays flat), and the delay and reverb sends. The mixer's track volumes aren't applied either: levels are the instruments' own. Roll's volume ramps and the overdrive curve are close rather than exact.
 
-I check it with a host test (`tests/import_test.cpp`) that builds a project in memory from the tracker's file layouts and measures the render: where notes land, their pitch, level and pan, loops and releases, slices, the filter, a tempo change, and both older file formats. It hasn't been compared against a real Tracker playing the same pattern yet, and it hasn't run on hardware.
+I check it with a host test (`tests/import_test.cpp`) that builds a project in memory from the tracker's file layouts and measures the render: where notes land, their pitch, level and pan, loops and releases, slices, the filter, a tempo change, and both older file formats. It hasn't been compared against a real Tracker playing the same pattern yet.
 
 ### How the tape keeps its sound
 
