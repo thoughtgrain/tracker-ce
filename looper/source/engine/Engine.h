@@ -150,6 +150,7 @@ class Engine
                      // starts
         kResetLoop,  // track: the same for one loop. Its knobs, effects, modulators and step
                      // patterns go back to how they start. Scenes are left alone
+        kSceneBlend, // a = scene A | scene B << 4, b = 0..100: by hand between two scenes, now
     };
 
     // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
@@ -452,6 +453,7 @@ class Engine
     bool reading(const Track& t) const;
     void readStep(int index);
     void applyScene(int scene);
+    void blendScenes(int a, int b, int position);
 
     // `back` is how many frames behind the track's position the audio belongs: 0 for the
     // input (the latency setting is used), a block for a resample written after the block.
@@ -514,6 +516,7 @@ class Engine
     bool morphing_[kTracks][kParamCount] = {};
     uint32_t morphLeft_ = 0, morphTotal_ = 0;
     uint8_t morphScene_ = 0;
+    uint8_t blendSide_ = kNoScene; // the scene a blend by hand last took its choices from
     int16_t* capture_ = nullptr;
     std::atomic<uint32_t> captureWrite_{ 0 }, captureRead_{ 0 }, captureLost_{ 0 };
     std::atomic<bool> captureOn_{ false };

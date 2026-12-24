@@ -708,6 +708,43 @@ void testScenes()
     rig.run(801);
     CHECK(e.track(0).punch.load() == 0 && e.track(1).punch.load() == 0 &&
           e.track(1).punchAt[kPunchRepeat].load() == 0);
+    // Between two scenes by hand. Scene 7 has the filter at 20 and a punch on loop 1's
+    // filter; scene 8 has it at 100, loop 1 muted, and no punches. An amount sits where the
+    // dial puts it at once; a choice is A's below the middle and B's from there on.
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 20);
+    rig.press(Engine::kSetPunch, 0, kPunchFilter, 3);
+    rig.press(Engine::kSceneStore, 0, 6);
+    rig.press(Engine::kSetParam, 0, kFilterCutoff, 100);
+    rig.press(Engine::kSetPunch, 0, kPunchFilter, 0);
+    rig.press(Engine::kMute, 0);
+    rig.press(Engine::kSceneStore, 0, 7);
+    rig.run(1);
+    const bool mutedInB = e.track(0).muted.load();
+    rig.press(Engine::kSceneBlend, 0, 6 | 7 << 4, 0);
+    rig.run(1);
+    CHECK(e.param(0, kFilterCutoff) == 20 && e.track(0).muted.load() != mutedInB);
+    CHECK(e.track(0).punchAt[kPunchFilter].load() == 3 && e.view().scene.load() == 6);
+    rig.press(Engine::kSceneBlend, 0, 6 | 7 << 4, 25);
+    rig.run(1);
+    CHECK(e.param(0, kFilterCutoff) == 40 && e.track(0).punchAt[kPunchFilter].load() == 3);
+    rig.press(Engine::kSceneBlend, 0, 6 | 7 << 4, 50);
+    rig.run(1);
+    CHECK(e.param(0, kFilterCutoff) == 60 && e.track(0).muted.load() == mutedInB);
+    CHECK(e.track(0).punchAt[kPunchFilter].load() == 0 && e.view().scene.load() == 7);
+    rig.press(Engine::kSceneBlend, 0, 6 | 7 << 4, 100);
+    rig.run(1);
+    CHECK(e.param(0, kFilterCutoff) == 100);
+    // A pair with an empty slot does nothing, and a launch after a blend is a launch.
+    rig.press(Engine::kSceneBlend, 0, 6 | 5 << 4, 0);
+    rig.run(1);
+    CHECK(e.param(0, kFilterCutoff) == 100 && e.view().scene.load() == 7);
+    rig.press(Engine::kSceneLaunch, 0, 6);
+    rig.run(801);
+    CHECK(e.param(0, kFilterCutoff) == 20 && e.view().scene.load() == 6);
+    rig.press(Engine::kSetPunch, 0, kPunchFilter, 0);
+    rig.press(Engine::kSceneStore, 0, 7); // scene 8 as the checks below expect: nothing on
+    rig.run(1);
+
     // A scene from before punches were kept (an old project's) leaves them as they are.
     rig.press(Engine::kSetPunch, 0, kPunchFilter, 2);
     rig.run(1);
