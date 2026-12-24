@@ -167,7 +167,8 @@ struct Ui
         kGoFile,
         kGoScenes,
         kGoName, // the keyboard, on what nameTitle, nameTarget and nameMost say
-        kGoBack  // from the keyboard, to the page that asked
+        kGoBack, // from the keyboard, to the page that asked
+        kGoHome  // the Loops page
     };
     Go go = kGoNowhere;
     bool blink(uint32_t periodMs) const { return (nowMs % periodMs) < periodMs / 2; }

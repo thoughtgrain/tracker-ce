@@ -45,6 +45,9 @@ test:
 	  -I$(CORE)/include -I$(CORE)/config -I$(CORE)/source -I$(CORE)/FileManager -I$(ROOT)/platforms/host/config \
 	  tests/sample_test.cpp source/ui/SampleFile.cpp $(CORE)/FileManager/AudioDataUtilities.cpp -o build-test/sample_test
 	./build-test/sample_test
+	$(CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isource \
+	  tests/import_test.cpp source/import/TrackerRender.cpp -o build-test/import_test
+	./build-test/import_test
 
 sim:
 	$(MAKE) -C host

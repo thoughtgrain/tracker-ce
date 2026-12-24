@@ -11,6 +11,7 @@
 #include "CardReels.h"
 #include "CardSource.h"
 #include "EditPage.h"
+#include "ImportPage.h"
 #include "MidiLink.h"
 #include "NamePage.h"
 #include "Pages.h"
@@ -92,6 +93,7 @@ class App
     FocusPage focus_;
     EditPage edit_;
     TemplatePage templates_;
+    ImportPage import_;
     NamePage name_;
     bool legendOff_ = false; // Shift was used with a control in this hold
     SongPage song_;

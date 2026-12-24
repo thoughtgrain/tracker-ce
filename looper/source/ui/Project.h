@@ -35,7 +35,9 @@ class Project
     // A WAV from anywhere on the card becomes the loop on `track`, replacing what's there.
     // With `wholeBars` and other loops running, it's cut or padded with silence to the
     // nearest whole number of bars; without, it keeps its own length and runs free.
-    bool importSample(const char* path, int track, bool wholeBars);
+    // `bar` is the bar the file was made to, in frames, when the caller knows it (a pattern
+    // rendered from a tracker project does); 0 leaves it to the engine to work out.
+    bool importSample(const char* path, int track, bool wholeBars, uint32_t bar = 0);
     // How long a sample of `frames` would come out as a loop on `track`, by the same rules.
     uint32_t importLength(uint32_t frames, int track, bool wholeBars) const;
     // Immediate.

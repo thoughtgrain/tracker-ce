@@ -733,7 +733,7 @@ uint32_t Project::importLength(uint32_t frames, int track, bool wholeBars) const
     return frames > kMaxFrames ? kMaxFrames : frames;
 }
 
-bool Project::importSample(const char* path, int track, bool wholeBars)
+bool Project::importSample(const char* path, int track, bool wholeBars, uint32_t bar)
 {
     if (busy() || !cardPresent() || track < 0 || track >= kTracks)
         return false;
@@ -773,7 +773,7 @@ bool Project::importSample(const char* path, int track, bool wholeBars)
     cursor_ = 0;
     doneFrames_ = 0;
     allFrames_ = total_;
-    loadedBar_ = 0;
+    loadedBar_ = bar;
     pending_ = kNoChunk;
     if (engine.track(track).state.load() == TrackState::kEmpty)
     {

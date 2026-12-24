@@ -10,6 +10,8 @@
 #           holes anywhere.
 # samples.txt browses the card, auditions a WAV and loads two in different formats into
 #           loops: the project saved afterwards has to hold them at the right lengths.
+# import.txt imports a tracker project: the loops rendered from it have to be on the card at
+#           their bar lengths.
 # locks.txt sets step locks, a scene and a song, saves, clears, loads and saves again: the settings
 #           file has to hold them, and come out the same the second time.
 set -euo pipefail
@@ -133,5 +135,26 @@ print('%s locks: %d step locks and %d scene in the project, %s after a load' % (
     'ok  ' if ok else 'FAIL', sum(l.startswith('s ') for l in lines), sum(l.startswith('c ') for l in lines),
     'identical' if first == again else 'DIFFERENT'))
 sys.exit(1 if failed else 0)
+PY
+# import.txt opens a tracker project (written the way the Tracker saves one), routes four of its
+#           tracks to the loops and imports: the rendered WAVs have to be on the card, two
+#           bars and one bar long at the project's 128 bpm.
+mkdir -p "$out/import-card/Firmware" "$out/import-card/Projects/Night bus" "$out/import/card"
+echo placeholder > "$out/import-card/Firmware/Example_firmware.ptf"
+python3 "$here/make_tracker_project.py" "$out/import-card/Projects/Night bus"
+"$sim" --make-card "$out/import.img" --from "$out/import-card" --size 64 >/dev/null
+"$sim" --card "$out/import.img" --headless --script "$here/import.txt" --out "$out/import"
+"$sim" --extract-card "$out/import.img" --to "$out/import/card" >/dev/null
+python3 - "$out/import/card/Looper/Import" <<'PY'
+import os, sys
+want = {'P01 T1.wav': 2, 'P01 T3.wav': 2, 'P02 T5.wav': 1}
+bar = 44100 * 240 / 128
+ok = True
+for name, bars in want.items():
+    path = os.path.join(sys.argv[1], name)
+    frames = (os.path.getsize(path) - 44) / 4 if os.path.exists(path) else 0
+    ok = ok and abs(frames - bars * bar) < 2
+print('%s import: %d rendered loops on the card at their bar lengths' % ('ok  ' if ok else 'FAIL', len(want)))
+sys.exit(0 if ok else 1)
 PY
 echo "looper simulator tests passed"

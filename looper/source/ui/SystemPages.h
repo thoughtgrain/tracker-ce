@@ -12,6 +12,8 @@ class FilePage final : public Page
 {
   public:
     void init(Project* project) { project_ = project; }
+    // A clean project: what the New key does once it has been confirmed.
+    static void newProject(Ui&);
     const char* title() const override { return "Projects"; }
     void enter(Ui&) override;
     bool key(Ui&, int index, bool down) override;
