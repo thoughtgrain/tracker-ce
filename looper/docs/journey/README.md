@@ -112,7 +112,7 @@ With the Effect column selected, holding **Shift** shows the pad legend: that ef
 ![Preset legend](24-legend-presets.png)
 ![A preset picked](25-preset-picked.png)
 
-I dialled something in, saved it as GRIT, and it shows up in the legend from then on. It lives in `/Looper/presets.txt`, so it's there in every project.
+I dialled something in, saved it as GRIT, and it shows up in the legend from then on. It lives in `/Loopsie/presets.txt`, so it's there in every project.
 
 ![Naming a preset](26-user-preset-name.png)
 ![Saved](27-user-preset-saved.png)
@@ -226,7 +226,7 @@ How it behaves, and why: the scene still starts on the bar line, and anything th
 
 This was the other thing you guessed might be missing, and it was. There was no way to keep a performance without a cable to another recorder.
 
-**Shift + Rec** now records the output to `/Looper/Recordings`, named after the project. The top bar shows a red REC and the time while it runs.
+**Shift + Rec** now records the output to `/Loopsie/Recordings`, named after the project. The top bar shows a red REC and the time while it runs.
 
 ![Recording starts](65-output-recording.png)
 ![Song playing, recording](66-song-playing.png)
@@ -313,7 +313,7 @@ Looper/presets.txt
 
 | # | Gap | What happened |
 | :--- | :--- | :--- |
-| 1 | No way to record the output | **Added.** Shift + Rec writes a WAV to `/Looper/Recordings`, named after the project |
+| 1 | No way to record the output | **Added.** Shift + Rec writes a WAV to `/Loopsie/Recordings`, named after the project |
 | 2 | The metronome was in the recording | **Fixed.** You hear the click; the file doesn't |
 | 3 | Scenes could only cut, not morph | **Added.** Morph: off / 1 / 2 / 4 / 8 bars, amounts glide, choices switch |
 | 4 | New kept the last project's effects, scenes and song | **Fixed.** New is a clean project |
@@ -327,7 +327,7 @@ Things I noticed and left alone, for you to judge:
 
 - **A bounce inherits the loop's effects.** I copied the chords into loop 4, cleared it, and bounced into it; the bounce then played through the copied Fold and Chorus. Clear keeps the effect chain on purpose (so you can re-record through it), but for a bounce it's probably not what anyone wants.
 - **The song has no names for scenes.** Rows read "Scene 1, Scene 2". With eight scenes that will get hard to follow.
-- **Recordings can't be listened to on the device.** There's no "play the last recording" key, and I didn't check whether the sample browser can reach `/Looper/Recordings`.
+- **Recordings can't be listened to on the device.** There's no "play the last recording" key, and I didn't check whether the sample browser can reach `/Loopsie/Recordings`.
 - **Morph doesn't glide the shared echo and reverb**, because scenes don't store them at all. Scenes are per-loop settings only.
 - **The radio, USB and MIDI** weren't exercised, for the reason at the top.
 

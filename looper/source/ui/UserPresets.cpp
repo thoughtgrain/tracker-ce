@@ -10,8 +10,8 @@ namespace looper
 {
 namespace
 {
-constexpr char kFolder[] = "/Looper";
-constexpr char kFile[] = "/Looper/presets.txt";
+constexpr char kFolder[] = "/Loopsie";
+constexpr char kFile[] = "/Loopsie/presets.txt";
 // One preset at most is 11 lines of under 16 letters; the whole file is written a preset at
 // a time through this, so it never needs to be in memory at once. Aligned: the card driver
 // is much faster for it.

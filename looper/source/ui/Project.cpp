@@ -10,7 +10,7 @@ namespace looper
 {
 namespace
 {
-constexpr char kRoot[] = "/Looper";
+constexpr char kRoot[] = "/Loopsie";
 constexpr char kSettingsFile[] = "project.txt";
 
 void put32(uint8_t* at, uint32_t v)
@@ -142,6 +142,8 @@ int Project::percent() const
 //   c <scene> <flags> x4                a stored scene: each track's play and mute bits
 //   d <scene> <track> <value> ...       its knobs, in Param order
 //   e <scene> <track> <word> ...        its step locks, step by step, three lanes each
+//   h <scene> <track> <value> ...       its Perform punches, in PunchKind order, 0 = off
+//   k <column> <choice> <loops>         a Perform column: its effect and the loops it's on
 // Parameters, globals and step effects go by their number in Params.h, which is why those
 // enums only ever grow at the end. A line a build doesn't know is skipped, and a list that is
 // shorter than this build expects leaves the rest at their defaults, so files load both ways.
@@ -210,6 +212,9 @@ bool Project::writeSettings(int slot)
             }
         }
     }
+    if (ui_->performChoice != nullptr)
+        for (int c = 0; c < Ui::kPerformColumns; c++)
+            add("k %d %d %d\n", c, ui_->performChoice[c], ui_->performLoops[c]);
     for (int k = 0; k < kScenes; k++)
     {
         const Scene& scene = ui_->engine->scene(k);
@@ -236,6 +241,13 @@ bool Project::writeSettings(int slot)
             for (int i = 0; i < kSteps * kLanes; i++)
                 add(" %d", scene.steps[t][i / kLanes][i % kLanes].load());
             add("\n");
+            if (scene.punched.load() != 0)
+            {
+                add("h %d %d", k, t);
+                for (int p = 0; p < kPunchKindCount; p++)
+                    add(" %d", scene.punch[t][p].load());
+                add("\n");
+            }
         }
     }
 
@@ -287,6 +299,8 @@ bool Project::readSettings(int slot)
     memset(loadedBank_, 0, sizeof(loadedBank_));
     memset(loadedPattern_, 0, sizeof(loadedPattern_));
     bool scenePatterns[kScenes] = {}; // the file says which patterns the scene plays
+    // A file from before the Perform columns were kept has none: they go back to how they start.
+    ui_->resetPerformLayout();
     memset(loadedMods_, 0, sizeof(loadedMods_));
     bool sharedEcho = false; // the file has the shared echo's settings
     Engine& engine = *ui_->engine;
@@ -294,10 +308,13 @@ bool Project::readSettings(int slot)
     {
         Scene& scene = engine.scene(k);
         scene.used.store(0);
+        scene.punched.store(0);
         for (int t = 0; t < kTracks; t++)
         {
             scene.flags[t].store(0);
             scene.pattern[t].store(0);
+            for (int p = 0; p < kPunchKindCount; p++)
+                scene.punch[t][p].store(0);
             for (int p = 0; p < kParamCount; p++)
                 scene.params[t][p].store(kParams[p].def);
             for (int i = 0; i < kSteps * kLanes; i++)
@@ -372,6 +389,27 @@ bool Project::readSettings(int slot)
             for (int t = 0; t < kTracks; t++)
                 engine.scene((int)a).flags[t].store((uint8_t)(flags[t] & 3));
             engine.scene((int)a).used.store(1);
+        }
+        else if (line[0] == 'h' && scene && b >= 0 && b < kTracks)
+        {
+            // Having the line at all says the scene kept its punches, even if none was on.
+            engine.scene((int)a).punched.store(1);
+            for (int i = 0; i < kPunchKindCount; i++)
+            {
+                char* next = rest;
+                const long v = strtol(rest, &next, 10);
+                if (next == rest)
+                    break;
+                rest = next;
+                if (v >= 0 && v <= kPunchValues)
+                    engine.scene((int)a).punch[b][i].store((uint8_t)v);
+            }
+        }
+        else if (line[0] == 'k' && a >= 0 && a < Ui::kPerformColumns && b >= 0 &&
+                 b < kPunchKindCount * 2 && c >= 0 && c <= 0xF && ui_->performChoice != nullptr)
+        {
+            ui_->performChoice[a] = (uint8_t)b;
+            ui_->performLoops[a] = (uint8_t)c;
         }
         else if ((line[0] == 'd' || line[0] == 'e') && scene && b >= 0 && b < kTracks)
         {

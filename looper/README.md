@@ -43,7 +43,7 @@ The numbers on the System page are a glance. To tune this firmware I need the re
 
 - **Log** starts it; the key stays lit and reads **Stop log**. Then play Loopsie the way you would: record, turn devices on, hold Perform pads, go to other pages. It keeps logging wherever you are.
 - **Mark** (the fourth key, there while the log is on) puts a mark in the log. Press it when you hear a click or a dropout, so I can find the second it happened.
-- **Stop log** ends it. The file is `/Looper/Logs/log001.csv` on the card, the next free number each time; an old log is never written over.
+- **Stop log** ends it. The file is `/Loopsie/Logs/log001.csv` on the card, the next free number each time; an old log is never written over.
 
 Once a second it writes one row:
 
@@ -235,7 +235,7 @@ The shared echo and reverb have eight built-ins too, on the Space page: **Shift 
 
 I took the names off the page. They were a strip along the foot of every FX page, in the way of the knobs. **Hold Shift for a third of a second on any page and the screen becomes the pad grid**, four rows of twelve, with each pad's word where the pad is, its Shift function under it in amber, and the pad that's lit drawn white. A quick Shift + something never triggers it.
 
-Built-in presets are small tables in flash (`source/ui/FxPresets.h`). Yours are in `/Looper/presets.txt` on the card, a line a preset (`u effect slot name`) and a line a knob (`v effect slot knob value`), so they can be copied between cards or edited over USB. The file is read once at start and rewritten whole when a preset changes, always from the main loop.
+Built-in presets are small tables in flash (`source/ui/FxPresets.h`). Yours are in `/Loopsie/presets.txt` on the card, a line a preset (`u effect slot name`) and a line a knob (`v effect slot knob value`), so they can be copied between cards or edited over USB. The file is read once at start and rewritten whole when a preset changes, always from the main loop.
 
 ### Templates: all four loops at once
 
@@ -398,14 +398,15 @@ Everything above is about setting a loop up. **Perform** is for playing them, an
 | Level | Cut (silence, with the echo and reverb left ringing), then up to 100. 80 is as recorded |
 | Pan | Hard left to hard right |
 
-The columns start as Repeat, Reverse, Pitch −, Pitch +, Filter, Filter lo, Echo, Echo hold, Space +, Grain +, Mod + and Level −. Which effect a column has and which loops it's on aren't saved yet; they reset with the power.
+The columns start as Repeat, Reverse, Pitch −, Pitch +, Filter, Filter lo, Echo, Echo hold, Space +, Grain +, Mod + and Level −. Which effect a column has and which loops it's on are saved in the project, and New puts them back to this.
 
 I tried this page as rows first (an effect per row, eight values each, the left four pads choosing loops). Columns won: twelve effects at once beats four, and four values of each is enough when the other four are a column away.
 
 - **Let go and the loop is where it would have been.** The bar clock never stops, so a stutter held for three beats drops you back in on the fourth. That's the same rule the step locks follow.
 - A loop can have one value of each effect at a time. If two columns carry the same effect (Pitch − and Pitch +, say) and both reach a loop, the one you touched last wins.
 - Different effects stack: Rev in one column and −12 in another is a slowed-down backwards loop, Cut on two loops with Regen on a third is a breakdown.
-- Punches sit on top of the knobs and the step locks, and they're never saved: not in a project, not in a scene. They're the performance, not the arrangement.
+- Punches sit on top of the knobs and the step locks. **A scene keeps the ones that are on when you store it**, loop by loop, and launching the scene puts them back on the bar line with everything else: store one scene with loop 1 reversed and the echo held on loop 2, another with nothing on, and move between them. A pad under a finger at that moment counts, since it's what you were hearing. They switch, they don't glide, so Morph doesn't apply to them. A scene from a project saved before this has no punches of its own and leaves whatever is on alone.
+- When a scene brings punches, the Perform page shows them as pads left on. If you've since pointed a column away from a loop or changed its effect, a punch that no column can show is let go the next time the page is used, so nothing stays on without a pad to turn it off.
 - **They all work on a live track too.** A live track keeps the last bar of its input in a rolling store, written over as the sound goes on, so Repeat stutters what you just played, a low Pitch drags it, Grain scatters it. Rev and a raised Pitch read ahead of the input, which on a ring means the bar before: you get the last bar backwards, or sped up.
 - Record, Play, Mute and Undo aren't on the pads on this page (all twelve columns are effects here). The Rec and Play buttons still work, and Pattern is one press away.
 
@@ -449,9 +450,13 @@ The radio did not tune at all before this: the tuner's driver needs a region bef
 
 What I haven't done: station names (RDS), and a level for the radio separate from the line input's.
 
+### The folder on the card
+
+Everything Loopsie keeps is in `/Loopsie` on the card: projects, recordings, presets, logs and the settings file. It was `/Looper` before the firmware had its name. The first time this build starts it renames an existing `/Looper` to `/Loopsie`, so nothing is left behind. If both folders are already there it leaves them as they are and uses `/Loopsie`.
+
 ### This Tracker's settings
 
-Some settings belong to the Tracker and the room, not to a song: the input source, the radio's region and station, input level, monitoring, click level, latency, the MIDI settings, when Rec waits for sound, and how loops are drawn. They're kept in `/Looper/settings.txt`, written two seconds after one of them stops changing, and read at power-on. A project doesn't change them when it loads, and New leaves them alone. (Before, they were saved in each project, so they came back at their defaults at every power-on until a project was loaded.)
+Some settings belong to the Tracker and the room, not to a song: the input source, the radio's region and station, input level, monitoring, click level, latency, the MIDI settings, when Rec waits for sound, and how loops are drawn. They're kept in `/Loopsie/settings.txt`, written two seconds after one of them stops changing, and read at power-on. A project doesn't change them when it loads, and New leaves them alone. (Before, they were saved in each project, so they came back at their defaults at every power-on until a project was loaded.)
 
 While adding it I found Loopsie never set that switch at all, and relied on where the platform's start-up left it. It now selects the jack explicitly at start-up.
 
@@ -511,7 +516,7 @@ The engine treats the trimmed region as a window: it already fades the edges of 
 
 **File** twice is **Import**. It lists the tracker projects in `/Projects` on the card. Open one and there's a row for each loop: a **pattern** and one of that pattern's **sample tracks**. The encoder changes whichever of the two is framed (keys 1 and 2, or left/right), up/down or **Next loop** moves between loops, **Off** leaves a loop out and **Auto** gives every loop a track of the pattern under the cursor. The strip underneath shows that pattern's eight tracks with how many notes each has; tracks with only MIDI notes, or none, can't be picked.
 
-**Import**, pressed twice, starts a new looper project at the tracker project's tempo, renders each chosen track to a WAV in `/Looper/Import`, loads it into its loop and goes back to Loops. A 32-step pattern comes in as two bars, a 16-step one as one; a length that isn't whole bars comes in at its own length. After that they're ordinary loops, and nothing of the tracker project stays in memory.
+**Import**, pressed twice, starts a new looper project at the tracker project's tempo, renders each chosen track to a WAV in `/Loopsie/Import`, loads it into its loop and goes back to Loops. A 32-step pattern comes in as two bars, a 16-step one as one; a length that isn't whole bars comes in at its own length. After that they're ordinary loops, and nothing of the tracker project stays in memory.
 
 How it works, and why it's built this way: Loopsie doesn't run the tracker's engine. That's a real-time audio graph tied to the whole tracker firmware, and it wouldn't fit beside Loopsie on the original Tracker. What a loop needs is one pass over a track's steps with no deadline, so `source/import/TrackerRender` reads the tracker's own files (`project.mt`, the `.mtp` patterns, `.pti` instruments, and the older `.mti` with a WAV beside it) and plays them the way the tracker's code does: a track is one voice, a note cuts the one before, and the pattern is run through once before the pass that's kept, so a note still ringing at the end of the pattern is ringing at the start of the loop.
 
@@ -601,7 +606,7 @@ That's how four loops become a song: the verse is one scene, the breakdown is th
 
 The Tracker has 16 MB of loop memory: about 83 seconds of stereo shared by four tracks and their undo. That's fine for bar loops and nowhere near enough for long takes, so loops can be longer than memory:
 
-- The engine keeps a loop as a table of 0.37 s chunks. A pager in the main loop keeps the chunks near each tape head in memory and moves the rest to a working file per track on the card (`/Looper/live/`). It reads ahead of the head in whichever direction it's moving.
+- The engine keeps a loop as a table of 0.37 s chunks. A pager in the main loop keeps the chunks near each tape head in memory and moves the rest to a working file per track on the card (`/Loopsie/live/`). It reads ahead of the head in whichever direction it's moving.
 - Nothing touches the card until memory runs low. Short loops behave exactly as they would without it.
 - A chunk only leaves memory when the card holds an identical copy, and the audio side refuses to let go of anything under a head. An overdub pass longer than memory carries on without undo rather than stopping.
 - The longest loop is 6 min 20 s per track (the size of the chunk table).
@@ -610,7 +615,7 @@ What it costs: a jump (pad strip, slice) to audio that's on the card plays a sho
 
 ## Recording the output: Shift + Rec
 
-Shift + Rec records everything that comes out of the Tracker (the loops, their effects, the echo and reverb, the input if Monitor is on, but not the metronome, which stays in your ears and out of the file) to a stereo 16-bit WAV in `/Looper/Recordings`. The file is named after the project and numbered: `DUSK 01.wav`, `DUSK 02.wav`; a project with no name gives `Take 01.wav`. While it runs, the top bar shows a red **REC** and the time. Shift + Rec again stops it and says where it went. It also stops by itself before the card is handed to USB and before power-off, so the file is always closed properly.
+Shift + Rec records everything that comes out of the Tracker (the loops, their effects, the echo and reverb, the input if Monitor is on, but not the metronome, which stays in your ears and out of the file) to a stereo 16-bit WAV in `/Loopsie/Recordings`. The file is named after the project and numbered: `DUSK 01.wav`, `DUSK 02.wav`; a project with no name gives `Take 01.wav`. While it runs, the top bar shows a red **REC** and the time. Shift + Rec again stops it and says where it went. It also stops by itself before the card is handed to USB and before power-off, so the file is always closed properly.
 
 How it works, and why: the audio interrupt may not touch the card, so the engine copies each finished block into a ring (65,536 frames, about a second and a half) and the main loop empties the ring into the file between its other jobs. If the card stalls for longer than the ring holds, blocks are dropped and counted rather than overwritten, and the message at the end says so. The WAV header is written with a length of zero and patched when the take is closed.
 
@@ -618,7 +623,7 @@ What it costs: the ring is 256 KB taken from loop memory, about a second and a h
 
 ## Projects
 
-A project is a folder on the card, `/Looper/01` … `/Looper/32`: one stereo 16-bit WAV per track and a `project.txt` with every knob, pattern and scene. (In the file, `s` lines are the playing pattern's steps, `q` lines the other patterns', `r` which pattern a loop is on and `f` which patterns a scene names. A file without them loads as it always did.) The WAVs are ordinary files: they open in a DAW and load as samples in the tracker firmware. Saving and loading run in slices while the loops keep playing.
+A project is a folder on the card, `/Loopsie/01` … `/Loopsie/32`: one stereo 16-bit WAV per track and a `project.txt` with every knob, pattern and scene. (In the file, `s` lines are the playing pattern's steps, `q` lines the other patterns', `r` which pattern a loop is on and `f` which patterns a scene names. A file without them loads as it always did.) The WAVs are ordinary files: they open in a DAW and load as samples in the tracker firmware. Saving and loading run in slices while the loops keep playing.
 
 ## Samples: S.Load
 

@@ -44,19 +44,19 @@ bool LoadLog::start(Ui& ui)
         ui.say("No SD card to log to");
         return false;
     }
-    fs->mkdir(0, "/Looper");
-    fs->mkdir(0, "/Looper/Logs");
+    fs->mkdir(0, "/Loopsie");
+    fs->mkdir(0, "/Loopsie/Logs");
     // The first number not on the card: a log never writes over an older one.
     int number = 1;
     for (; number < 1000; number++)
     {
-        snprintf(name_, sizeof(name_), "/Looper/Logs/log%03d.csv", number);
+        snprintf(name_, sizeof(name_), "/Loopsie/Logs/log%03d.csv", number);
         if (!fs->exists(name_))
             break;
     }
     if (number == 1000)
     {
-        ui.say("/Looper/Logs is full: delete some logs");
+        ui.say("/Loopsie/Logs is full: delete some logs");
         return false;
     }
 

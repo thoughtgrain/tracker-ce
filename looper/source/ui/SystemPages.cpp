@@ -69,6 +69,7 @@ void FilePage::newProject(Ui& ui)
         ui.loopName[t][0] = 0;
     memset(ui.song, 0, sizeof(ui.song));
     memset(ui.songBars, 0, sizeof(ui.songBars));
+    ui.resetPerformLayout();
 }
 
 bool FilePage::key(Ui& ui, int index, bool down)
@@ -179,7 +180,7 @@ void FilePage::draw(Ui& ui)
         g.colour(colour::kText);
         g.text(kFontLight17, 400, 200, "No SD card", kCentre);
         g.colour(colour::kMid);
-        g.text(kFontRegular14, 400, 236, "Projects live in /Looper on the card", kCentre);
+        g.text(kFontRegular14, 400, 236, "Projects live in /Loopsie on the card", kCentre);
         return;
     }
     for (int s = 0; s < Project::kSlots; s++)
@@ -416,7 +417,7 @@ bool SystemPage::key(Ui& ui, int index, bool down)
 // few seconds; the loops keep playing, which is the load the number should be measured under.
 void SystemPage::testCard(Ui& ui)
 {
-    constexpr char kFile[] = "/Looper/cardtest.tmp";
+    constexpr char kFile[] = "/Loopsie/cardtest.tmp";
     constexpr uint32_t kBlocks = 128; // 2 MB
     FileSystem* fs = ui.platform->getFileSystem();
     Timer* timer = ui.platform->getTimer();
@@ -427,7 +428,7 @@ void SystemPage::testCard(Ui& ui)
         ui.say("No SD card");
         return;
     }
-    fs->mkdir(0, "/Looper");
+    fs->mkdir(0, "/Loopsie");
     if (fs->exists(kFile))
         fs->remove(kFile);
     for (uint32_t i = 0; i < kTestBlock; i++)

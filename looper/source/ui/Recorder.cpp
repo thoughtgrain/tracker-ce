@@ -9,7 +9,7 @@ namespace looper
 {
 namespace
 {
-constexpr const char* kFolder = "/Looper/Recordings";
+constexpr const char* kFolder = "/Loopsie/Recordings";
 // A WAV file's size is 32 bits. This is about six hours, and stops short of the edge.
 constexpr uint32_t kMostFrames = 0x3F000000u;
 void put32(uint8_t* at, uint32_t value)
@@ -57,7 +57,7 @@ void Recorder::toggle()
         ui_->say("No SD card to record to");
         return;
     }
-    fs_->mkdir(0, "/Looper");
+    fs_->mkdir(0, "/Loopsie");
     fs_->mkdir(0, kFolder);
     // Named after the project when it has a name, and numbered: the first number free.
     char path[64];

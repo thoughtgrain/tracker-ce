@@ -1,6 +1,6 @@
 // Projects on the SD card, and anything else that moves a whole loop around.
 //
-// A project is a folder, /Looper/NN/, with one stereo 16-bit WAV per track that has a loop
+// A project is a folder, /Loopsie/NN/, with one stereo 16-bit WAV per track that has a loop
 // and a small text file for the settings. The WAVs are ordinary files: they open in a DAW
 // and load as samples in the tracker firmware.
 //

@@ -92,6 +92,14 @@ class PerformPage final : public Page
 {
   public:
     const char* title() const override { return "Perform"; }
+    // Hands the Ui the columns' effects and loops, so a project can save and load them.
+    void share(Ui& ui)
+    {
+        for (int c = 0; c < kColumns; c++)
+            ui.performDefault[c] = choice_[c];
+        ui.performChoice = choice_;
+        ui.performLoops = loops_;
+    }
     void leave(Ui&) override;
     bool key(Ui&, int index, bool down) override;
     bool button(Ui&, Button, bool down) override;
@@ -113,6 +121,7 @@ class PerformPage final : public Page
         return held_[column] != 0 ? held_[column] : latched_[column];
     }
     void sync(Ui&);
+    void adopt(Ui&);
     void setChoice(Ui&, int column, int choice);
     void letGo(Ui&, bool latchedToo);
 
@@ -129,6 +138,7 @@ class PerformPage final : public Page
     uint32_t clock_ = 0;
     bool latch_ = false; // pads stay on until pressed again, as on the Tracker
     uint8_t sent_[kTracks][kPunchKindCount] = {};
+    uint32_t seen_ = 0; // the punch and layout serials last taken in (adopt)
 };
 
 } // namespace looper

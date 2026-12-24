@@ -95,6 +95,26 @@ struct Ui
     // A scene was launched by hand (a pad, a MIDI program change): the song gives way.
     volatile bool sceneByHand = false;
     UserPresets* userPresets = nullptr;
+    // The Perform page's layout, for the project file: which effect each of its twelve columns
+    // has (a PunchKind and which half of its values, as kind * 2 + half) and the loops it is
+    // pointed at (a bit a loop). They are the page's own; whoever changes them from outside
+    // adds one to performSerial so the page looks again.
+    static constexpr int kPerformColumns = 12;
+    uint8_t* performChoice = nullptr;
+    uint8_t* performLoops = nullptr;
+    uint8_t performDefault[kPerformColumns] = {};
+    uint32_t performSerial = 0;
+    void resetPerformLayout()
+    {
+        if (performChoice == nullptr || performLoops == nullptr)
+            return;
+        for (int c = 0; c < kPerformColumns; c++)
+        {
+            performChoice[c] = performDefault[c];
+            performLoops[c] = 0xF;
+        }
+        performSerial++;
+    }
     bool shift = false;
     uint32_t shiftMs = 0; // when Shift went down
     uint32_t nowMs = 0;

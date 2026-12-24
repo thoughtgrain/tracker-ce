@@ -25,6 +25,18 @@ press s1
 press note
 press pad11
 press s8
+# A Perform punch left on (Pitch -7) in a column taken off loop 2, for the scene and the
+# project to keep.
+press perform
+wait 150
+hold shift
+wait 100
+press pad14
+wait 100
+release shift
+wait 100
+press s2
+wait 150
 press song
 press s1
 press s1

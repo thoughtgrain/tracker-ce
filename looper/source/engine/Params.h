@@ -618,8 +618,9 @@ constexpr uint16_t fxWord(StepFx type, int value)
 // -- punches ----------------------------------------------------------------------------------
 // What a hand does to a loop from the Perform page: an effect, at one of eight values, for as
 // long as it's on (Engine::kSetPunch). A loop can have one value of each effect at a time.
-// Punches sit on top of the knobs and the step locks and are never stored, so this order is
-// free to change.
+// Punches sit on top of the knobs and the step locks. A scene stores the ones that are on and
+// a project stores which effect each Perform column has, both by these numbers, so this enum
+// only grows at the end, and an effect's eight values keep their order.
 enum PunchKind : uint8_t
 {
     kPunchRepeat, // the step under the head is kept and part of it repeats; or steps reversed

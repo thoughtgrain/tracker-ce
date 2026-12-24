@@ -2,7 +2,7 @@
 //
 // The System page's numbers are a glance. This is the record: once a second, the audio load,
 // the memory, and what every loop was using at that moment, so a reading can be traced back to
-// what caused it. It's a plain CSV in /Looper/Logs, made to be read by whoever is tuning the
+// what caused it. It's a plain CSV in /Loopsie/Logs, made to be read by whoever is tuning the
 // firmware, on a computer, afterwards.
 #ifndef LOOPER_LOAD_LOG_H_
 #define LOOPER_LOAD_LOG_H_
@@ -33,7 +33,7 @@ class LoadLog
     void update(Ui&, const Pager* pager, const char* page);
 
   private:
-    static constexpr int kFolderLength = 13; // "/Looper/Logs/"
+    static constexpr int kFolderLength = 13; // "/Loopsie/Logs/"
     // Rows wait here and go to the card ten at a time: one short write every ten seconds, so
     // the log itself stays out of the measurements. `cardMs` in each row says what the last
     // write cost, for when a long loop is streaming from the same card.

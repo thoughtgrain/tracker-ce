@@ -16,7 +16,7 @@ struct UserPreset
     uint8_t param[kKnobs], value[kKnobs];
 };
 
-// /Looper/presets.txt, read once at start and written whole whenever a preset changes. It's
+// /Loopsie/presets.txt, read once at start and written whole whenever a preset changes. It's
 // a line a preset and a line a knob, so it can be edited or shared as text:
 //   u <effect> <slot> <name>
 //   v <effect> <slot> <knob> <value>

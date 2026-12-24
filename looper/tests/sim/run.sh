@@ -83,7 +83,7 @@ def sounding(path, least_seconds):
 
 sounding(out + '/tour/mix.wav', 2.9)
 holes(out + '/long/long-play.wav', 41)             # the long loop, played from memory and card
-holes(out + '/long/card/Looper/05/track1.wav', 39)  # the project file a save wrote
+holes(out + '/long/card/Loopsie/05/track1.wav', 39)  # the project file a save wrote
 holes(out + '/long/long-loaded.wav', 41)           # the same loop after clear and load
 
 # The sample browser. Each sample is loud for the first half of every second and quiet for
@@ -108,14 +108,14 @@ def heard(path):
     failed = failed or not ok
     print('%s %s: %s' % ('ok  ' if ok else 'FAIL', path[len(out) + 1:], 'sound' if ok else 'silent'))
 
-loaded(out + '/samples/card/Looper/06/track1.wav', 132300, 3)
-loaded(out + '/samples/card/Looper/06/track2.wav', 132300, 2)
+loaded(out + '/samples/card/Loopsie/06/track1.wav', 132300, 3)
+loaded(out + '/samples/card/Loopsie/06/track2.wav', 132300, 2)
 heard(out + '/samples/samples-preview.wav')
 heard(out + '/samples/samples-mix.wav')
 
 # The load log the tour switched on: a header, then rows that all have the header's columns,
 # one of them after the mark, and loops showing as playing.
-log = [l for l in open(out + '/tour/card/Looper/Logs/log001.csv').read().split('\n') if l and not l.startswith('#')]
+log = [l for l in open(out + '/tour/card/Loopsie/Logs/log001.csv').read().split('\n') if l and not l.startswith('#')]
 names, rows = log[0].split(','), [l.split(',') for l in log[1:]]
 ok = len(rows) >= 5 and all(len(r) == len(names) for r in rows) and rows[-1][names.index('marks')] == '1' \
     and any(r[names.index('t1_state')] == 'P' for r in rows) and all(int(r[names.index('blocks')]) > 300 for r in rows[1:])
@@ -123,11 +123,14 @@ failed = failed or not ok
 print('%s load log: %d columns, %d rows' % ('ok  ' if ok else 'FAIL', len(names), len(rows)))
 
 # The project written before the clear and the one written after the load.
-first = open(out + '/locks/card/Looper/03/project.txt').read()
-again = open(out + '/locks/card/Looper/04/project.txt').read()
+first = open(out + '/locks/card/Loopsie/03/project.txt').read()
+again = open(out + '/locks/card/Loopsie/04/project.txt').read()
 # +7 on step 3, Reverse on 5, Level 0 on 8, and modulator 1 on loop 1's Cutoff by 30
 # and a song of scene 1 for 4 bars, then for 2
 wanted = ['s 0 2 0 32', 's 0 4 1 256', 's 0 7 2 2048', 'm 0 0 8 30', 'o 0 1 4', 'o 1 1 2']
+# and Perform: column 3 is Pitch - on loops 1, 3 and 4, and scene 1 holds its -7 on those loops
+wanted += ['k 2 2 13', 'h 0 0 0 2 0 0 0 0 0 0 0 0 0 0', 'h 0 1 0 0 0 0 0 0 0 0 0 0 0 0',
+           'h 0 2 0 2 0 0 0 0 0 0 0 0 0 0']
 lines = first.split('\n')
 ok = all(w in lines for w in wanted) and any(l.startswith('c 0 ') for l in lines) and first == again
 failed = failed or not ok
@@ -145,7 +148,7 @@ python3 "$here/make_tracker_project.py" "$out/import-card/Projects/Night bus"
 "$sim" --make-card "$out/import.img" --from "$out/import-card" --size 64 >/dev/null
 "$sim" --card "$out/import.img" --headless --script "$here/import.txt" --out "$out/import"
 "$sim" --extract-card "$out/import.img" --to "$out/import/card" >/dev/null
-python3 - "$out/import/card/Looper/Import" <<'PY'
+python3 - "$out/import/card/Loopsie/Import" <<'PY'
 import os, sys
 want = {'P01 T1.wav': 2, 'P01 T3.wav': 2, 'P02 T5.wav': 1}
 bar = 44100 * 240 / 128

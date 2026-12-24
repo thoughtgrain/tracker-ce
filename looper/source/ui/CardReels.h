@@ -1,4 +1,4 @@
-// The pager's store on the SD card: one raw file per track in /Looper/live, opened once and
+// The pager's store on the SD card: one raw file per track in /Loopsie/live, opened once and
 // kept open. They're working files, not projects: wiped at start-up and when a track clears.
 #ifndef LOOPER_CARD_REELS_H_
 #define LOOPER_CARD_REELS_H_

@@ -10,7 +10,7 @@ namespace
 {
 void path(char* out, int size, int track)
 {
-    snprintf(out, size, "/Looper/live/track%d.raw", track + 1);
+    snprintf(out, size, "/Loopsie/live/track%d.raw", track + 1);
 }
 } // namespace
 
@@ -19,8 +19,8 @@ bool CardReels::init(FileSystem* fs)
     fs_ = fs;
     if (!fs->isSdCardInserted())
         return false;
-    fs->mkdir(0, "/Looper");
-    fs->mkdir(0, "/Looper/live");
+    fs->mkdir(0, "/Loopsie");
+    fs->mkdir(0, "/Loopsie/live");
     for (int t = 0; t < kTracks; t++)
         discard(t);
     return true;

@@ -15,7 +15,7 @@ namespace
 {
 constexpr int kBodyTop = 32;
 constexpr char kProjects[] = "/Projects";
-constexpr char kOut[] = "/Looper/Import";
+constexpr char kOut[] = "/Loopsie/Import";
 
 void copyLabel(char dest[14], const char* text)
 {
@@ -345,7 +345,7 @@ void ImportPage::start(Ui& ui)
     ui.setGlobal(kTempo, bpm);
     strncpy(ui.projectName, render_.projectName(), sizeof(ui.projectName) - 1);
     ui.projectName[sizeof(ui.projectName) - 1] = 0;
-    fs_->mkdir(0, "/Looper");
+    fs_->mkdir(0, "/Loopsie");
     fs_->mkdir(0, kOut);
     state_ = kWork;
     workRow_ = -1;
