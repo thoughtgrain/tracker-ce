@@ -221,17 +221,26 @@ bool HomePage::clearPressed(Ui& ui, int track, bool all)
             ui.engine->post(Engine::kClear, (uint8_t)track);
             ui.loopName[track][0] = 0;
         }
-        ui.say(all ? "All loops cleared" : "Loop cleared");
+        ui.say(all ? "All loops cleared" : "Loop cleared. Clear again resets its effects");
         return true;
     }
-    if (!all && ui.engine->track(track).state.load() == TrackState::kEmpty)
+    // Clear on a loop that's already empty goes one further: the effects, knobs, modulators
+    // and patterns it still has go back to how they start, so the next take or bounce into
+    // it is clean. Armed the same way, with its own number so it can't follow from a clear.
+    const bool empty = !all && ui.engine->track(track).state.load() == TrackState::kEmpty;
+    if (empty && clearArmed_ == kTracks + 1 + track && ui.nowMs - clearArmedMs_ < 2000)
     {
-        ui.say("Nothing to clear");
+        clearArmed_ = -1;
+        ui.engine->post(Engine::kResetLoop, (uint8_t)track);
+        ui.loopName[track][0] = 0;
+        ui.say("Loop reset: effects, knobs, modulators and patterns");
         return true;
     }
-    clearArmed_ = want;
+    clearArmed_ = empty ? kTracks + 1 + track : want;
     clearArmedMs_ = ui.nowMs;
-    ui.say(all ? "Press again to clear ALL loops" : "Press again to clear this loop");
+    ui.say(all ? "Press again to clear ALL loops"
+               : (empty ? "Empty. Press again to reset its effects and knobs"
+                        : "Press again to clear this loop"));
     return true;
 }
 
@@ -691,7 +700,10 @@ void HomePage::labels(Ui& ui, char text[8][14], bool lit[8])
     copyLabel(text[2], "Mute");
     lit[2] = view.muted.load();
     copyLabel(text[3], view.undo.load() == 2 ? "Redo" : "Undo");
-    copyLabel(text[4], clearArmed_ == ui.track && ui.nowMs - clearArmedMs_ < 2000 ? "Sure?" : "Clear");
+    const bool armedNow = (clearArmed_ == ui.track || clearArmed_ == kTracks + 1 + ui.track) &&
+                          ui.nowMs - clearArmedMs_ < 2000;
+    copyLabel(text[4],
+              armedNow ? "Sure?" : (view.state.load() == TrackState::kEmpty ? "Reset" : "Clear"));
     const unsigned tempo = ui.engine->view().tempoTenths.load();
     snprintf(text[5], 14, "%u.%u bpm", tempo / 10, tempo % 10);
     lit[5] = tempoFocus_;

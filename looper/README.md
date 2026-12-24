@@ -95,7 +95,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Left / Right | On an FX page: the other effect slot. On the Tape, Motion and Mix pages: the next of those three |
 | Rec | Record / overdub the selected track. Shift + Rec: record everything that comes out to a WAV on the card (see Recording the output) |
 | Play | Transport: stop everything, or start it all from bar 1. Shift + Play: metronome |
-| Delete | Clear the selected track (press twice). Shift + Delete: clear all. On Note, FX1 and FX2 it takes the lock off the step under the cursor, and on Scenes it empties the scene last touched |
+| Delete | Clear the selected track (press twice). On a track that's already empty, twice more resets its effects, knobs, modulators and patterns, so the next take or bounce into it is clean. Shift + Delete: clear all. On Note, FX1 and FX2 it takes the lock off the step under the cursor, and on Scenes it empties the scene last touched |
 | Copy | Duplicate the selected track into the next empty one, effects and all |
 | Pattern | Loops (home). Pressed again: the selected loop on its own (see One loop), and back |
 | S.Edit | The loop editor: where the loop starts and ends (see Loop points) |

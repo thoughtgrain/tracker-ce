@@ -139,6 +139,8 @@ class Engine
                    // (or, with Rec waits on, when the input is heard)
         kNewProject, // every loop cleared and every knob, modulator, lock and scene back to how it
                      // starts
+        kResetLoop,  // track: the same for one loop. Its knobs, effects, modulators and step
+                     // patterns go back to how they start. Scenes are left alone
     };
 
     // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
@@ -451,6 +453,7 @@ class Engine
     void click(float* left, float* right);
     int16_t* frameAt(const Tape& tape, uint32_t frame) const;
     void sampleAt(const Track& t, int64_t at, float& left, float& right) const;
+    void resetLoop(int index);
     void sampleCubic(const Track& t, int64_t at, float& left, float& right) const;
     void publish();
 
