@@ -336,6 +336,6 @@ Things I noticed and left alone, for you to judge:
 - Host tests: 344 engine checks pass, including patterns, Clouds and Soften.
 - The simulator suite passes.
 - The OG build links: flash 35.0 %, RAM 80.8 %.
-- Not run: anything on a real Tracker. Audio load with Clouds on the Mod send, and with a recording running, are the first things I'd look at there.
+- This walk was done in the simulator. Loopsie has since run on a real Tracker, but nothing on this page was measured there. Audio load with Clouds on the Mod send, and with a recording running, are the first things I'd look at there.
 
 Sections 8 to 10 and the scene cells were redone after the first walk, when Note became the pattern view, loops got eight patterns, Master became three pages and Clouds arrived. The other screenshots are from the first walk and a few show the top row of keys as it was before.
