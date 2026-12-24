@@ -60,6 +60,7 @@ const looperSidebar = {
         "looper/first-song/save",
       ],
     },
+    { label: "Import a tracker project", slug: "looper/import" },
     { label: "Every button", slug: "looper/buttons" },
   ],
 };

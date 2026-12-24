@@ -41,7 +41,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | Song | Scenes. Again: the Song page |
 | Perform | Punch-in effects on the pads |
 | Pattern | Loops, the home page. Again: the selected loop on its own |
-| File | Projects: save, load, new, name, templates, USB |
+| File | Projects: save, load, new, name, templates, USB. Again: **Import** a tracker project's patterns as loops |
 | Config | System: versions, memory, audio load, card test, flashing |
 
 ## Around the encoder
@@ -57,7 +57,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | Play | Stop everything, or start it all from bar 1. **Shift + Play**: metronome |
 | Copy | Duplicate the selected loop into the next empty one |
 | Insert | What Rec records into the selected loop: the input, the other loops, or both |
-| Delete | Clear the selected loop (press twice). **Shift + Delete**: clear all. On the step pages it clears a lock; on Scenes it empties the scene last touched |
+| Delete | Clear the selected loop (press twice). On an empty loop, twice more resets its effects, knobs, modulators and patterns. **Shift + Delete**: clear all. On the step pages it clears a lock; on Scenes it empties the scene last touched |
 
 ## Holding a screen key
 
