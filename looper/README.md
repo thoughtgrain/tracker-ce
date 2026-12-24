@@ -6,7 +6,7 @@ A four-track looper firmware for the original Polyend Tracker. It replaces the t
 
 It runs. In the host simulator I can record four loops, overdub, undo, run each one through its own effect chain, write notes and effects onto spots in a loop, switch scenes on the bar line, save a project, load it back, and record a loop longer than the Tracker's memory. The firmware image for the original Tracker builds and fits with lots of room.
 
-**It has not run on a real Tracker yet.** I don't have one on this side of the screen, so everything below is what I could prove without hardware:
+**It has run on a real original Tracker.** The list below is the other half: what's proved without hardware, by tests and the simulator, on every change:
 
 | Check | Result |
 | :--- | :--- |
