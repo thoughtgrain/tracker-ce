@@ -1,0 +1,68 @@
+---
+title: "Import a tracker project"
+description: "Turn the patterns of a project made on the Tracker into loops: pick a pattern and a sample track for each loop, and the looper renders them."
+---
+
+If I've already got a tune started in the regular Tracker firmware, I don't have to export stems to bring it over. The looper reads the project off the card, renders the tracks I pick, and loads them as loops.
+
+## Pick the project
+
+Press **File** twice. The first press is the looper's own projects; the second is **Import**, which lists the tracker projects in `/Projects` on the card.
+
+![The Import page listing the tracker projects on the card.](../../../assets/looper/150-import-list.png)
+
+Turn the encoder to one and press **Open**.
+
+## Say what goes where
+
+There's a row for each loop, and each row has two things: a **pattern** and one of that pattern's **sample tracks**.
+
+![The routing screen: four loops, each with a pattern and a track, and the pattern's eight tracks underneath.](../../../assets/looper/151-import-route.png)
+
+- The encoder changes whichever of the two is framed. **Pattern** and **Track** (keys 1 and 2) choose which, and so do left and right.
+- Up and down, or **Next loop**, move between loops.
+- **Off** leaves a loop out.
+- **Auto** puts every loop on the pattern under the cursor and gives each one a track.
+
+The strip along the bottom is the pattern under the cursor: its eight sample tracks and how many notes each has. A track that's empty, or only plays MIDI, can't be picked. A small "L2" on a track means loop 2 already has it.
+
+Loops don't have to share a pattern. Here loop 4 takes the bass from pattern 2 while the others take drums from pattern 1:
+
+![Loop 4 set to pattern 02, track 5.](../../../assets/looper/152-import-edited.png)
+
+## Import
+
+**Import**, pressed twice. It asks twice because it starts a **new looper project**: whatever was in the loops goes.
+
+Then, for each loop in turn, the looper renders the track to a WAV in `/Looper/Import`, loads it, and when the last one is in it goes back to Loops with everything playing.
+
+![Back on the Loops page: four loops named after the pattern and track they came from.](../../../assets/looper/153-import-loops.png)
+
+- The tempo is the tracker project's.
+- A 32-step pattern is two bars, a 16-step one is one bar. A length that isn't whole bars comes in at its own length.
+- Each loop is named for where it came from: "P01 T3" is pattern 1, track 3.
+
+From here they're ordinary loops. Nothing of the tracker project stays in memory, and the WAVs stay on the card if I want them again.
+
+## What comes across, and what doesn't
+
+The looper doesn't run the Tracker's engine. That's a real-time machine tied to the whole tracker firmware and it wouldn't fit beside the looper on the original Tracker. A loop only needs one pass over a track's steps, with no deadline, so the looper has its own renderer that reads the Tracker's files and plays them the way the Tracker's code does. One nice consequence: it runs the pattern through once before the pass it keeps, so a note still ringing at the end of the pattern is ringing at the start of the loop, the way it is when the Tracker comes round again.
+
+**Played:**
+
+- One-shot, forward, backward and ping-pong loops, slice and beat slice.
+- The instrument's tune, fine tune, volume, pan, volume envelope, filter, overdrive and bit depth.
+- Step volume and micro-move; note off, fade and cut.
+- These step effects: volume, pan, tune, fine tune, glide, slide, roll, chance, gate, position, slice, reverse, the three filters, overdrive and bit depth. Tempo, swing and break count from any track of the pattern.
+
+**Not played.** The looper says so when the import ends, rather than leaving it to be found by ear:
+
+- Wavetable and granular instruments.
+- Chords and arpeggios, and the random effects.
+- LFOs. An LFO on volume plays flat.
+- The delay and reverb sends. Use the looper's own Echo and Space.
+- The mixer's track volumes: levels are the instruments' own.
+
+:::caution
+This is new and I've only checked it against projects written by a test, built from the Tracker's file formats, not yet against a project saved on a real Tracker, and not on hardware. If a pattern comes in sounding wrong, that's a bug worth reporting with the project.
+:::
