@@ -203,8 +203,14 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
                 scene.params[i][p].store(kParams[p].def);
             for (int n = 0; n < kSteps * kLanes; n++)
                 scene.steps[i][n / kLanes][n % kLanes].store(0);
+            for (int k = 0; k < kPunchKindCount; k++)
+                scene.punch[i][k].store(0);
         }
+        scene.punched.store(0);
     }
+    for (TrackView& v : views_)
+        for (int k = 0; k < kPunchKindCount; k++)
+            v.punchAt[k].store(0);
 }
 
 bool Engine::post(Command command, uint8_t track, int32_t a, int32_t b)
@@ -471,11 +477,16 @@ void Engine::handle(const Message& m)
                   (uint8_t)((playing ? Scene::kPlaying : 0) | (t.muted ? Scene::kMuted : 0)));
                 for (int p = 0; p < kParamCount; p++)
                     scene.params[i][p].store(params_[i][p].load(std::memory_order_relaxed));
+                // What Perform has on is part of the scene: a pad under a finger counts, as it
+                // is what's being heard.
+                for (int k = 0; k < kPunchKindCount; k++)
+                    scene.punch[i][k].store(t.punch[k], std::memory_order_relaxed);
                 for (int n = 0; n < kSteps * kLanes; n++)
                     scene.steps[i][n / kLanes][n % kLanes].store(
                       steps_[i][n / kLanes][n % kLanes].load());
                 scene.pattern[i].store(pattern_[i]);
             }
+            scene.punched.store(1);
             scene.used.store(1);
             view_.scene.store((uint8_t)m.a);
         }
@@ -572,6 +583,7 @@ void Engine::handle(const Message& m)
             {
                 t.punch[m.a] = (uint8_t)m.b;
                 t.punched = (uint16_t)(m.b != 0 ? t.punched | 1 << m.a : t.punched & ~(1 << m.a));
+                views_[m.track].punchAt[m.a].store((uint8_t)m.b, std::memory_order_relaxed);
             }
             break;
         case kClear: clear(m.track); break;
@@ -1391,6 +1403,20 @@ void Engine::applyScene(int index)
         // was written on it since the scene was stored is heard, as in a tracker's song.
         patternNext_[i] = 0xFF;
         usePattern(i, scene.pattern[i].load() % kPatterns);
+        // The scene's punches go on with it, on the bar line like everything that's a choice.
+        // They are on or off, so there is nothing to glide during a morph.
+        if (scene.punched.load(std::memory_order_relaxed) != 0)
+        {
+            t.punched = 0;
+            for (int k = 0; k < kPunchKindCount; k++)
+            {
+                const uint8_t at = scene.punch[i][k].load(std::memory_order_relaxed);
+                t.punch[k] = at <= kPunchValues ? at : 0;
+                if (t.punch[k] != 0)
+                    t.punched = (uint16_t)(t.punched | 1 << k);
+                views_[i].punchAt[k].store(t.punch[k], std::memory_order_relaxed);
+            }
+        }
         const uint8_t flags = scene.flags[i].load();
         t.muted = (flags & Scene::kMuted) != 0;
         // Only loops change between playing and stopped; a take in progress is left alone.
@@ -1405,6 +1431,8 @@ void Engine::applyScene(int index)
             t.state = TrackState::kStopped;
         }
     }
+    if (scene.punched.load(std::memory_order_relaxed) != 0)
+        view_.punchSerial.fetch_add(1, std::memory_order_relaxed);
     view_.scene.store((uint8_t)index);
     view_.settingsSerial.fetch_add(1);
 }

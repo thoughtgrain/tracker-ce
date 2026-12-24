@@ -682,6 +682,43 @@ void testScenes()
     CHECK(e.param(0, kFilterCutoff) == 20 && e.track(0).muted.load());
     CHECK(e.step(0, 3, kLaneNote) == noteWord(-5));
 
+    // A scene keeps the Perform punches that were on when it was stored, and launching it
+    // puts them back on the bar line. One stored with none on takes them off.
+    rig.press(Engine::kSetPunch, 0, kPunchFilter, 3);
+    rig.press(Engine::kSetPunch, 1, kPunchRepeat, 5);
+    rig.press(Engine::kSceneStore, 0, 6);
+    rig.press(Engine::kSetPunch, 0, kPunchFilter, 0);
+    rig.press(Engine::kSetPunch, 1, kPunchRepeat, 0);
+    rig.press(Engine::kSceneStore, 0, 7);
+    rig.run(1);
+    CHECK(e.scene(6).punched.load() == 1 && e.scene(6).punch[0][kPunchFilter].load() == 3 &&
+          e.scene(6).punch[1][kPunchRepeat].load() == 5);
+    CHECK(e.track(0).punch.load() == 0 && e.track(0).punchAt[kPunchFilter].load() == 0);
+    const uint32_t punchSerial = e.view().punchSerial.load();
+    rig.press(Engine::kSceneLaunch, 0, 6);
+    rig.run(20); // mid-bar: not yet
+    CHECK(e.track(0).punch.load() == 0);
+    rig.run(800);
+    CHECK(e.track(0).punch.load() == (1 << kPunchFilter) &&
+          e.track(0).punchAt[kPunchFilter].load() == 3);
+    CHECK(e.track(1).punch.load() == (1 << kPunchRepeat) &&
+          e.track(1).punchAt[kPunchRepeat].load() == 5);
+    CHECK(e.view().punchSerial.load() != punchSerial);
+    rig.press(Engine::kSceneLaunch, 0, 7);
+    rig.run(801);
+    CHECK(e.track(0).punch.load() == 0 && e.track(1).punch.load() == 0 &&
+          e.track(1).punchAt[kPunchRepeat].load() == 0);
+    // A scene from before punches were kept (an old project's) leaves them as they are.
+    rig.press(Engine::kSetPunch, 0, kPunchFilter, 2);
+    rig.run(1);
+    rig.engine->scene(1).punched.store(0);
+    rig.press(Engine::kSceneLaunch, 0, 1);
+    rig.run(801);
+    CHECK(e.view().scene.load() == 1 && e.track(0).punchAt[kPunchFilter].load() == 2);
+    rig.press(Engine::kSetPunch, 0, kPunchFilter, 0);
+    rig.press(Engine::kMute, 0); // scene 2 muted the loop; the checks below start unmuted
+    rig.run(1);
+
     // A scene remembers which loops were playing; an empty slot launches nothing.
     rig.press(Engine::kPlayStop, 0);
     rig.press(Engine::kSceneStore, 0, 2);

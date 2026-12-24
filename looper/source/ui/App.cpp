@@ -98,6 +98,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     machine_.init(platform->getFileSystem());
     machine_.load(ui_);
     ui_.userPresets = &userPresets_;
+    perform_.share(ui_);
     system_.setPager(&pager_);
     log_.init("Loopsie " LOOPER_VERSION,
               (bytes - scratchBytes - Engine::reservedBytes()) / 4);

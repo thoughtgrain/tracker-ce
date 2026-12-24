@@ -69,6 +69,7 @@ void FilePage::newProject(Ui& ui)
         ui.loopName[t][0] = 0;
     memset(ui.song, 0, sizeof(ui.song));
     memset(ui.songBars, 0, sizeof(ui.songBars));
+    ui.resetPerformLayout();
 }
 
 bool FilePage::key(Ui& ui, int index, bool down)

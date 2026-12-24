@@ -976,8 +976,38 @@ void ScenePage::leds(Ui& ui, uint8_t level[kTracks][8])
 
 // Works out, for every loop and effect, the value it should have now, and tells the engine
 // what changed. Two columns with the same effect on the same loop: the one touched last wins.
+// A scene brings its own punches, and a project its own columns. When either has happened the
+// pads take up what the engine has on: a value shows as left on in the column that has its
+// effect, its half and one of its loops. A punch no column can show is let go by the next
+// sync, rather than left on with nothing on the page to turn it off.
+void PerformPage::adopt(Ui& ui)
+{
+    const uint32_t now =
+      ui.engine->view().punchSerial.load(std::memory_order_relaxed) + ui.performSerial;
+    if (now == seen_)
+        return;
+    seen_ = now;
+    for (int t = 0; t < kTracks; t++)
+        for (int k = 0; k < kPunchKindCount; k++)
+            sent_[t][k] = ui.engine->track(t).punchAt[k].load(std::memory_order_relaxed);
+    for (int c = 0; c < kColumns; c++)
+    {
+        held_[c] = latched_[c] = 0;
+        for (int t = 0; t < kTracks; t++)
+        {
+            const uint8_t at = sent_[t][kind(c)];
+            if ((loops_[c] & (1 << t)) != 0 && at != 0 && (at - 1) / kCells == half(c))
+            {
+                latched_[c] = at;
+                order_[c] = ++clock_;
+            }
+        }
+    }
+}
+
 void PerformPage::sync(Ui& ui)
 {
+    adopt(ui);
     for (int t = 0; t < kTracks; t++)
     {
         for (int k = 0; k < kPunchKindCount; k++)
@@ -1102,6 +1132,8 @@ bool PerformPage::button(Ui& ui, Button button, bool down)
 
 void PerformPage::draw(Ui& ui)
 {
+    adopt(ui);
+    sync(ui);
     // The Tracker's Perform screen, for loops: along the top what each effect is doing now,
     // then its name up the column and the loops it's pointed at, then its four pads.
     Gfx& g = *ui.gfx;

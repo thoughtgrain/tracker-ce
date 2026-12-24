@@ -50,6 +50,9 @@ struct TrackView
     std::atomic<uint32_t> generation{ 0 }; // changes when the track is cleared
     std::atomic<uint32_t> underruns{ 0 };  // blocks the head spent on audio still on the card
     std::atomic<uint16_t> punch{ 0 };      // Punch bits held on the track
+    // Each Perform effect's value on the track, 1..kPunchValues, or 0 for off. Written when a
+    // punch is set and when a scene brings its own, for the Perform page to show.
+    std::atomic<uint8_t> punchAt[kPunchKindCount];
     std::atomic<bool> live{ false };       // no loop: the input is playing through the chain
     std::atomic<bool> backward{ false };   // the head is moving towards the loop's start
     std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
@@ -75,6 +78,7 @@ struct EngineView
     // Changes whenever the engine itself rewrote knobs or step locks (a scene was launched, a
     // track was cleared): the main loop's copies are stale and should be read again.
     std::atomic<uint32_t> settingsSerial{ 0 };
+    std::atomic<uint32_t> punchSerial{ 0 };        // changes when a scene sets the Perform punches
     std::atomic<uint8_t> scene{ kNoScene };        // the scene last stored or launched
     std::atomic<uint8_t> scenePending{ kNoScene }; // waiting for the bar line
     std::atomic<uint8_t> grains{ 0 };              // grains sounding now, all loops together
@@ -96,6 +100,11 @@ struct Scene
     // use them: a scene now says which pattern each loop plays, and the pattern holds them.
     std::atomic<uint16_t> steps[kTracks][kSteps][kLanes];
     std::atomic<uint8_t> pattern[kTracks];
+    // The Perform punches that were on when the scene was stored: each effect's value on each
+    // loop, 0 for off. `punched` is 0 for a scene from before they were kept, and launching
+    // such a scene leaves the punches as they are.
+    std::atomic<uint8_t> punched{ 0 };
+    std::atomic<uint8_t> punch[kTracks][kPunchKindCount];
 };
 
 class Engine

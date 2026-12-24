@@ -398,14 +398,15 @@ Everything above is about setting a loop up. **Perform** is for playing them, an
 | Level | Cut (silence, with the echo and reverb left ringing), then up to 100. 80 is as recorded |
 | Pan | Hard left to hard right |
 
-The columns start as Repeat, Reverse, Pitch −, Pitch +, Filter, Filter lo, Echo, Echo hold, Space +, Grain +, Mod + and Level −. Which effect a column has and which loops it's on aren't saved yet; they reset with the power.
+The columns start as Repeat, Reverse, Pitch −, Pitch +, Filter, Filter lo, Echo, Echo hold, Space +, Grain +, Mod + and Level −. Which effect a column has and which loops it's on are saved in the project, and New puts them back to this.
 
 I tried this page as rows first (an effect per row, eight values each, the left four pads choosing loops). Columns won: twelve effects at once beats four, and four values of each is enough when the other four are a column away.
 
 - **Let go and the loop is where it would have been.** The bar clock never stops, so a stutter held for three beats drops you back in on the fourth. That's the same rule the step locks follow.
 - A loop can have one value of each effect at a time. If two columns carry the same effect (Pitch − and Pitch +, say) and both reach a loop, the one you touched last wins.
 - Different effects stack: Rev in one column and −12 in another is a slowed-down backwards loop, Cut on two loops with Regen on a third is a breakdown.
-- Punches sit on top of the knobs and the step locks, and they're never saved: not in a project, not in a scene. They're the performance, not the arrangement.
+- Punches sit on top of the knobs and the step locks. **A scene keeps the ones that are on when you store it**, loop by loop, and launching the scene puts them back on the bar line with everything else: store one scene with loop 1 reversed and the echo held on loop 2, another with nothing on, and move between them. A pad under a finger at that moment counts, since it's what you were hearing. They switch, they don't glide, so Morph doesn't apply to them. A scene from a project saved before this has no punches of its own and leaves whatever is on alone.
+- When a scene brings punches, the Perform page shows them as pads left on. If you've since pointed a column away from a loop or changed its effect, a punch that no column can show is let go the next time the page is used, so nothing stays on without a pad to turn it off.
 - **They all work on a live track too.** A live track keeps the last bar of its input in a rolling store, written over as the sound goes on, so Repeat stutters what you just played, a low Pitch drags it, Grain scatters it. Rev and a raised Pitch read ahead of the input, which on a ring means the bar before: you get the last bar backwards, or sped up.
 - Record, Play, Mute and Undo aren't on the pads on this page (all twelve columns are effects here). The Rec and Play buttons still work, and Pattern is one press away.
 
