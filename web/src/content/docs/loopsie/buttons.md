@@ -34,7 +34,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | S.Load | The sample browser |
 | S.Play | Tape: speed, slice, wow, direction, source, what Rec records. **Shift + S.Play** solos the loop |
 | S.Edit | The loop editor: start, end, snap, zoom, name. **Spot** (key 7): the encoder scrolls all the loops, and **Rec** overdubs from the flag after a bar's lead-in |
-| S.Rec | Input: line or radio, gain, monitor, metronome, tempo, latency. Again: **Settings**: MIDI, **Rec waits** (recording starts on sound) and the radio's **Region** |
+| S.Rec | Input: line or radio, gain, monitor, metronome, tempo, latency. Again: **Settings**: MIDI, **Rec waits** (recording starts on sound), the radio's **Region** and **Pedal CC** (a MIDI footswitch as Rec) |
 
 ## The row above: sequence, mix, effects
 
@@ -52,7 +52,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | Master | Echo. Again: Space (the reverb), then Mod (or Clouds, two pages). Key 7 is the effect's level and key 8 the master level on all of them |
 | Song | Scenes: tap to launch, hold two and turn the encoder to morph between them by hand. Again: the Song page |
 | Perform | Punch-in effects on the pads |
-| Pattern | Loops, the home page. Again: the selected loop on its own |
+| Pattern | Loops, the home page. Again: the selected loop on its own. **Held, with a pad**: that row's loop goes to pattern 1 to 8 on the next bar; the pad of the pattern it's on goes back to the one before |
 | File | Projects: save, load, new, name, templates, USB. Again: **Import** a tracker project's patterns as loops |
 | Config | System: versions, memory, audio load, card test, flashing, and a key to Settings |
 
@@ -65,7 +65,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | Shift (held) | Draws the pad grid on screen: each pad's job here, and in amber its job with Shift |
 | Up / Down | Select a loop |
 | Left / Right | The other effect slot on an FX page; the neighbouring page on Tape, Motion and Mix |
-| Rec | Record or overdub the selected loop, at whatever speed and direction it's running. **Shift + Rec**: record the output to the card |
+| Rec | Record or overdub the selected loop, at whatever speed and direction it's running. **On the Note page**: write a Rec lock on the chosen steps, so they overdub when they come round (the encoder picks once or every pass). **Shift + Rec**: record the output to the card |
 | Play | Stop everything, or start it all from bar 1. **Shift + Play**: metronome |
 | Copy | Duplicate the selected loop into the next empty one |
 | Insert | What Rec records into the selected loop: the input, the other loops, or both |

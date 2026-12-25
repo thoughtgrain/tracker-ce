@@ -36,7 +36,7 @@ With a run chosen:
 - **Delete** clears that field on all of them.
 - **Copy** takes those steps, all three fields of each. Move the cursor (another loop is fine) and **Insert** puts them down from there on.
 
-With one step chosen, Copy and Insert are what they were: Copy starts a variation in the next empty pattern, and Insert sets what Rec records.
+With one step chosen, Copy is what it was: it starts a variation in the next empty pattern. With nothing copied, Insert is what it is everywhere: it sets what Rec records into the loop.
 
 ## Eight patterns a loop
 
@@ -44,6 +44,7 @@ Each loop has eight patterns, and each loop picks its own. The header over a col
 
 - **Copy** copies the pattern that's playing into the loop's next empty one and switches to it. That's the quick way to a variation: Copy, then change two steps.
 - **Shift + a pad** in the loop's row picks pattern 1 to 8. **Shift + the encoder** steps through them.
+- **Hold Pattern and press a pad**, on any page, does the same. This is the one for playing: you don't have to be on the step page. The pad of the pattern the loop is already on takes it back to the one before, so a variation is something you drop into and out of on one pad. A tap of Pattern is still the Loops page.
 - While the loops run, a new pattern starts **on the next bar line**. Until then the header shows where it's going, like `1 > 3`.
 
 ![After Copy: loop 1 is on pattern 2, with the same locks ready to change.](../../../../assets/looper/52-pattern-copy.png)
@@ -52,7 +53,34 @@ Holding **Shift** shows which pad is which:
 
 ![The pad legend: the first four pads read Note, Fx 1, Fx 2 and All 8, and each of the other eight is labelled with its step in white and, in amber, Pat 1 to Pat 8 for its pattern.](../../../../assets/looper/53-legend-patterns.png)
 
-Later on, a [scene](./scenes.mdx) remembers which pattern each loop was on, so a verse and a chorus can share loops and differ in their steps.
+With Pattern held, the screen shows each loop's patterns and where it's going:
+
+![Pattern held: each loop's row reads Pat 1 to Pat 8, loop 2 is on Pat 1 and Pat 3 is marked next.](../../../../assets/looper/130-pattern-held.png)
+
+On the Loops page a lane says `P3` once its loop is off pattern 1.
+
+## Steps that record
+
+A step can carry a **Rec** lock. When the loop reaches it, the loop overdubs as if you'd pressed Rec, and it stops at the first step without one. A run of locked steps is one punch-in with a start and an end.
+
+1. Choose the steps: one pad, or two held for a run.
+2. Press **Rec**. On this page Rec writes the lock; it doesn't record. (To record by hand, use Rec on another page or the first pad on the Loops page.)
+
+![Steps 5 to 8 of the break with Rec 1 in their second effect field, and the top bar reading Steps 5 to 8 overdub once: turn for always.](../../../../assets/looper/131-rec-lock.png)
+
+3. The lock reads **Rec 1**: it fires once and is then spent. Turn the encoder and it reads **Rec**: every pass.
+
+When those steps come round, the loop overdubs whatever Rec would record:
+
+![The Loops page with loop 1 showing Dub in red while the second half of its lane is being written.](../../../../assets/looper/132-rec-lock-dubbing.png)
+
+- A spent **Rec 1** is good again when the loop's pattern is picked again, or the step is rewritten. So keep the Rec locks on pattern 2: hold Pattern and hit pad 2 to punch in on the next bar, and hit it again to go back.
+- It only overdubs. An empty loop has no steps yet, so the first take is still yours to start and close.
+- The loops have to be running, and like any overdub it can't start while the loop's direction is Rnd or it's sliced.
+- Undo takes back the last overdub. With **Rec** on every pass, that's the last pass only.
+- Pressing Rec during a locked overdub ends it.
+
+Later on, a [scene](./scenes.mdx) remembers which pattern each loop was on (so a scene can bring a recording pattern in), so a verse and a chorus can share loops and differ in their steps.
 
 ## The same thing on its side
 
