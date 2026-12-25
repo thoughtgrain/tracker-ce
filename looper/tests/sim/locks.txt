@@ -50,6 +50,10 @@ wait 100
 release pad10
 release pad9
 press s2
+# Rec on a page of steps writes a Rec lock on the chosen steps, in the second effect field
+# when the cursor is on the note: those steps overdub once when they come round.
+press rec
+wait 100
 # A Perform punch left on (Pitch -7) in a column taken off loop 2, for the scene and the
 # project to keep.
 press perform

@@ -1503,6 +1503,106 @@ void testPatterns()
           e.bankStep(0, 3, 0, kLaneNote) == 0);
 }
 
+void testRecLocks()
+{
+    printf("rec locks: steps that overdub, once or on every pass\n");
+    const std::vector<int16_t> source = lockSource();
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kTransport);
+    rig.run(10);
+    const Engine& e = *rig.engine;
+    const std::vector<int16_t> before = rig.tape(0);
+    const uint32_t length = e.track(0).length.load();
+    const int pass = (int)(length / kBlock);
+    // How many blocks of one pass of the loop were spent overdubbing, and on which steps.
+    auto dubbed = [&](uint8_t& steps)
+    {
+        int blocks = 0;
+        steps = 0;
+        for (int b = 0; b < pass; b++)
+        {
+            rig.run(1);
+            if (rig.state(0) == TrackState::kOverdubbing && e.track(0).step.load() < kSteps)
+            {
+                blocks++;
+                steps = (uint8_t)(steps | 1 << e.track(0).step.load());
+            }
+        }
+        return blocks;
+    };
+    auto toStep = [&](int step)
+    {
+        int waited = 0;
+        while (e.track(0).step.load() != step && waited++ < 2 * pass)
+            rig.run(1);
+    };
+    uint8_t steps = 0;
+    CHECK(dubbed(steps) == 0);
+
+    // Once, on steps 3 and 4: one overdub across the two, on the next pass and not the one
+    // after.
+    rig.hz = 330.0;
+    rig.amplitude = 5000.0;
+    toStep(0);
+    rig.press(Engine::kSetStep, 0, 2 * kLanes + kLaneFx1, fxWord(kFxRec, 1));
+    rig.press(Engine::kSetStep, 0, 3 * kLanes + kLaneFx2, fxWord(kFxRec, 1));
+    int blocks = dubbed(steps);
+    CHECK(blocks > pass / 8 && blocks < pass / 2);
+    CHECK((steps & 0x0C) == 0x0C && (steps & 0xC3) == 0);
+    CHECK(dubbed(steps) == 0);
+    CHECK(rig.state(0) == TrackState::kPlaying);
+    // What it wrote is on those steps of the tape and nowhere before them, and Undo takes
+    // it off again.
+    {
+        const std::vector<int16_t> after = rig.tape(0);
+        bool early = false, there = false;
+        for (uint32_t i = 0; i < length; i++)
+        {
+            const bool differs = after[2 * i] != before[2 * i];
+            if (differs && i < length / 8 * 2 - 2 * kBlock)
+                early = true;
+            if (differs && i > length / 8 * 2 + 2 * kBlock && i < length / 8 * 4 - 2 * kBlock)
+                there = true;
+        }
+        CHECK(!early && there);
+        rig.press(Engine::kUndo, 0);
+        rig.run(2);
+        CHECK(rig.tape(0) == before);
+    }
+    // Picking the loop's pattern again arms it again.
+    toStep(4);
+    rig.press(Engine::kSetPattern, 0, 1);
+    toStep(0);
+    toStep(4);
+    rig.press(Engine::kSetPattern, 0, 0);
+    toStep(0);
+    toStep(1);
+    CHECK(e.track(0).pattern.load() == 0);
+    CHECK(dubbed(steps) > 0);
+    CHECK(dubbed(steps) == 0);
+    // Always: every pass. And a hand on Rec during it ends it until the next locked step.
+    toStep(0);
+    rig.press(Engine::kSetStep, 0, 2 * kLanes + kLaneFx1, 0);
+    rig.press(Engine::kSetStep, 0, 3 * kLanes + kLaneFx2, 0);
+    rig.press(Engine::kSetStep, 0, 6 * kLanes + kLaneFx1, fxWord(kFxRec, 2));
+    for (int n = 0; n < 3; n++)
+    {
+        blocks = dubbed(steps);
+        CHECK(blocks > 0 && (steps & ~0xC0) == 0);
+    }
+    toStep(6);
+    rig.run(2);
+    CHECK(rig.state(0) == TrackState::kOverdubbing);
+    rig.press(Engine::kRecord, 0);
+    rig.run(40);
+    CHECK(rig.state(0) == TrackState::kPlaying);
+    // Stopped, nothing overdubs.
+    rig.press(Engine::kTransport);
+    rig.run(pass + 20);
+    CHECK(rig.state(0) != TrackState::kOverdubbing);
+}
+
 void testClouds()
 {
     printf("clouds: Mutable Instruments' granular processor as the Mod send's effect\n");
@@ -2712,6 +2812,7 @@ int main()
     testSpotAndThreshold();
     testOverdubFollowsTheHead();
     testPatterns();
+    testRecLocks();
     testGrainPin();
     testColor();
     testEchoAndMotion();

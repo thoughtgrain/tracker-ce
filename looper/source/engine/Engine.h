@@ -347,6 +347,11 @@ class Engine
         bool stepRetouch = false; // a note or Reverse: the tape runs free for this step
         bool stepReverse = false;
         uint8_t stepRepeat = 0;
+        // A Rec lock: whether the step being played asks for an overdub (decided as the step
+        // is entered), whether the overdub running is one a lock began, and the steps whose
+        // once-only lock has been spent.
+        bool recStep = false, recByLock = false;
+        uint8_t recSpent = 0;
         uint8_t punch[kPunchKindCount] = {}; // each effect's value 1..8 from Perform, 0 = off
         uint16_t punched = 0;                // a bit per effect that's on
         uint8_t punchStep = 0xFF; // the step a held Repeat keeps, 0xFF while none is held

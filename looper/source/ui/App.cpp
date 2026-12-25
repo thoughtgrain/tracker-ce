@@ -22,8 +22,8 @@ void seekDone()
 {
     gSeekDone.store(true, std::memory_order_relaxed);
 }
-constexpr Global kSyncSettings[] = { kMidiClockOut, kMidiTransportIn, kMidiNotesIn,
-                                     kMidiChannel,  kRecThreshold,    kRadioRegion };
+constexpr Global kSyncSettings[] = { kMidiClockOut, kMidiTransportIn, kMidiNotesIn, kMidiChannel,
+                                     kRecThreshold, kRadioRegion,     kPedalCc };
 constexpr int kTopBar = 28;
 // The power button changing, for the main loop: 1 went down, 2 came up, 0 nothing new.
 std::atomic<int> gPower{ 0 };
@@ -539,6 +539,24 @@ void App::handleButton(Button button, bool down)
             ui_.say("That key has no job on this page");
         return;
     }
+    if (button == kBtnPattern)
+    {
+        // Held, it turns the pads into the loops' patterns, so it acts as a page key when
+        // it's let go and only if no pad was pressed meanwhile.
+        if (down)
+        {
+            patternHeld_ = true;
+            patternUsed_ = false;
+            patternMs_ = ui_.nowMs;
+            return;
+        }
+        const bool tapped = patternHeld_ && !patternUsed_;
+        patternHeld_ = false;
+        // Pattern is the loops; pressed again it's the selected loop on its own, and back.
+        if (tapped)
+            show(page_ == &home_ ? static_cast<Page*>(&focus_) : &home_);
+        return;
+    }
     // The arrows belong to the page first; what it leaves is track up/down.
     if (button == kBtnUp || button == kBtnDown || button == kBtnLeft || button == kBtnRight)
     {
@@ -569,8 +587,6 @@ void App::handleButton(Button button, bool down)
 
     switch (button)
     {
-        // Pattern is the loops; pressed again it's the selected loop on its own, and back.
-        case kBtnPattern: show(page_ == &home_ ? static_cast<Page*>(&focus_) : &home_); break;
         // S.Edit is the loop editor: the loop points.
         case kBtnSampleEdit: show(&edit_); break;
         // Instrument parameters: the loop's modulators, a page of their own, with what each
@@ -690,9 +706,49 @@ void App::handleButton(Button button, bool down)
     }
 }
 
+// A loop's pattern from the pads, with Pattern held. The pad of the pattern the loop is on
+// (or is going to) takes it back to the one before: in and out of a variation, or of a
+// pattern whose steps overdub, on one pad.
+void App::pickPattern(int track, int pattern)
+{
+    const TrackView& view = engine_.track(track);
+    char text[56];
+    if (view.length.load() == 0)
+    {
+        ui_.say("Nothing recorded on this loop yet");
+        return;
+    }
+    const int next = view.patternNext.load();
+    const int now = next != 0xFF ? next : view.pattern.load();
+    const int to = pattern == now ? patternBack_[track] : pattern;
+    if (to != now)
+        patternBack_[track] = (uint8_t)now;
+    engine_.post(Engine::kSetPattern, (uint8_t)track, to);
+    const bool waits = engine_.view().running.load() && engine_.view().barFrames.load() != 0;
+    if (to == now)
+        snprintf(text, sizeof(text), "Loop %d stays on pattern %d", track + 1, to + 1);
+    else
+        snprintf(text,
+                 sizeof(text),
+                 waits ? "Loop %d: pattern %d on the next bar" : "Loop %d: pattern %d",
+                 track + 1,
+                 to + 1);
+    ui_.say(text);
+}
+
 void App::handlePad(int pad, bool down)
 {
     const int track = pad / kPadColumns, column = pad % kPadColumns;
+    if (patternHeld_)
+    {
+        if (down)
+        {
+            patternUsed_ = true;
+            if (column >= 4 && track < ui_.trackCount())
+                pickPattern(track, column - 4);
+        }
+        return;
+    }
     if (page_->pad(ui_, track, column, down))
         return;
     if (track >= ui_.trackCount())
@@ -794,6 +850,16 @@ void App::updateLeds()
             memcpy(row, lefts[t], 4);
         if (whole)
             memcpy(row, grid[t], 12);
+        if (patternHeld_)
+        {
+            // The pattern the loop is on, and blinking, the one it's going to.
+            memset(row, led::kOff, 12);
+            const uint8_t next = view.patternNext.load();
+            for (int p = 0; p < kPatterns && loop; p++)
+                row[4 + p] = p == view.pattern.load()
+                               ? led::kBright
+                               : (p == next && ui_.blink(160) ? led::kLit : led::kDim);
+        }
     }
 
     Leds* leds = ui_.platform->getLeds();
@@ -886,11 +952,12 @@ void App::drawTopBar()
 void App::drawPadLegend()
 {
     uint8_t whole[kTracks][12];
-    if (page_->padLeds(ui_, whole))
+    if (!patternHeld_ && page_->padLeds(ui_, whole))
         return; // a page that takes the whole grid draws its own pads (Perform)
     uint8_t level[kTracks][8];
     memset(level, 0, sizeof(level));
-    page_->leds(ui_, level);
+    if (!patternHeld_)
+        page_->leds(ui_, level);
     constexpr int kCell = 64, kTall = 76, kLeft = 19, kTop = 84;
     gfx_.colour(colour::kBlack);
     gfx_.rect(0, kTopBar, Gfx::kWidth, Gfx::kHeight - kTopBar);
@@ -908,7 +975,24 @@ void App::drawPadLegend()
         memset(names, 0, sizeof(names));
         bool has[2];
         for (int shifted = 0; shifted < 2; shifted++)
-            has[shifted] = page_->padHelp(ui_, row, shifted != 0, what[shifted], names[shifted]);
+            has[shifted] = !patternHeld_ &&
+                           page_->padHelp(ui_, row, shifted != 0, what[shifted], names[shifted]);
+        if (patternHeld_)
+        {
+            has[0] = true;
+            snprintf(what[0], sizeof(what[0]), "Which pattern the loop plays");
+            const TrackView& view = engine_.track(row);
+            for (int n = 0; n < 8 && n < kPatterns && view.length.load() != 0; n++)
+            {
+                snprintf(names[0][n], sizeof(names[0][n]), "Pat %d", n + 1);
+                if (n == view.pattern.load())
+                    level[row][n] = led::kBright;
+                if (n == view.patternNext.load())
+                    snprintf(names[1][n], sizeof(names[1][n]), "next");
+            }
+            has[1] = true;
+            pair = "The pad of the pattern it's on: back to the one before";
+        }
         if (!has[0])
         {
             snprintf(what[0], sizeof(what[0]), "Jump to that eighth of the loop");
@@ -918,8 +1002,8 @@ void App::drawPadLegend()
         }
         char lefts[4][12];
         memset(lefts, 0, sizeof(lefts));
-        const bool own = page_->ownsLeft(ui_);
-        if (own)
+        const bool own = patternHeld_ || page_->ownsLeft(ui_);
+        if (own && !patternHeld_)
             page_->leftHelp(ui_, row, lefts);
         if (row == 0)
             memcpy(said, what, sizeof(said));
@@ -928,8 +1012,8 @@ void App::drawPadLegend()
         {
             const int x = kLeft + c * kCell;
             const char* word = c < 4 ? (own ? lefts[c] : kFixed[c]) : names[0][c - 4];
-            const char* more =
-              c < 4 ? (own && c == 0 ? "Mute" : "") : (has[1] ? names[1][c - 4] : "");
+            const char* more = c < 4 ? (own && c == 0 && !patternHeld_ ? "Mute" : "")
+                                     : (has[1] ? names[1][c - 4] : "");
             const bool lit =
               c >= 4 ? level[row][c - 4] == led::kBright : own && leftLevel[row][c] == led::kBright;
             const bool blank = word[0] == 0 && more[0] == 0;
@@ -951,7 +1035,8 @@ void App::drawPadLegend()
     gfx_.text(kFontRegular12,
               kLeft,
               kTop - 22,
-              page_->ownsLeft(ui_) ? "This page's own" : "The loop on that row");
+              patternHeld_ ? ""
+                           : (page_->ownsLeft(ui_) ? "This page's own" : "The loop on that row"));
     if (pair != nullptr)
         gfx_.text(kFontRegular12, kLeft + 4 * kCell, kTop - 46, pair);
     gfx_.colour(colour::kWhite);
@@ -1027,8 +1112,12 @@ void App::drawFrame()
         // Shift held a moment: the pad legend, in place of the page. (A quick Shift +
         // something never shows it.) Perform has its pads on screen already.
         uint8_t whole[kTracks][12];
-        if (ui_.shift && !legendOff_ && ui_.nowMs - ui_.shiftMs > 350 &&
-            !page_->padLeds(ui_, whole))
+        if (patternHeld_ && (patternUsed_ || ui_.nowMs - patternMs_ > 350))
+        {
+            drawPadLegend();
+        }
+        else if (ui_.shift && !legendOff_ && ui_.nowMs - ui_.shiftMs > 350 &&
+                 !page_->padLeds(ui_, whole))
         {
             drawPadLegend();
         }
