@@ -13,7 +13,19 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | Column 2 | Play / stop the loop |
 | Column 3 | Mute |
 | Column 4 | Undo / redo the last overdub |
+| Columns 1 to 4 on Note, S.Edit and the effect pages | The page's own (below). Mute is Shift + column 1 there |
 | Columns 5 to 12 | Depends on the page: jump around the loop, pick a step, pick a preset, launch a scene, set a value. Hold Shift to see |
+
+**One pad is a place. Two pads held in the same row are everything between two places.**
+
+| Page | One pad | Two pads held | Columns 1 to 4 |
+| :--- | :--- | :--- | :--- |
+| Pattern (the loops) | Jump to that eighth, in time | The loop plays only that span; let go and it's whole again. With Shift the span stays, and a scene stores it. Either end pad lets it go | Rec, Play, Mute, Undo |
+| S.Edit | Put the chosen point on that eighth | Start and End at once | Start, End, Spot, Whole |
+| Note | Pick the step | Those steps together: keys, encoder and Delete act on all; Copy takes them, Insert puts them down | Note, Fx 1, Fx 2, All 8 |
+| FX1, FX2, S.Play, Instr | Put the selected knob at that place | The modulator swings the knob between the two | Four more places of the knob |
+| Song (scenes) | Launch the scene | The pair the encoder morphs between | Rec, Play, Mute, Undo |
+| Song again (the song) | Put that scene on the row | Every stored scene from the first to the second | Rec, Play, Mute, Undo |
 
 ## The middle row: get a sound and shape it
 
