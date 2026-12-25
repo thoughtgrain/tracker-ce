@@ -23,6 +23,12 @@ class EditPage final : public Page
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
     void leds(Ui&, uint8_t level[kTracks][8]) override;
+    // The left four pads pick what the encoder and a pad move, and put the points back.
+    bool ownsLeft(Ui&) override { return true; }
+    bool left(Ui&, int track, int column, bool down) override;
+    void leftLeds(Ui&, uint8_t level[kTracks][4]) override;
+    bool leftHelp(Ui&, int row, char names[4][12]) override;
+    const char* pairHelp(Ui&) override { return "Two pads in a row: Start and End at once"; }
 
     static uint32_t point(const Ui&, int track, int which); // 0 start, 1 end, in kTrimUnits
     static void setPoint(Ui&, int track, int which, uint32_t units);
@@ -31,6 +37,7 @@ class EditPage final : public Page
     void view(Ui&, uint32_t& start, uint32_t& span) const;
     HomePage* home_ = nullptr;
     uint8_t marker_ = 0; // which point the encoder moves: start, end, or the spot (2)
+    uint8_t padsDown_[kTracks] = {};
     // The spot: a place in each loop to listen from and to overdub from, in the units the
     // loop points use. It belongs to the page; nothing plays differently because of it.
     uint32_t spot_[kTracks] = {};

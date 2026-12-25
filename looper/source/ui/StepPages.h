@@ -28,10 +28,29 @@ class StepsPage final : public Page
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
     void leds(Ui&, uint8_t level[kTracks][8]) override;
+    // The left four pads: which of a step's three fields, and all eight steps at once.
+    bool ownsLeft(Ui&) override { return true; }
+    bool left(Ui&, int track, int column, bool down) override;
+    void leftLeds(Ui&, uint8_t level[kTracks][4]) override;
+    bool leftHelp(Ui&, int row, char names[4][12]) override;
+    const char* pairHelp(Ui&) override
+    {
+        return "Two pads in a row: those steps together. Copy, then Insert, moves them";
+    }
 
   private:
     bool hasLoop(Ui&) const;
     void drawPattern(Ui&);
+    // Two pads held select the steps between them, and what's then written, turned or
+    // deleted goes on every one. `step_` is the cursor and one end; `end_` is the other.
+    int end_ = 0;
+    int first() const { return step_ < end_ ? step_ : end_; }
+    int last() const { return step_ < end_ ? end_ : step_; }
+    bool chosen(int step) const { return step >= first() && step <= last(); }
+    uint8_t padsDown_[kTracks] = {};
+    // Steps taken with Copy, all three fields of each, for Insert to put down.
+    uint16_t clip_[kSteps][kLanes] = {};
+    uint8_t clipCount_ = 0;
     HomePage* home_ = nullptr;
     Lane lane_ = kLaneNote;
     // The pattern is what Note opens: it is how a tracker shows this. Shift + Note is the
@@ -88,6 +107,10 @@ class ScenePage final : public Page
     uint8_t down_ = 0; // a bit a scene key (or pad) that's down
     int8_t blendA_ = -1, blendB_ = -1;
     int8_t blendAt_ = 0; // 0 = A, 100 = B
+    const char* pairHelp(Ui&) override
+    {
+        return "Two scenes held: the encoder morphs from the first to the second";
+    }
     bool blending() const
     {
         return blendA_ >= 0 && (down_ & (1 << blendA_)) != 0 && (down_ & (1 << blendB_)) != 0;

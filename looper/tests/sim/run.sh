@@ -129,6 +129,8 @@ again = open(out + '/locks/card/Loopsie/04/project.txt').read()
 # and a song of scene 1 for 4 bars, then for 2
 wanted = ['s 0 2 0 32', 's 0 4 1 256', 's 0 7 2 2048', 'm 0 0 8 30', 'o 0 1 4', 'o 1 1 2']
 # and Perform: column 3 is Pitch - on loops 1, 3 and 4, and scene 1 holds its -7 on those loops
+TRIM = 78  # kTrimStart; the three after it are its fine part, the end and the end's fine part
+wanted += ['s 0 5 0 18', 's 0 6 0 18', 'p 0 %d 24' % TRIM, 'p 0 %d 0' % (TRIM + 1), 'p 0 %d 96' % (TRIM + 2)]
 wanted += ['k 2 2 13', 'h 0 0 0 2 0 0 0 0 0 0 0 0 0 0', 'h 0 1 0 0 0 0 0 0 0 0 0 0 0 0',
            'h 0 2 0 2 0 0 0 0 0 0 0 0 0 0']
 lines = first.split('\n')

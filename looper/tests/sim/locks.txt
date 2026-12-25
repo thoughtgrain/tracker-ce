@@ -7,6 +7,22 @@ wait 2000
 press pad0
 wait 300
 input 0
+# Two pads of a row held: the loop plays the span between them. Let go, it's the whole loop
+# again; with Shift the span stays, as the loop's Start and End, and the project keeps it.
+hold pad4
+hold pad6
+wait 150
+release pad6
+release pad4
+wait 150
+hold shift
+hold pad5
+hold pad7
+wait 150
+release shift
+release pad7
+release pad5
+wait 150
 # A modulator on the filter's Cutoff: hold the knob's key and turn.
 press fx2
 wait 150
@@ -25,6 +41,15 @@ press s1
 press note
 press pad11
 press s8
+# On the step pages the left four pads are the page's own: the first is the Note field. Two
+# pads held are those steps together, and one key writes on both.
+press pad0
+hold pad9
+hold pad10
+wait 100
+release pad10
+release pad9
+press s2
 # A Perform punch left on (Pitch -7) in a column taken off loop 2, for the scene and the
 # project to keep.
 press perform

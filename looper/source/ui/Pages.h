@@ -7,6 +7,10 @@
 namespace looper
 {
 void loopLeds(Ui&, uint8_t level[kTracks][8]);
+// The loop's two points (the Edit page's Start and End), in kTrimUnits. Whichever is set
+// first, the stretch between them is never empty on the way.
+void setTrim(Ui&, int track, uint32_t from, uint32_t to);
+uint32_t trimPoint(const Ui&, int track, int which); // 0 start, 1 end
 
 // Four lanes: the loops themselves.
 class HomePage final : public Page
@@ -18,6 +22,13 @@ class HomePage final : public Page
 
     void init(uint8_t* scratch) { bits_ = scratch; }
     const char* title() const override { return "Loops"; }
+    // Two pads of a row held: the loop plays the span between them. These are what it was
+    // playing before, to go back to: `back_` when a held span is let go, `before_` when a
+    // kept one is.
+    struct Span
+    {
+        uint32_t from = 0, to = kTrimUnits;
+    };
     void enter(Ui&) override;
     bool key(Ui&, int index, bool down) override;
     bool encoder(Ui&, int delta) override;
@@ -25,6 +36,10 @@ class HomePage final : public Page
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
     void leds(Ui&, uint8_t level[kTracks][8]) override;
+    const char* pairHelp(Ui&) override
+    {
+        return "Two pads in a row: play just that span. With Shift it stays";
+    }
     // Clear is a two-press action wherever it's asked for (Delete, the screen key).
     bool clearPressed(Ui&, int track, bool all);
     void recordPressed(Ui&, int track);
@@ -57,6 +72,9 @@ class HomePage final : public Page
     uint8_t* scratch() const { return bits_; }
 
   private:
+    uint8_t padsDown_[kTracks] = {};
+    bool spanHeld_[kTracks] = {}, spanKept_[kTracks] = {}, haveBefore_[kTracks] = {};
+    Span back_[kTracks], before_[kTracks];
     uint32_t span(Ui&, int track) const;
     void refreshBars(Ui&);
 
@@ -112,8 +130,18 @@ class ChainPage final : public Page
     void labels(Ui&, char text[8][14], bool lit[8]) override;
     bool values(Ui&, char text[8][14]) override;
     void leds(Ui&, uint8_t level[kTracks][8]) override;
+    // The whole row is the knob here: twelve places, low to high.
+    bool ownsLeft(Ui&) override { return true; }
+    bool left(Ui&, int track, int column, bool down) override;
+    void leftLeds(Ui&, uint8_t level[kTracks][4]) override;
+    bool leftHelp(Ui&, int row, char names[4][12]) override;
+    const char* pairHelp(Ui&) override;
 
   private:
+    bool place(Ui&, int track, int at, bool down); // a pad of the row, 0..11
+    void placeLeds(Ui&, uint8_t level[kTracks][12]);
+    static int placeValue(Param id, int at);
+    uint16_t placesDown_[kTracks] = {};
     int columns(Param out[8]) const;
     Param selected() const;
     void followFx(Ui&);

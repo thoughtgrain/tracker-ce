@@ -215,8 +215,19 @@ class Page
     virtual bool button(Ui&, Button, bool) { return false; }
     virtual bool encoder(Ui&, int) { return false; }
     // The right-hand eight pads of each row: that track's strip. (The left four are record,
-    // play, mute and undo on every page; the app handles those.)
+    // play, mute and undo on the pages the loops are played from; the app handles those.)
     virtual bool strip(Ui&, int, int, bool) { return false; } // track, step 0..7, down
+    // A page for editing rather than playing has the left four pads of each row as well:
+    // four pads that only ever said Rec, Play, Mute, Undo were a third of the grid spent on
+    // what the Rec and Play buttons already do for the selected loop. Mute stays on Shift +
+    // the row's first pad; the app does that.
+    virtual bool ownsLeft(Ui&) { return false; }
+    virtual bool left(Ui&, int, int, bool) { return false; } // track, column 0..3, down
+    virtual void leftLeds(Ui&, uint8_t[kTracks][4]) {}
+    virtual bool leftHelp(Ui&, int /*row*/, char /*names*/[4][12]) { return false; }
+    // What two pads held in one row do here, for the legend. One pad is a point and two are
+    // a span on every page that has a use for a span.
+    virtual const char* pairHelp(Ui&) { return nullptr; }
     // A page that wants the whole grid, the left four pads of each row included, takes the
     // pad here and lights it in padLeds (twelve levels a row). Perform does: its rows aren't
     // tracks.

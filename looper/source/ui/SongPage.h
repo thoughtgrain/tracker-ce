@@ -22,6 +22,10 @@ class SongPage final : public Page
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
     void leds(Ui&, uint8_t level[kTracks][8]) override;
+    const char* pairHelp(Ui&) override
+    {
+        return "Two pads in a row: every scene from the first to the second, a row each";
+    }
 
     // Main loop, every pass, whatever page is showing.
     void run(Ui&);
@@ -31,6 +35,8 @@ class SongPage final : public Page
   private:
     int length(const Ui&) const;
     void start(Ui&);
+    bool put(Ui&, int scene);
+    uint8_t padsDown_[kTracks] = {};
     int cursor_ = 0;
     bool on_ = false;
     bool queued_ = false; // the next row's scene has been asked for

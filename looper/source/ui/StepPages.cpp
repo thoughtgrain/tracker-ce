@@ -49,15 +49,21 @@ bool StepsPage::key(Ui& ui, int index, bool down)
     if (!down || !hasLoop(ui))
         return true;
     const int now = ui.steps[ui.track][step_][lane_];
-    // A key sets its value on the step; the same key again takes the lock off.
+    // A key sets its value on the step; the same key again takes the lock off. With more
+    // than one step chosen, what the cursor's step gets they all get.
+    int word;
     if (lane_ == kLaneNote)
     {
-        const int word = noteWord(kNotePresets[index]);
-        ui.setStep(ui.track, step_, lane_, now == word ? 0 : word);
-        return true;
+        word = noteWord(kNotePresets[index]);
+        word = now == word ? 0 : word;
     }
-    const StepFx type = (StepFx)(index + 1);
-    ui.setStep(ui.track, step_, lane_, (now >> 8) == type ? 0 : fxWord(type, kStepFx[type].def));
+    else
+    {
+        const StepFx type = (StepFx)(index + 1);
+        word = (now >> 8) == type ? 0 : fxWord(type, kStepFx[type].def);
+    }
+    for (int s = first(); s <= last(); s++)
+        ui.setStep(ui.track, s, lane_, word);
     return true;
 }
 
@@ -70,7 +76,7 @@ bool StepsPage::button(Ui& ui, Button button, bool down)
         if (!down)
             return true;
         if (button == kBtnUp || button == kBtnDown)
-            step_ = (step_ + (button == kBtnDown ? 1 : kSteps - 1)) % kSteps;
+            step_ = end_ = (step_ + (button == kBtnDown ? 1 : kSteps - 1)) % kSteps;
         else
         {
             // Across a loop's three fields (note, effect, effect) and on into the next loop.
@@ -83,6 +89,36 @@ bool StepsPage::button(Ui& ui, Button button, bool down)
             }
             lane_ = (Lane)lane;
         }
+        return true;
+    }
+    if (button == kBtnInsert)
+    {
+        // Insert puts copied steps down from the cursor on. With nothing copied it's the
+        // app's: what Rec puts into the loop.
+        if (clipCount_ == 0)
+            return false;
+        if (!down || !hasLoop(ui))
+            return true;
+        int put = 0;
+        for (; put < clipCount_ && step_ + put < kSteps; put++)
+        {
+            for (int l = 0; l < kLanes; l++)
+                ui.setStep(ui.track, step_ + put, l, clip_[put][l]);
+        }
+        sayf(ui, "%d steps put on loop %d from step %d", put, ui.track + 1, step_ + 1);
+        return true;
+    }
+    if (button == kBtnCopy && first() != last())
+    {
+        if (!down)
+            return true;
+        clipCount_ = 0;
+        for (int s = first(); s <= last(); s++, clipCount_++)
+        {
+            for (int l = 0; l < kLanes; l++)
+                clip_[clipCount_][l] = (uint16_t)ui.steps[ui.track][s][l];
+        }
+        sayf(ui, "Steps %d to %d copied: Insert puts them", first() + 1, last() + 1);
         return true;
     }
     if (button == kBtnCopy)
@@ -111,7 +147,7 @@ bool StepsPage::button(Ui& ui, Button button, bool down)
     if (button == kBtnLeft || button == kBtnRight)
     {
         if (down)
-            step_ = (step_ + (button == kBtnRight ? 1 : kSteps - 1)) % kSteps;
+            step_ = end_ = (step_ + (button == kBtnRight ? 1 : kSteps - 1)) % kSteps;
         return true;
     }
     if (button != kBtnDelete)
@@ -124,6 +160,11 @@ bool StepsPage::button(Ui& ui, Button button, bool down)
         for (int i = 0; i < kSteps * kLanes; i++)
             ui.setStep(ui.track, i / kLanes, i % kLanes, 0);
         ui.say("All locks off this loop");
+    }
+    else if (first() != last())
+    {
+        for (int s = first(); s <= last(); s++)
+            ui.setStep(ui.track, s, lane_, 0);
     }
     else if (ui.steps[ui.track][step_][lane_] == 0)
     {
@@ -168,7 +209,8 @@ bool StepsPage::encoder(Ui& ui, int delta)
         int semitones = (now == 0 ? 0 : noteOf((uint16_t)now)) + delta;
         semitones =
           semitones < -kNoteRange ? -kNoteRange : (semitones > kNoteRange ? kNoteRange : semitones);
-        ui.setStep(ui.track, step_, lane_, noteWord(semitones));
+        for (int s = first(); s <= last(); s++)
+            ui.setStep(ui.track, s, lane_, noteWord(semitones));
         return true;
     }
     const int type = now >> 8;
@@ -186,12 +228,47 @@ bool StepsPage::encoder(Ui& ui, int delta)
     // Shift turns the big knobs in tens.
     int value = (now & 0xFF) + delta * (ui.shift && info.max > 10 ? 10 : 1);
     value = value < info.min ? info.min : (value > info.max ? info.max : value);
-    ui.setStep(ui.track, step_, lane_, fxWord((StepFx)type, value));
+    for (int s = first(); s <= last(); s++)
+        ui.setStep(ui.track, s, lane_, fxWord((StepFx)type, value));
+    return true;
+}
+
+bool StepsPage::left(Ui&, int, int column, bool down)
+{
+    if (!down)
+        return true;
+    if (column < kLanes)
+    {
+        lane_ = (Lane)column;
+        return true;
+    }
+    step_ = 0;
+    end_ = kSteps - 1;
+    return true;
+}
+
+void StepsPage::leftLeds(Ui& ui, uint8_t level[kTracks][4])
+{
+    for (int t = 0; t < ui.trackCount(); t++)
+    {
+        for (int c = 0; c < 4; c++)
+            level[t][c] = t == ui.track && c == (int)lane_ ? led::kBright : led::kDim;
+    }
+}
+
+bool StepsPage::leftHelp(Ui&, int, char names[4][12])
+{
+    static const char* const kNames[4] = { "Note", "Fx 1", "Fx 2", "All 8" };
+    for (int n = 0; n < 4; n++)
+        snprintf(names[n], 12, "%s", kNames[n]);
     return true;
 }
 
 bool StepsPage::strip(Ui& ui, int track, int step, bool down)
 {
+    const uint8_t bit = (uint8_t)(1 << step);
+    const uint8_t others = (uint8_t)(padsDown_[track] & ~bit);
+    padsDown_[track] = (uint8_t)(down ? padsDown_[track] | bit : padsDown_[track] & ~bit);
     if (!down)
         return true;
     // Shift + pad: the loop's patterns, one to eight along its row.
@@ -203,7 +280,17 @@ bool StepsPage::strip(Ui& ui, int track, int step, bool down)
             pickPattern(ui, track, step);
         return true;
     }
-    step_ = step;
+    if (others != 0)
+    {
+        // A second pad while one is held: every step from that one to this.
+        int held = 0;
+        while ((others & (1 << held)) == 0)
+            held++;
+        step_ = held;
+        end_ = step;
+        return true;
+    }
+    step_ = end_ = step;
     return true;
 }
 
@@ -268,13 +355,13 @@ void StepsPage::drawPattern(Ui& ui)
             g.rect(0, y, Gfx::kWidth, kRowTall - 2);
         }
         snprintf(text, sizeof(text), "%d", s + 1);
-        g.colour(s == step_ ? colour::kWhite : colour::kMid);
+        g.colour(chosen(s) ? colour::kWhite : colour::kMid);
         g.text(kFontRegular14, 16, y + 12, text);
         for (int t = 0; t < count; t++)
         {
             const TrackView& view = ui.engine->track(t);
             const int x = kNumberWide + t * kColWide;
-            const bool here = t == ui.track && s == step_;
+            const bool here = t == ui.track && chosen(s);
             const bool playing = view.length.load() != 0 && view.step.load() == s;
             if (playing)
             {
@@ -320,12 +407,16 @@ void StepsPage::draw(Ui& ui)
     // What the knob is on, in words.
     char text[64], value[16];
     formatStep(lane_, ui.steps[ui.track][step_][lane_], value, sizeof(value));
-    snprintf(text,
-             sizeof(text),
-             "Loop %d  step %d  %s",
-             ui.track + 1,
-             step_ + 1,
-             value[0] ? value : "empty");
+    if (first() != last())
+        snprintf(
+          text, sizeof(text), "Loop %d  steps %d to %d", ui.track + 1, first() + 1, last() + 1);
+    else
+        snprintf(text,
+                 sizeof(text),
+                 "Loop %d  step %d  %s",
+                 ui.track + 1,
+                 step_ + 1,
+                 value[0] ? value : "empty");
     g.colour(colour::kText);
     g.text(kFontRegular14, Gfx::kWidth - 16, kBodyTop + 8, text, kRight);
     if (pattern_)
@@ -403,7 +494,7 @@ void StepsPage::draw(Ui& ui)
         if (selected)
         {
             g.colour(colour::kWhite);
-            g.outline(x0 + step_ * kCell, y + 3, kCell, 72);
+            g.outline(x0 + first() * kCell, y + 3, kCell * (last() - first() + 1), 72);
         }
         // The tape head. On a retouched step it visibly leaves the clock and comes back.
         g.colour(colour::kAmber);
@@ -446,8 +537,8 @@ void StepsPage::leds(Ui& ui, uint8_t level[kTracks][8])
             if (s == playing)
                 level[t][s] = led::kBright;
         }
-        if (t == ui.track && ui.blink(300))
-            level[t][step_] = level[t][step_] == led::kBright ? led::kDim : led::kBright;
+        for (int s = first(); s <= last() && t == ui.track && ui.blink(300); s++)
+            level[t][s] = level[t][s] == led::kBright ? led::kDim : led::kBright;
     }
 }
 
