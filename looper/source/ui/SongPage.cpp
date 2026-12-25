@@ -183,22 +183,46 @@ bool SongPage::encoder(Ui& ui, int delta)
 
 // The pads write the song: a scene's pad puts it on the row under the cursor and moves on,
 // so tapping scenes in order is the arrangement.
-bool SongPage::strip(Ui& ui, int, int step, bool down)
+bool SongPage::strip(Ui& ui, int track, int step, bool down)
 {
+    const uint8_t bit = (uint8_t)(1 << step);
+    const uint8_t others = (uint8_t)(padsDown_[track] & ~bit);
+    padsDown_[track] = (uint8_t)(down ? padsDown_[track] | bit : padsDown_[track] & ~bit);
     if (!down || step >= kScenes)
         return true;
+    if (others != 0)
+    {
+        // A second pad while one is held: the held one is already on its row, and the
+        // stored scenes from there to this one follow it, a row each, up or down.
+        int held = 0;
+        while ((others & (1 << held)) == 0)
+            held++;
+        const int way = step > held ? 1 : -1;
+        for (int s = held + way; s != step + way; s += way)
+        {
+            if (ui.engine->scene(s).used.load() != 0 && !put(ui, s))
+                break;
+        }
+        return true;
+    }
     if (ui.engine->scene(step).used.load() == 0)
     {
         ui.say("That scene is empty: store it on the Scenes page");
         return true;
     }
+    put(ui, step);
+    return true;
+}
+
+bool SongPage::put(Ui& ui, int step)
+{
     const int rows = length(ui);
     if (cursor_ > rows)
         cursor_ = rows;
     if (cursor_ >= Ui::kSongRows)
     {
         ui.say("The song is full");
-        return true;
+        return false;
     }
     if (cursor_ == rows || ui.songBars[cursor_] == 0)
         ui.songBars[cursor_] = cursor_ > 0 ? ui.songBars[cursor_ - 1] : 4;

@@ -561,7 +561,7 @@ void App::handleButton(Button button, bool down)
         return;
     }
     // Delete is the page's first too: on a page with a cursor it deletes what's under it.
-    if ((button == kBtnDelete || button == kBtnCopy || button == kBtnRec) &&
+    if ((button == kBtnDelete || button == kBtnCopy || button == kBtnInsert || button == kBtnRec) &&
         page_->button(ui_, button, down))
         return;
     if (!down)
@@ -714,6 +714,19 @@ void App::handlePad(int pad, bool down)
             home_.strip(ui_, track, column - 4, down);
         return;
     }
+    if (page_->ownsLeft(ui_))
+    {
+        // Mute is the one of the four that's wanted in the middle of an edit.
+        if (ui_.shift && column == 0)
+        {
+            if (down)
+                engine_.post(Engine::kMute, (uint8_t)track);
+            return;
+        }
+        if (!page_->left(ui_, track, column, down) && down)
+            ui_.say("That pad has no use here");
+        return;
+    }
     if (!down)
         return;
     const TrackView& view = engine_.track(track);
@@ -750,6 +763,11 @@ void App::updateLeds()
     uint8_t grid[kTracks][12];
     memset(grid, led::kOff, sizeof(grid));
     const bool whole = page_->padLeds(ui_, grid);
+    const bool own = page_->ownsLeft(ui_);
+    uint8_t lefts[kTracks][4];
+    memset(lefts, led::kOff, sizeof(lefts));
+    if (own)
+        page_->leftLeds(ui_, lefts);
 
     for (int t = 0; t < kTracks; t++)
     {
@@ -772,6 +790,8 @@ void App::updateLeds()
         const uint8_t undo = view.undo.load();
         row[3] = undo == 2 ? led::kLit : (undo == 1 ? led::kDim : led::kOff);
         memcpy(row + 4, strips[t], 8);
+        if (own)
+            memcpy(row, lefts[t], 4);
         if (whole)
             memcpy(row, grid[t], 12);
     }
@@ -877,6 +897,10 @@ void App::drawPadLegend()
     static const char* const kFixed[4] = { "Rec", "Play", "Mute", "Undo" };
     char said[2][48];
     memset(said, 0, sizeof(said));
+    uint8_t leftLevel[kTracks][4];
+    memset(leftLevel, 0, sizeof(leftLevel));
+    page_->leftLeds(ui_, leftLevel);
+    const char* pair = page_->pairHelp(ui_);
     for (int row = 0; row < kTracks; row++)
     {
         char what[2][48], names[2][8][12];
@@ -890,16 +914,24 @@ void App::drawPadLegend()
             snprintf(what[0], sizeof(what[0]), "Jump to that eighth of the loop");
             for (int n = 0; n < 8; n++)
                 snprintf(names[0][n], sizeof(names[0][n]), "%d/8", n + 1);
+            pair = "Two pads in a row: play just that span. With Shift it stays";
         }
+        char lefts[4][12];
+        memset(lefts, 0, sizeof(lefts));
+        const bool own = page_->ownsLeft(ui_);
+        if (own)
+            page_->leftHelp(ui_, row, lefts);
         if (row == 0)
             memcpy(said, what, sizeof(said));
         const int y = kTop + row * (kTall + 8);
         for (int c = 0; c < 12; c++)
         {
             const int x = kLeft + c * kCell;
-            const char* word = c < 4 ? kFixed[c] : names[0][c - 4];
-            const char* more = c < 4 || !has[1] ? "" : names[1][c - 4];
-            const bool lit = c >= 4 && level[row][c - 4] == led::kBright;
+            const char* word = c < 4 ? (own ? lefts[c] : kFixed[c]) : names[0][c - 4];
+            const char* more =
+              c < 4 ? (own && c == 0 ? "Mute" : "") : (has[1] ? names[1][c - 4] : "");
+            const bool lit =
+              c >= 4 ? level[row][c - 4] == led::kBright : own && leftLevel[row][c] == led::kBright;
             const bool blank = word[0] == 0 && more[0] == 0;
             gfx_.colour(lit ? colour::kWhite : colour::kPanel);
             gfx_.rect(x, y, kCell - 6, kTall);
@@ -916,7 +948,12 @@ void App::drawPadLegend()
     }
     // What the right-hand eight are, and in amber what they are with Shift.
     gfx_.colour(colour::kLabel);
-    gfx_.text(kFontRegular12, kLeft, kTop - 22, "The loop on that row");
+    gfx_.text(kFontRegular12,
+              kLeft,
+              kTop - 22,
+              page_->ownsLeft(ui_) ? "This page's own" : "The loop on that row");
+    if (pair != nullptr)
+        gfx_.text(kFontRegular12, kLeft + 4 * kCell, kTop - 46, pair);
     gfx_.colour(colour::kWhite);
     gfx_.text(kFontRegular14, kLeft + 4 * kCell, kTop - 24, said[0]);
     if (said[1][0] != 0)

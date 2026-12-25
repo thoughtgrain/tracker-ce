@@ -133,8 +133,27 @@ bool EditPage::encoder(Ui& ui, int delta)
 // The pads of the selected loop's row put the point being moved on an eighth of the loop.
 bool EditPage::strip(Ui& ui, int track, int step, bool down)
 {
-    if (!down || track != ui.track)
+    const uint8_t bit = (uint8_t)(1 << step);
+    const uint8_t others = (uint8_t)(padsDown_[track] & ~bit);
+    padsDown_[track] = (uint8_t)(down ? padsDown_[track] | bit : padsDown_[track] & ~bit);
+    if (!down)
+        return true;
+    if (track != ui.track)
         return false;
+    if (others != 0)
+    {
+        // Two pads held: the loop's two points in one go, round the eighths between them.
+        int first = 0;
+        while ((others & (1 << first)) == 0)
+            first++;
+        const int low = first < step ? first : step, high = first < step ? step : first;
+        setTrim(
+          ui, track, (uint32_t)low * (kTrimUnits / 8), (uint32_t)(high + 1) * (kTrimUnits / 8));
+        char text[64];
+        snprintf(text, sizeof(text), "Start and End: eighths %d to %d", low + 1, high + 1);
+        ui.say(text);
+        return true;
+    }
     if (marker_ == 2)
     {
         const uint32_t length = ui.engine->track(ui.track).length.load();
@@ -346,6 +365,39 @@ void EditPage::leds(Ui& ui, uint8_t level[kTracks][8])
 
 namespace looper
 {
+bool EditPage::left(Ui& ui, int track, int column, bool down)
+{
+    if (!down)
+        return true;
+    if (column < 3)
+    {
+        marker_ = (uint8_t)column;
+        return true;
+    }
+    setTrim(ui, track, 0, kTrimUnits);
+    char text[48];
+    snprintf(text, sizeof(text), "Loop %d plays whole", track + 1);
+    ui.say(text);
+    return true;
+}
+
+void EditPage::leftLeds(Ui& ui, uint8_t level[kTracks][4])
+{
+    for (int t = 0; t < ui.trackCount(); t++)
+    {
+        for (int c = 0; c < 4; c++)
+            level[t][c] = t == ui.track && c == marker_ ? led::kBright : led::kDim;
+    }
+}
+
+bool EditPage::leftHelp(Ui&, int, char names[4][12])
+{
+    static const char* const kNames[4] = { "Start", "End", "Spot", "Whole" };
+    for (int n = 0; n < 4; n++)
+        snprintf(names[n], 12, "%s", kNames[n]);
+    return true;
+}
+
 bool EditPage::padHelp(Ui&, int, bool shifted, char what[48], char names[8][12])
 {
     if (shifted)

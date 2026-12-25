@@ -350,13 +350,91 @@ bool HomePage::encoder(Ui& ui, int delta)
     return true;
 }
 
+uint32_t trimPoint(const Ui& ui, int track, int which)
+{
+    return which == 0 ? trimUnits(ui.params[track][kTrimStart], ui.params[track][kTrimStartFine])
+                      : trimUnits(ui.params[track][kTrimEnd], ui.params[track][kTrimEndFine]);
+}
+
+void setTrim(Ui& ui, int track, uint32_t from, uint32_t to)
+{
+    auto set = [&](int which, uint32_t units)
+    {
+        ui.setParam(track, which == 0 ? kTrimStart : kTrimEnd, (int)(units / 200));
+        ui.setParam(track, which == 0 ? kTrimStartFine : kTrimEndFine, (int)(units % 200));
+    };
+    // The end first when the new stretch lies past the old one, so the start never passes it.
+    const bool endFirst = from >= trimPoint(ui, track, 1);
+    set(endFirst ? 1 : 0, endFirst ? to : from);
+    set(endFirst ? 0 : 1, endFirst ? from : to);
+}
+
+// One pad is a place and two are a span. A pad alone jumps the loop to that eighth, in time.
+// Two held in a row make the loop play only what lies between them, still on the bar clock,
+// so letting go puts it back where it would have been. With Shift the span stays, and it is
+// then the loop's Start and End like any set on the Edit page: a scene stores it, the project
+// keeps it. Either end pad of a span that's staying lets it go.
 bool HomePage::strip(Ui& ui, int track, int step, bool down)
 {
+    const uint8_t bit = (uint8_t)(1 << step);
+    constexpr uint32_t kEighth = kTrimUnits / 8;
+    char text[64];
     if (!down)
+    {
+        padsDown_[track] = (uint8_t)(padsDown_[track] & ~bit);
+        const bool two = (padsDown_[track] & (padsDown_[track] - 1)) != 0;
+        if (spanHeld_[track] && !two)
+        {
+            spanHeld_[track] = false;
+            if (!spanKept_[track])
+                setTrim(ui, track, back_[track].from, back_[track].to);
+        }
         return true;
+    }
     if (ui.engine->track(track).length.load() == 0)
     {
         ui.say("Nothing recorded on this loop yet");
+        return true;
+    }
+    const uint8_t others = (uint8_t)(padsDown_[track] & ~bit);
+    padsDown_[track] = (uint8_t)(padsDown_[track] | bit);
+    const uint32_t from = trimPoint(ui, track, 0), to = trimPoint(ui, track, 1);
+    if (others != 0)
+    {
+        int first = 0;
+        while ((others & (1 << first)) == 0)
+            first++;
+        const int low = first < step ? first : step, high = first < step ? step : first;
+        if (!spanHeld_[track])
+            back_[track] = { from, to };
+        if (ui.shift && !spanKept_[track])
+        {
+            before_[track] = back_[track];
+            haveBefore_[track] = true;
+        }
+        spanHeld_[track] = true;
+        spanKept_[track] = ui.shift;
+        setTrim(ui, track, (uint32_t)low * kEighth, (uint32_t)(high + 1) * kEighth);
+        snprintf(text,
+                 sizeof(text),
+                 ui.shift ? "Loop %d stays on eighths %d to %d" : "Loop %d: eighths %d to %d",
+                 track + 1,
+                 low + 1,
+                 high + 1);
+        ui.say(text);
+        return true;
+    }
+    const bool trimmed = from != 0 || to != kTrimUnits;
+    if (trimmed && from % kEighth == 0 && to % kEighth == 0 &&
+        ((uint32_t)step == from / kEighth || (uint32_t)step + 1 == to / kEighth))
+    {
+        // An end of a span that stayed: the loop goes back to what it played before it.
+        const Span whole;
+        const Span& then = haveBefore_[track] ? before_[track] : whole;
+        setTrim(ui, track, then.from, then.to);
+        spanKept_[track] = haveBefore_[track] = false;
+        snprintf(text, sizeof(text), "Loop %d: the span is let go", track + 1);
+        ui.say(text);
         return true;
     }
     ui.engine->post(Engine::kJump, (uint8_t)track, step);
@@ -631,6 +709,17 @@ void HomePage::draw(Ui& ui)
                 }
                 g.endLines();
             }
+            const uint32_t from = trimPoint(ui, i, 0), to = trimPoint(ui, i, 1);
+            if (from != 0 || to != kTrimUnits)
+            {
+                // The part that plays, when it isn't all of it: a bracket over the lane.
+                const int a = kWaveX + (int)((uint64_t)from * kLaneWidth / kTrimUnits);
+                const int b = kWaveX + (int)((uint64_t)to * kLaneWidth / kTrimUnits);
+                g.colour(colour::kAmber);
+                g.rect(a, waveY - 5, b - a, 2);
+                g.rect(a, waveY - 5, 2, 9);
+                g.rect(b - 2, waveY - 5, 2, 9);
+            }
             if (state != TrackState::kRecording)
             {
                 const uint32_t head = view.position.load();
@@ -725,8 +814,16 @@ void loopLeds(Ui& ui, uint8_t level[kTracks][8])
             continue;
         const uint32_t eighth = (uint32_t)((uint64_t)view.position.load() * 8 / length);
         const bool playing = view.state.load() != TrackState::kStopped;
+        // A loop playing less than all of itself shows which part on its pads.
+        const uint32_t from = trimPoint(ui, i, 0), to = trimPoint(ui, i, 1);
+        const bool trimmed = from != 0 || to != kTrimUnits;
         for (int s = 0; s < 8; s++)
-            level[i][s] = (uint32_t)s == eighth && playing ? led::kBright : led::kDim;
+        {
+            const uint32_t a = (uint32_t)s * (kTrimUnits / 8), b = a + kTrimUnits / 8;
+            level[i][s] = trimmed && a < to && b > from ? led::kLit : led::kDim;
+            if ((uint32_t)s == eighth && playing)
+                level[i][s] = led::kBright;
+        }
     }
 }
 
@@ -1123,10 +1220,42 @@ bool ChainPage::encoder(Ui& ui, int delta)
     return true;
 }
 
+// The twelve pads of a row are twelve places of the selected knob on that row's loop, low to
+// high. Two held together are the low and the high of a swing: the knob goes to the middle
+// and the modulator on show is linked to it by as much as carries it from one to the other.
+int ChainPage::placeValue(Param id, int at)
+{
+    if (id == kTapeSpeed)
+    {
+        // Speeds worth landing on: -2, -1, -1/2, -1/4, stop, 1/4, 1/2, 3/4, 1, 1.25, 1.5, 2.
+        static const uint8_t kSpeeds[12] = { 0, 40, 60, 70, 80, 90, 100, 110, 120, 130, 140, 160 };
+        return kSpeeds[at];
+    }
+    const int max = kParams[id].max;
+    // A stepped parameter with fewer values than pads uses the leftmost ones.
+    return max < 11 ? (at > max ? max : at) : (at * max + 5) / 11;
+}
+
 bool ChainPage::strip(Ui& ui, int track, int step, bool down)
 {
+    return place(ui, track, step + 4, down);
+}
+
+bool ChainPage::left(Ui& ui, int track, int column, bool down)
+{
+    return place(ui, track, column, down);
+}
+
+bool ChainPage::place(Ui& ui, int track, int at, bool down)
+{
+    const uint16_t bit = (uint16_t)(1 << at);
+    const uint16_t others = (uint16_t)(placesDown_[track] & ~bit);
+    placesDown_[track] = (uint16_t)(down ? placesDown_[track] | bit : placesDown_[track] & ~bit);
+    const int step = at - 4;
     if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
     {
+        if (step < 0)
+            return false;
         // Playing the grains: a pad holds that loop's cloud to an eighth of the loop for as
         // long as it's down. With Shift it stays there; the same pad again lets it go.
         if (down)
@@ -1147,12 +1276,15 @@ bool ChainPage::strip(Ui& ui, int track, int step, bool down)
     const Param id = selected();
     if (id == kSlotColumn)
     {
-        if (step < kModSlots)
-            slot_ = (uint8_t)step;
+        if (at >= kModSlots)
+            return false;
+        slot_ = (uint8_t)at;
         return true;
     }
     if (id == kFx1Type || id == kFx2Type)
     {
+        if (step < 0)
+            return false;
         // With the Effect column chosen the pads are the effect's presets, on that row's loop:
         // the built-in eight, and with Shift your own eight.
         if (ui.shift)
@@ -1161,15 +1293,35 @@ bool ChainPage::strip(Ui& ui, int track, int step, bool down)
             applyPreset(ui, track, step);
         return true;
     }
+    if (id >= kParamCount)
+        return false;
     const int max = kParams[id].max;
-    // The eight pads are eight positions of the knob, low to high. A stepped parameter with
-    // fewer values than pads uses the leftmost ones.
-    int value = max < 7 ? (step > max ? max : step) : (step * max + 3) / 7;
-    if (id == kTapeSpeed)
+    if (max < 11 && at > max)
+        return false;
+    const int value = placeValue(id, at);
+    if (others != 0 && max >= 11 && modulatable(id))
     {
-        // Speeds worth landing on: -2, -1, -1/2, stop, 1/2, 1, 1.5, 2.
-        static const uint8_t kSpeeds[8] = { 0, 40, 60, 80, 100, 120, 140, 160 };
-        value = kSpeeds[step];
+        int first = 0;
+        while ((others & (1 << first)) == 0)
+            first++;
+        const int other = placeValue(id, first);
+        const int low = other < value ? other : value, high = other < value ? value : other;
+        // (A link's full depth swings a knob half its travel either way.)
+        const int depth = (high - low) * 100 / max;
+        ui.setParam(track, id, (low + high) / 2);
+        ui.setMod(track, slot_, id, depth < 1 ? 1 : depth);
+        char from[12], to[12], text[64];
+        formatParam(id, low, from, sizeof(from));
+        formatParam(id, high, to, sizeof(to));
+        snprintf(text,
+                 sizeof(text),
+                 "Mod %d moves %s from %s to %s",
+                 slot_ + 1,
+                 kParams[id].name,
+                 from,
+                 to);
+        ui.say(text);
+        return true;
     }
     ui.setParam(track, id, value);
     return true;
@@ -2227,28 +2379,82 @@ bool ChainPage::padHelp(Ui& ui, int, bool shifted, char what[48], char names[8][
             snprintf(names[n], 12, "%s", kFxPresetTable[kind_][n].name);
         return true;
     }
-    if (id == kSlotColumn || id >= kParamCount)
+    if (id == kSlotColumn)
+    {
+        snprintf(what, 48, "The loop's four modulators");
+        return true;
+    }
+    if (id >= kParamCount)
         return false;
     snprintf(what, 48, "Set %s", kParams[id].name);
     const int max = kParams[id].max;
-    for (int n = 0; n < 8; n++)
+    for (int n = 4; n < 12; n++)
     {
-        if (max < 7 && n > max)
+        if (max < 11 && n > max)
             continue;
-        formatParam(id, max < 7 ? n : (n * max + 3) / 7, names[n], 12);
+        formatParam(id, placeValue(id, n), names[n - 4], 12);
     }
     return true;
 }
 
-void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
+bool ChainPage::leftHelp(Ui& ui, int, char names[4][12])
 {
     followFx(ui);
+    if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
+        return true;
+    const Param id = selected();
+    if (id == kSlotColumn)
+    {
+        for (int n = 0; n < kModSlots && n < 4; n++)
+            snprintf(names[n], 12, "Mod %d", n + 1);
+        return true;
+    }
+    if (id == kFx1Type || id == kFx2Type || id >= kParamCount)
+        return true;
+    const int max = kParams[id].max;
+    for (int n = 0; n < 4 && n <= max; n++)
+        formatParam(id, placeValue(id, n), names[n], 12);
+    return true;
+}
+
+const char* ChainPage::pairHelp(Ui& ui)
+{
+    followFx(ui);
+    if (fx_ >= 0 && kind_ == kFxGrain && pinMode_)
+        return nullptr;
+    const Param id = selected();
+    if (id >= kParamCount || id == kFx1Type || id == kFx2Type || kParams[id].max < 11 ||
+        !modulatable(id))
+        return nullptr;
+    return "Two pads in a row: the modulator swings the knob between them";
+}
+
+void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
+{
+    uint8_t all[kTracks][12];
+    placeLeds(ui, all);
+    for (int t = 0; t < kTracks; t++)
+        memcpy(level[t], all[t] + 4, 8);
+}
+
+void ChainPage::leftLeds(Ui& ui, uint8_t level[kTracks][4])
+{
+    uint8_t all[kTracks][12];
+    placeLeds(ui, all);
+    for (int t = 0; t < kTracks; t++)
+        memcpy(level[t], all[t], 4);
+}
+
+void ChainPage::placeLeds(Ui& ui, uint8_t level[kTracks][12])
+{
+    followFx(ui);
+    memset(level, led::kOff, kTracks * 12);
     if (fx_ >= 0 && column_[device_] == 0 && kind_ != kFxOff && !(kind_ == kFxGrain && pinMode_))
     {
         // The Effect column: the pads are presets, and a preset isn't a state to show.
         for (int t = 0; t < kTracks; t++)
         {
-            for (int s = 0; s < 8; s++)
+            for (int s = 4; s < 12; s++)
                 level[t][s] = led::kDim;
         }
         return;
@@ -2257,8 +2463,8 @@ void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
     {
         for (int t = 0; t < kTracks; t++)
         {
-            for (int s = 0; s < 8; s++)
-                level[t][s] = s == pinned_[t] ? led::kBright : led::kDim;
+            for (int s = 4; s < 12; s++)
+                level[t][s] = s - 4 == pinned_[t] ? led::kBright : led::kDim;
         }
         return;
     }
@@ -2268,19 +2474,26 @@ void ChainPage::leds(Ui& ui, uint8_t level[kTracks][8])
         // The first four pads of each row are the four modulators.
         for (int t = 0; t < kTracks; t++)
         {
-            for (int s = 0; s < 8; s++)
-                level[t][s] = s == slot_ ? led::kBright : (s < kModSlots ? led::kDim : led::kOff);
+            for (int s = 0; s < kModSlots; s++)
+                level[t][s] = s == slot_ ? led::kBright : led::kDim;
         }
         return;
     }
+    if (id >= kParamCount)
+        return;
     const int max = kParams[id].max;
     for (int t = 0; t < kTracks; t++)
     {
-        const int value = ui.params[t][id];
-        const int at = max < 7 ? value : (value * 7 + max / 2) / max;
-        for (int s = 0; s < 8; s++)
+        // The place whose value the knob has reached.
+        int at = 0;
+        for (int s = 1; s < 12 && (max >= 11 || s <= max); s++)
         {
-            if (max < 7 && s > max)
+            if (placeValue(id, s) <= ui.params[t][id])
+                at = s;
+        }
+        for (int s = 0; s < 12; s++)
+        {
+            if (max < 11 && s > max)
                 level[t][s] = led::kOff;
             else
                 level[t][s] = s == at ? led::kBright : (s < at ? led::kLit : led::kDim);

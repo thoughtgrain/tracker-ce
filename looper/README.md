@@ -88,7 +88,9 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Pads, column 2 | Play / stop that track |
 | Pads, column 3 | Mute |
 | Pads, column 4 | Undo / redo the last overdub |
-| Pads, columns 5–12 | The track's strip. On most pages: jump to that eighth of the loop, in time. On the step pages: pick the step to write on. On an effect or settings page: eight positions of the selected knob for that track. With an FX page's Effect column chosen: that effect's eight presets. On the Edit page: put the selected loop point on that eighth |
+| Pads, columns 1–4, on the Note / FX, Edit and effect pages | That page's own (see "The pads: a point and a span" below). Mute is Shift + the row's first pad there |
+| Pads, columns 5–12 | The track's strip. On most pages: jump to that eighth of the loop, in time. On the step pages: pick the step to write on. On an effect or settings page: places of the selected knob for that track. With an FX page's Effect column chosen: that effect's eight presets. On the Edit page: put the selected loop point on that eighth |
+| Two pads of a row, held | A span between two places, where one pad is a place: the part of the loop to play, both loop points, a run of steps, the two ends of a modulator's swing, a pair of scenes, a run of scenes |
 | Screen keys | What the label above them says, for the selected track |
 | Encoder | The value in focus (on Loops: the track's level, or tempo after tapping) |
 | Shift (held) | The pad legend: the whole grid drawn on screen, a word on each pad for what it does on this page, and in amber what it does with Shift |
@@ -120,6 +122,35 @@ S.Load is the sample browser (below). Every key on the panel has a job, and no k
 Pad lights mean one thing each: off is nothing there, dim is there and idle, lit is on, bright is happening now, blinking is waiting for the bar line.
 
 **The first loop sets the bar.** With the metronome off, whatever you record becomes 1, 2, 4… bars at a playable tempo. A sample loaded as the first loop is measured the same way: a four-second break is two bars at 120, not one at 60. With it on, you get a one-bar count-in and whole-bar takes at the tempo you set. Every later take is rounded to the nearest whole bar and keeps recording up to the bar line if you press early, so loops can't drift: there is one clock, and a loop's position is derived from it.
+
+### The pads: a point and a span
+
+I wanted one rule for the pads that holds on every page, so there's less to remember: **one pad is a place, and two pads held in the same row are everything between two places.** What a "place" is depends on the page, and the Shift legend says so in a line above the grid.
+
+| Page | One pad | Two pads held in a row |
+| :--- | :--- | :--- |
+| Loops (and any page that leaves the pads as the loop's eighths) | Jump to that eighth, in time | The loop plays only the span between them. Let go and it's the whole loop again |
+| Edit | Put the chosen point on that eighth | Start and End at once, round those eighths |
+| Note, FX 1, FX 2 | Pick the step to write on | Those steps together: a key, the encoder or Delete acts on all of them |
+| An effect, Tape or Mix page | Put the knob at that place | The knob's modulator swings it between the two places |
+| Scenes | Launch | The pair for the encoder to morph between |
+| Song | Put that scene on the row | Every stored scene from the first to the second, a row each |
+
+**The span on the Loops page.** It reads the same bar clock as the whole loop does, so the span is in time while it's held, and letting go puts the loop back where it would have been if I'd never touched it. How: the span is the loop's Start and End (the Edit page's two points), set while the pads are down and put back after. That's also why holding **Shift** as the second pad goes down makes it stay: it's then an ordinary pair of loop points, which a scene stores and the project keeps. A bracket over the lane shows the part that plays, and the pads inside it are lit. Pressing either end pad of a span that stayed lets it go, back to whatever the loop played before. What I gave up for that: on a loop with a span, its two end pads don't jump any more.
+
+**Steps together.** On the step pages the run stays chosen after the pads are let go, until a pad or an arrow picks one step again. With a run chosen, **Copy** takes those steps (all three fields of each) and **Insert** puts them down from the cursor on, in whichever loop the cursor is. With one step chosen Copy is what it was: the pattern into the loop's next empty one. With nothing copied Insert is what it was too: what Rec puts into the loop.
+
+**A modulator's swing.** Hold the pad where the knob should bottom out and the pad where it should top out. The knob goes to the middle and the modulator on show (Mod 1 unless I've picked another on the Motion page) is linked to it by as much as carries it from one to the other. It's the same link as holding the knob's key and turning; the pads are a quicker way to say "between here and here". Only knobs a modulator can move, and only ones with a full travel: a choice like a filter's mode has no between.
+
+**The left four pads.** Rec, Play, Mute and Undo are on the pages I play from: Loops, Scenes, Song and the rest. On the pages I edit on they were a third of the grid saying the same four things, when the Rec and Play buttons already work the selected loop. So there the page has them:
+
+| Page | The left four pads |
+| :--- | :--- |
+| Note, FX 1, FX 2 | Note, Fx 1, Fx 2 (which field of that loop's steps), and All 8 (every step chosen) |
+| Edit | Start, End, Spot (what the encoder and a pad move), and Whole (both points back to the ends) |
+| An effect, Tape or Mix page | Four more places of the knob: the whole row is twelve, low to high. On Motion's list they're Mod 1 to 4 |
+
+Mute is the one I still want in the middle of an edit, so it's **Shift + the row's first pad** on those pages. The cost is that the left four no longer mean the same thing everywhere; the legend shows what they are on the page I'm on. MIDI notes in still work record, play, mute and undo on every page.
 
 ## USB: samples and firmware without taking the card out
 
