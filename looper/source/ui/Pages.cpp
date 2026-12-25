@@ -630,6 +630,20 @@ void HomePage::draw(Ui& ui)
             g.colour(colour::kAmber);
             g.text(kFontRegular12, at, y + 64, "M");
         }
+        // Which of its eight patterns the loop is on, once it's off the first, and where
+        // it's going at the bar line.
+        {
+            const uint8_t pattern = view.pattern.load(), next = view.patternNext.load();
+            char which[12];
+            which[0] = 0;
+            if (next != 0xFF)
+                snprintf(which, sizeof(which), "P%d>%d", pattern + 1, next + 1);
+            else if (pattern != 0)
+                snprintf(which, sizeof(which), "P%d", pattern + 1);
+            g.colour(colour::kText);
+            if (length > 0 && which[0] != 0)
+                g.text(kFontRegular12, 100, y + 18, which, kRight);
+        }
 
         // The loop as 64 rounded bars, eight to a step, each as tall as that slice is loud:
         // the pattern editor's sample strip on its side. Red is recording, grey is a loop

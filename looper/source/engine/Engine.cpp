@@ -689,6 +689,7 @@ void Engine::handle(const Message& m)
             {
                 steps_[m.track][m.a / kLanes][m.a % kLanes].store((uint16_t)m.b);
                 bank_[m.track][pattern_[m.track]][m.a / kLanes][m.a % kLanes].store((uint16_t)m.b);
+                t.recSpent = (uint8_t)(t.recSpent & ~(1 << (m.a / kLanes)));
             }
             break;
         case kSetBankStep:
@@ -1312,6 +1313,7 @@ void Engine::readStep(int index)
     {
         t.stepNow = 0xFF;
         t.punchStep = 0xFF;
+        t.recStep = false;
         return;
     }
     // The step is a place on the tape, not a time in the bar: backwards, or shuffled, a lock
@@ -1343,6 +1345,7 @@ void Engine::readStep(int index)
         t.stepRatio = ratioOf(noteOf(note) + kNoteRange);
         t.stepRetouch = true;
     }
+    bool rec = false, recOnce = false;
     for (int lane = 0; lane < 2; lane++)
     {
         const uint16_t word = steps_[index][step][kLaneFx1 + lane].load(std::memory_order_relaxed);
@@ -1355,10 +1358,37 @@ void Engine::readStep(int index)
         {
             t.stepRepeat = amount < 1 ? 1 : (amount > 4 ? 4 : amount);
         }
+        else if (type == kFxRec)
+        {
+            rec = true;
+            recOnce = recOnce || amount != 2;
+        }
         else if (type > kFxNone && type < kFxCount)
         {
             t.lockParam[lane] = kStepFx[type].param;
             t.lockValue[lane] = (float)(amount > 100 ? 100 : amount) * 0.01f;
+        }
+    }
+    // A Rec lock is read as its step is entered and holds for the step: an overdub begins on
+    // the first locked step and ends with the first step that has none, so a run of them is
+    // one overdub, and one undo. A hand that stops it mid-step isn't overruled until the next
+    // locked step comes round.
+    if (t.stepEntered)
+    {
+        const uint8_t bit = (uint8_t)(1 << step);
+        t.recStep = rec && running_ && (!recOnce || (t.recSpent & bit) == 0);
+        if (t.recStep && recOnce)
+            t.recSpent = (uint8_t)(t.recSpent | bit);
+        if (t.recStep && t.state == TrackState::kPlaying)
+        {
+            startOverdub(t);
+            t.recByLock = t.state == TrackState::kOverdubbing;
+        }
+        else if (!t.recStep && t.recByLock)
+        {
+            if (t.state == TrackState::kOverdubbing)
+                t.dubbing = false;
+            t.recByLock = false;
         }
     }
     if (repeatAt >= 5)
@@ -1376,6 +1406,7 @@ void Engine::readStep(int index)
 void Engine::usePattern(int track, int pattern)
 {
     pattern_[track] = (uint8_t)pattern;
+    tracks_[track].recSpent = 0; // a pattern picked is a pattern armed
     for (int n = 0; n < kSteps * kLanes; n++)
         steps_[track][n / kLanes][n % kLanes].store(
           bank_[track][pattern][n / kLanes][n % kLanes].load(std::memory_order_relaxed),

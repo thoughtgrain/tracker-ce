@@ -472,6 +472,9 @@ enum Global : uint8_t
     // 100 kHz, 50 us), 1 the Americas (200 kHz, 75 us), 2 Australia (200 kHz, 50 us), 3 Japan
     // (76 to 108 MHz, 100 kHz, 50 us). The values are Radio::Region's.
     kRadioRegion,
+    // A footswitch on MIDI: the controller number that works Rec on the selected loop, as the
+    // Rec button does. 0: none.
+    kPedalCc,
     kGlobalCount
 };
 
@@ -530,6 +533,7 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
     { "Stereo", 50, 0, 100 },
     { "Rec waits", 0, 0, 6 },
     { "Region", 0, 0, 3 },
+    { "Pedal CC", 0, 0, 127 },
 };
 
 // The settings that belong to this Tracker and the room it's in rather than to a song. They
@@ -538,7 +542,7 @@ constexpr GlobalInfo kGlobals[kGlobalCount] = {
 constexpr Global kMachineGlobals[] = { kInputSource,  kRadioFreq,       kRadioRegion, kInputGain,
                                        kMonitor,      kClickLevel,      kLatency,     kLaneStyle,
                                        kMidiClockOut, kMidiTransportIn, kMidiNotesIn, kMidiChannel,
-                                       kRecThreshold };
+                                       kRecThreshold, kPedalCc };
 constexpr int kMachineGlobalCount = sizeof(kMachineGlobals) / sizeof(kMachineGlobals[0]);
 constexpr bool isMachineGlobal(Global id)
 {
@@ -576,8 +580,13 @@ enum StepFx : uint8_t
     kFxEcho,
     kFxSpace,
     kFxLevel,
+    // The step overdubs: what Rec would record goes onto the loop for as long as steps with
+    // this lock last. Value 1: once, then it's spent until the loop's pattern is picked again
+    // or the lock is rewritten. Value 2: on every pass.
+    kFxRec,
     kFxCount
 };
+constexpr int kStepFxKeys = 8; // the ones a screen key writes; Rec is written with Rec
 
 struct StepFxInfo
 {
@@ -599,6 +608,7 @@ constexpr StepFxInfo kStepFx[kFxCount] = {
     { "Echo", "Ech", 80, 0, 100, kEchoMix },
     { "Space", "Spc", 80, 0, 100, kSpaceSend },
     { "Level", "Lvl", 0, 0, 100, kLevel },
+    { "Rec", "Rec", 1, 1, 2, kParamCount },
 };
 
 constexpr int kNoteRange = 24; // semitones either way

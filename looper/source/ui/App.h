@@ -98,6 +98,13 @@ class App
     ImportPage import_;
     NamePage name_;
     bool legendOff_ = false; // Shift was used with a control in this hold
+    // Pattern held: the pads pick each loop's pattern, from any page. A tap (no pad in the
+    // hold) is still the Loops page. `patternBack_` is the pattern each loop was on before
+    // the last pick, which the same pad again goes back to.
+    bool patternHeld_ = false, patternUsed_ = false;
+    uint32_t patternMs_ = 0;
+    uint8_t patternBack_[kTracks] = {};
+    void pickPattern(int track, int pattern);
     SongPage song_;
     Recorder recorder_;
     UserPresets userPresets_;

@@ -280,6 +280,8 @@ void formatStep(int lane, int word, char* out, int size)
         return;
     if (type == kFxReverse)
         snprintf(out, size, "%s", kStepFx[type].brief);
+    else if (type == kFxRec)
+        snprintf(out, size, value == 2 ? "Rec" : "Rec 1");
     else if (type == kFxRepeat)
         snprintf(out,
                  size,
@@ -346,6 +348,12 @@ void formatGlobal(Global id, int value, char* out, int size)
             break;
         }
         case kCloudFreeze: snprintf(out, size, "%s", value ? "Frozen" : "Off"); break;
+        case kPedalCc:
+            if (value == 0)
+                snprintf(out, size, "Off");
+            else
+                snprintf(out, size, "CC %d", value);
+            break;
         case kRecThreshold:
             if (value == 0)
                 snprintf(out, size, "Off");

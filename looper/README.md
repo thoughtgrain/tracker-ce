@@ -93,6 +93,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Two pads of a row, held | A span between two places, where one pad is a place: the part of the loop to play, both loop points, a run of steps, the two ends of a modulator's swing, a pair of scenes, a run of scenes |
 | Screen keys | What the label above them says, for the selected track |
 | Encoder | The value in focus (on Loops: the track's level, or tempo after tapping) |
+| Pattern (held) + a pad | That row's loop goes to pattern 1 to 8 on the next bar line; the pad of the pattern it's on goes back to the one before. A tap is still the Loops page |
 | Shift (held) | The pad legend: the whole grid drawn on screen, a word on each pad for what it does on this page, and in amber what it does with Shift |
 | Up / Down | Select a track (pressing any pad of a row selects it too) |
 | Left / Right | On an FX page: the other effect slot. On the Tape, Motion and Mix pages: the next of those three |
@@ -174,7 +175,8 @@ On the jack and on USB, both ways. The settings are on the Settings page (S.Rec 
 
 - **Clock out.** 24 clocks a beat, with Start when the transport starts and Stop when it stops, so other gear follows Loopsie. The clock is counted from the bar the loops are cut to, not from the tempo number, so it can't drift from the audio. Each clock goes out at its own moment inside the audio block (the tracker firmware's clock timer does that), not at the block's edge. Before the first loop sets the bar, the clock runs at the tempo on the Input page.
 - **Transport in.** Start, Continue and Stop run the transport.
-- **Notes in.** Sixteen notes from C2 (36) work the loops, four a loop, in the order of the left four pads of its row: record, play or stop, mute, undo. So loop 1 is 36 to 39, loop 2 is 40 to 43, and so on. That's the layout of a 4 by 4 pad controller, and it's what makes a foot controller useful.
+- **Notes in.** Sixteen notes from C2 (36) work the loops, four a loop, in the order of the left four pads of its row: record, play or stop, mute, undo. So loop 1 is 36 to 39, loop 2 is 40 to 43, and so on. That's the layout of a 4 by 4 pad controller, and it's what makes a foot controller useful. The four notes after those, 52 to 55 (E3 to G3), are the same four jobs on **whichever loop is selected**, so one footswitch can follow my hands.
+- **Pedal CC.** A lot of footswitches send a controller, not a note. Settings has **Pedal CC**: pick the controller number (Off to start with) and pressing the switch is Rec on the selected loop, exactly as the Rec button is: start a take, close it, overdub, stop overdubbing. Only the press counts (the value reaching 64 or more), so a momentary switch works; a latching one would act on every other stomp. It doesn't need Notes in, because choosing a number is already saying yes, but the channel still has to match. The Tracker has no pedal jack, so MIDI is the way in. The setting is kept with this Tracker, not the project.
 - **Program changes** 1 to 8 launch scenes 1 to 8, on the bar line like the Scenes page.
 - **Channel** is for the notes and program changes: Any, or 1 to 16.
 
@@ -617,6 +619,26 @@ Why eight, and why per loop: a pattern is 24 small words, so eight for four loop
 **A note is a tape retouch, not a pitch shifter.** For the length of the step the tape runs faster or slower from the step's start, so +12 gets through twice as much audio and runs on into what follows, and −12 only gets halfway. Reverse plays the step from its end backwards. When the step is over the head is put back on the bar clock, so the loop never drifts. That's deliberate: it's what varispeed on that one spot of tape would do. (The Grain device is still there for pitch that keeps its length.)
 
 Overdubbing isn't affected: recording follows the bar clock, not the retouched head. Patterns are saved with the project and cleared with the track.
+
+### Patterns from anywhere: hold Pattern
+
+Shift + pad only works on the step pages, and the place I want to change patterns is while I'm playing. So: **hold Pattern and press a pad** in a loop's row, on any page, and that loop goes to pattern 1 to 8 on the next bar line. While Pattern is held the pads show each loop's pattern (bright where it is, blinking where it's going), and after a moment the screen draws them. On the Loops page a lane says `P3` once its loop is off pattern 1, and `P1>3` while a change waits for the bar.
+
+**The pad of the pattern the loop is already on takes it back to the one before.** That makes a variation a thing I drop into and out of on one pad: hold Pattern, pad 3, and later pad 3 again.
+
+A tap of Pattern is still the Loops page (and again, the loop on its own). The page change happens when the button comes up, and only if no pad was pressed in between; that's the one thing that moved, and it's a few milliseconds.
+
+### Rec locks: steps that overdub
+
+A step can carry a **Rec** lock: when the loop reaches it, the loop overdubs, as if I'd pressed Rec, and it stops at the first step that has none. So a run of locked steps is one punch-in with a start and an end, and it's one undo.
+
+- **Writing one.** On a step page, choose the steps (one pad, or two held for a run) and press **Rec**. It goes in the effect field the cursor is in, or FX 2 if the cursor is on the note. Rec again on a step that has it takes it off. That's why Rec doesn't record on these pages: it writes, the way it arms writing in the Tracker's own pattern. To record by hand, Rec on any other page, or a pad on the Loops page.
+- **Once or always.** A new lock reads `Rec 1`: it fires one time and is then spent. Turn the encoder and it reads `Rec`: every pass. Always is for building a texture up pass after pass, or for a loop that keeps re-recording part of itself from the other loops (set **Rec from** on the Tape page).
+- **Arming it again.** A spent lock is good again when the loop's pattern is picked (the same one counts, coming back from another), or when the step is rewritten. That's what makes it playable with the gesture above: I keep the Rec locks on pattern 2, hold Pattern and hit pad 2 to punch in on the next bar, and hit it again to go back.
+- **What it won't do.** It only overdubs: an empty loop has no length yet and so no steps, and the first take is still mine to start and close. It needs the transport running. Like any overdub it can't start while the loop is on Random or sliced. And undo keeps one overdub, so with Always only the last pass can be taken back.
+- **Stopping it by hand.** Rec (a pad, a note, the pedal) during a locked overdub ends it, and the lock doesn't overrule me until the next locked step is entered.
+
+A scene stores which pattern each loop is on, so a scene, or a row of the song, can bring a recording pattern in. That cuts both ways: a scene I've forgotten about can start an overdub. Once limits what that costs.
 
 ## Scenes: Song
 

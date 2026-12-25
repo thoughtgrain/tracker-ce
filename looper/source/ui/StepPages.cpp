@@ -91,6 +91,26 @@ bool StepsPage::button(Ui& ui, Button button, bool down)
         }
         return true;
     }
+    if (button == kBtnRec && !ui.shift)
+    {
+        // Rec on a page of steps writes a step, the way it arms writing in the Tracker's
+        // pattern: the chosen steps overdub when they come round. Again takes it off. It goes
+        // in the effect field the cursor is in, or the second one from the note field.
+        if (!down || !hasLoop(ui))
+            return true;
+        if (lane_ == kLaneNote)
+            lane_ = kLaneFx2;
+        const bool had = (ui.steps[ui.track][step_][lane_] >> 8) == kFxRec;
+        for (int s = first(); s <= last(); s++)
+            ui.setStep(ui.track, s, lane_, had ? 0 : fxWord(kFxRec, kStepFx[kFxRec].def));
+        if (had)
+            sayf(ui, "Loop %d: Rec off those steps", ui.track + 1);
+        else if (first() != last())
+            sayf(ui, "Steps %d to %d overdub once: turn for always", first() + 1, last() + 1);
+        else
+            sayf(ui, "Step %d overdubs once: turn for always", step_ + 1);
+        return true;
+    }
     if (button == kBtnInsert)
     {
         // Insert puts copied steps down from the cursor on. With nothing copied it's the

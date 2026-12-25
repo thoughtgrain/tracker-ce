@@ -45,7 +45,9 @@ class MidiLink
     static void ignoreClock() {}
     static void ignorePosition(unsigned) {}
     static void ignoreUsbPosition(uint16_t) {}
-    static void ignoreControl(uint8_t, uint8_t, uint8_t) {}
+    static void control(uint8_t channel, uint8_t number, uint8_t value);
+    static void act(Ui&, uint8_t track, int job);
+    uint8_t pedal_ = 0; // the footswitch controller's last value, to act on the press only
     void transport(bool run);
     bool wanted(uint8_t channel) const;
     void send(uint8_t type);

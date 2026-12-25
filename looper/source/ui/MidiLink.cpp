@@ -24,13 +24,13 @@ void MidiLink::init(Ui* ui)
     gJack.stop = stopped;
     gJack.songPosition = ignorePosition;
     gJack.continueMessage = started;
-    gJack.controlChange = ignoreControl;
+    gJack.controlChange = control;
     gJack.programChange = program;
     gUsb.realTime = usbRealTime;
     gUsb.noteOn = noteOn;
     gUsb.noteOff = noteOff;
     gUsb.songPosition = ignoreUsbPosition;
-    gUsb.controlChange = ignoreControl;
+    gUsb.controlChange = control;
     gUsb.programChange = program;
     if (UartMidi* jack = ui_->platform->getUartMidi())
         jack->setReceiveActions(&gJack);
@@ -143,18 +143,26 @@ bool MidiLink::wanted(uint8_t channel) const
 }
 
 // Sixteen notes from C2, four a loop: record, play or stop, mute, undo. The same four jobs,
-// in the same order, as the left four pads of the loop's row.
+// in the same order, as the left four pads of the loop's row on the Loops page. The four
+// notes after those do the same jobs on whichever loop is selected, so one footswitch can
+// follow the hands.
 void MidiLink::noteOn(uint8_t channel, uint8_t note, uint8_t velocity)
 {
     if (gLink == nullptr || velocity == 0 || !gLink->wanted(channel))
         return;
     Ui& ui = *gLink->ui_;
     const int at = (int)note - kMidiFirstNote;
-    if (at < 0 || at >= kTracks * 4 || at / 4 >= ui.trackCount())
+    if (at < 0 || at >= kTracks * 4 + 4)
         return;
-    const uint8_t track = (uint8_t)(at / 4);
+    const int track = at >= kTracks * 4 ? ui.track : at / 4;
+    if (track < ui.trackCount())
+        act(ui, (uint8_t)track, at % 4);
+}
+
+void MidiLink::act(Ui& ui, uint8_t track, int job)
+{
     const TrackView& view = ui.engine->track(track);
-    switch (at % 4)
+    switch (job)
     {
         case 0: ui.engine->post(Engine::kRecord, track); break;
         case 1:
@@ -167,6 +175,24 @@ void MidiLink::noteOn(uint8_t channel, uint8_t note, uint8_t velocity)
                 ui.engine->post(Engine::kUndo, track);
             break;
     }
+}
+
+// A footswitch that sends a controller: Settings, Pedal CC says which. Pressing it (the value
+// going to the top half) is Rec on the selected loop; letting go is nothing, so a momentary
+// switch works the way the Rec button does. It doesn't need Notes in: choosing a controller
+// is the switch for it. The channel still has to match.
+void MidiLink::control(uint8_t channel, uint8_t number, uint8_t value)
+{
+    if (gLink == nullptr)
+        return;
+    Ui& ui = *gLink->ui_;
+    const int pedal = ui.globals[kPedalCc], want = ui.globals[kMidiChannel];
+    if (pedal == 0 || number != pedal || (want != 0 && want != (int)channel))
+        return;
+    const bool pressed = value >= 64 && gLink->pedal_ < 64;
+    gLink->pedal_ = value;
+    if (pressed && ui.track < ui.trackCount())
+        act(ui, (uint8_t)ui.track, 0);
 }
 
 void MidiLink::program(uint8_t channel, uint8_t number)
