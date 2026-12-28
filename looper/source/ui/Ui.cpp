@@ -268,6 +268,7 @@ void chainActivity(const uint8_t* p, bool active[6])
 void formatStep(int lane, int word, char* out, int size)
 {
     out[0] = 0;
+    word = lockOf(word); // (how often it fires is the page's to show)
     if (word == 0)
         return;
     if (lane == kLaneNote)

@@ -105,6 +105,12 @@ class App
     uint32_t patternMs_ = 0;
     uint8_t patternBack_[kTracks] = {};
     void pickPattern(int track, int pattern);
+    uint8_t patternPads_[kTracks] = {}; // the pattern pads down in each row while it's held
+    // A bounce in one press: Shift + a row's Rec pad on an empty loop records the other
+    // loops into it for as long as the longest of them. `bounceFrom_` is what the loop's
+    // Rec from was, plus one, to put back when the take has closed; 0 when none is going.
+    void bounce(int track);
+    uint8_t bounceFrom_[kTracks] = {};
     SongPage song_;
     Recorder recorder_;
     UserPresets userPresets_;

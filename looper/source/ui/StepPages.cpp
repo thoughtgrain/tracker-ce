@@ -48,7 +48,7 @@ bool StepsPage::key(Ui& ui, int index, bool down)
 {
     if (!down || !hasLoop(ui))
         return true;
-    const int now = ui.steps[ui.track][step_][lane_];
+    const int now = lockOf(ui.steps[ui.track][step_][lane_]);
     // A key sets its value on the step; the same key again takes the lock off. With more
     // than one step chosen, what the cursor's step gets they all get.
     int word;
@@ -100,7 +100,7 @@ bool StepsPage::button(Ui& ui, Button button, bool down)
             return true;
         if (lane_ == kLaneNote)
             lane_ = kLaneFx2;
-        const bool had = (ui.steps[ui.track][step_][lane_] >> 8) == kFxRec;
+        const bool had = (lockOf(ui.steps[ui.track][step_][lane_]) >> 8) == kFxRec;
         for (int s = first(); s <= last(); s++)
             ui.setStep(ui.track, s, lane_, had ? 0 : fxWord(kFxRec, kStepFx[kFxRec].def));
         if (had)
@@ -215,14 +215,26 @@ bool StepsPage::encoder(Ui& ui, int delta)
         return true;
     if (ui.shift)
     {
-        // Shift: through the loop's patterns.
-        const TrackView& view = ui.engine->track(ui.track);
-        const int next = view.patternNext.load();
-        const int from = next != 0xFF ? next : view.pattern.load();
-        pickPattern(ui, ui.track, (from + (delta > 0 ? 1 : kPatterns - 1)) % kPatterns);
+        // Shift: how often the lock under the cursor fires, in eighths. (Patterns, which
+        // this used to step through, are Shift + a pad here and Pattern + a pad anywhere.)
+        const int here = ui.steps[ui.track][step_][lane_];
+        if (lockOf(here) == 0)
+        {
+            ui.say("Nothing on this step to leave to chance");
+            return true;
+        }
+        int chance = chanceOf(here) - delta; // up is more often
+        chance = chance < 0 ? 0 : (chance > kChanceMax ? kChanceMax : chance);
+        for (int s = first(); s <= last(); s++)
+            ui.setStep(ui.track, s, lane_, withChance(ui.steps[ui.track][s][lane_], chance));
+        if (chance == 0)
+            ui.say("It fires every time");
+        else
+            sayf(ui, "It fires %d%% of the time", kChancePercent[chance]);
         return true;
     }
-    const int now = ui.steps[ui.track][step_][lane_];
+    const int chance = chanceOf(ui.steps[ui.track][step_][lane_]);
+    const int now = lockOf(ui.steps[ui.track][step_][lane_]);
     if (lane_ == kLaneNote)
     {
         // Turning on an empty step starts from the loop's own pitch.
@@ -230,7 +242,7 @@ bool StepsPage::encoder(Ui& ui, int delta)
         semitones =
           semitones < -kNoteRange ? -kNoteRange : (semitones > kNoteRange ? kNoteRange : semitones);
         for (int s = first(); s <= last(); s++)
-            ui.setStep(ui.track, s, lane_, noteWord(semitones));
+            ui.setStep(ui.track, s, lane_, withChance(noteWord(semitones), chance));
         return true;
     }
     const int type = now >> 8;
@@ -249,7 +261,7 @@ bool StepsPage::encoder(Ui& ui, int delta)
     int value = (now & 0xFF) + delta * (ui.shift && info.max > 10 ? 10 : 1);
     value = value < info.min ? info.min : (value > info.max ? info.max : value);
     for (int s = first(); s <= last(); s++)
-        ui.setStep(ui.track, s, lane_, fxWord((StepFx)type, value));
+        ui.setStep(ui.track, s, lane_, withChance(fxWord((StepFx)type, value), chance));
     return true;
 }
 
@@ -399,7 +411,11 @@ void StepsPage::drawPattern(Ui& ui)
                     g.text(kFontRegular14, x + kField[l], y + 12, l == kLaneNote ? "---" : "-----");
                     continue;
                 }
-                g.colour(active ? colour::kWhite : colour::kText);
+                // A lock left to chance is greyer, with a question mark where there's room.
+                const bool unsure = chanceOf(ui.steps[t][s][l]) != 0;
+                if (unsure && strlen(value) <= 6)
+                    strcat(value, "?");
+                g.colour(unsure ? colour::kLabel : (active ? colour::kWhite : colour::kText));
                 g.text(kFontRegular14, x + kField[l], y + 12, value);
             }
             if (here)
@@ -430,6 +446,14 @@ void StepsPage::draw(Ui& ui)
     if (first() != last())
         snprintf(
           text, sizeof(text), "Loop %d  steps %d to %d", ui.track + 1, first() + 1, last() + 1);
+    else if (chanceOf(ui.steps[ui.track][step_][lane_]) != 0)
+        snprintf(text,
+                 sizeof(text),
+                 "Loop %d  step %d  %s  %d%%",
+                 ui.track + 1,
+                 step_ + 1,
+                 value,
+                 kChancePercent[chanceOf(ui.steps[ui.track][step_][lane_])]);
     else
         snprintf(text,
                  sizeof(text),
@@ -525,7 +549,7 @@ void StepsPage::draw(Ui& ui)
 
 void StepsPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
-    const int now = ui.steps[ui.track][step_][lane_];
+    const int now = lockOf(ui.steps[ui.track][step_][lane_]);
     for (int k = 0; k < 8; k++)
     {
         if (lane_ == kLaneNote)

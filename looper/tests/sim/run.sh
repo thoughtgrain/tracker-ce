@@ -131,7 +131,8 @@ wanted = ['s 0 2 0 32', 's 0 4 1 256', 's 0 7 2 2048', 'm 0 0 8 30', 'o 0 1 4', 
 # and Perform: column 3 is Pitch - on loops 1, 3 and 4, and scene 1 holds its -7 on those loops
 TRIM = 78  # kTrimStart; the three after it are its fine part, the end and the end's fine part
 wanted += ['s 0 5 2 2305', 's 0 6 2 2305']  # kFxRec << 8 | 1: overdub once
-wanted += ['s 0 5 0 18', 's 0 6 0 18', 'p 0 %d 24' % TRIM, 'p 0 %d 0' % (TRIM + 1), 'p 0 %d 96' % (TRIM + 2)]
+# (-7 is 18; a chance of a half is 4 in the word's top three bits: 18 + (4 << 13))
+wanted += ['s 0 5 0 32786', 's 0 6 0 32786', 'p 0 %d 24' % TRIM, 'p 0 %d 0' % (TRIM + 1), 'p 0 %d 96' % (TRIM + 2)]
 wanted += ['k 2 2 13', 'h 0 0 0 2 0 0 0 0 0 0 0 0 0 0', 'h 0 1 0 0 0 0 0 0 0 0 0 0 0 0',
            'h 0 2 0 2 0 0 0 0 0 0 0 0 0 0']
 lines = first.split('\n')

@@ -701,7 +701,33 @@ void Engine::handle(const Message& m)
                     steps_[m.track][n / kLanes][n % kLanes].store((uint16_t)m.b);
             }
             break;
+        case kSetChain:
+            if (m.a >= 0 && m.b > m.a && m.b < kPatterns && t.length > 0)
+            {
+                chainFrom_[m.track] = (uint8_t)m.a;
+                chainTo_[m.track] = (uint8_t)m.b;
+                // It starts from the first of them, on the bar line like any pattern picked.
+                if (!running_ || barFrames_ == 0)
+                    usePattern(m.track, m.a);
+                else
+                    patternNext_[m.track] = (uint8_t)(m.a == pattern_[m.track] ? 0xFF : m.a);
+            }
+            break;
+        case kBounce:
+            // The whole of a bounce in one go: the take starts now, in step with the loops it
+            // is recording, and closes itself after the bars asked for.
+            if (t.state == TrackState::kEmpty && running_ && barFrames_ != 0 && m.a > 0)
+            {
+                record(m.track);
+                uint32_t bars = (uint32_t)m.a;
+                while (bars > 1 && bars * barFrames_ > kMaxFrames - kChunkFrames)
+                    bars--;
+                if (t.state == TrackState::kRecording)
+                    t.target = bars * barFrames_;
+            }
+            break;
         case kSetPattern:
+            chainTo_[m.track] = 0xFF; // a pattern picked by hand ends a run of them
             if (m.a >= 0 && m.a < kPatterns)
             {
                 // On the bar line, like a scene; with nothing running there is no line to
@@ -1127,6 +1153,7 @@ void Engine::clear(int index)
     hadLocks = hadLocks || pattern_[index] != 0;
     pattern_[index] = 0;
     patternNext_[index] = 0xFF;
+    chainTo_[index] = 0xFF;
     if (hadLocks)
         view_.settingsSerial.fetch_add(1);
     t.dubbing = false;
@@ -1339,7 +1366,21 @@ void Engine::readStep(int index)
                                              1.2599210f, 1.3348399f, 1.4142136f, 1.4983071f,
                                              1.5874011f, 1.6817928f, 1.7817974f, 1.8877486f };
     auto ratioOf = [](int n) { return kSemitone[n % 12] * 0.25f * (float)(1 << (n / 12)); };
-    const uint16_t note = steps_[index][step][kLaneNote].load(std::memory_order_relaxed);
+    // A lock left to chance: one throw a lane as the step is entered, kept for the step.
+    if (t.stepEntered)
+    {
+        t.stepChance = 0;
+        for (int lane = 0; lane < kLanes; lane++)
+        {
+            const int chance = chanceOf(steps_[index][step][lane].load(std::memory_order_relaxed));
+            if (chance == 0 || (int)((t.rng.next() >> 16) & 7) >= chance)
+                t.stepChance = (uint8_t)(t.stepChance | 1 << lane);
+        }
+    }
+    const uint16_t note =
+      (t.stepChance & 1) != 0
+        ? (uint16_t)lockOf(steps_[index][step][kLaneNote].load(std::memory_order_relaxed))
+        : 0;
     if (note != 0 && note <= 2 * kNoteRange + 1 && noteOf(note) != 0)
     {
         t.stepRatio = ratioOf(noteOf(note) + kNoteRange);
@@ -1348,7 +1389,10 @@ void Engine::readStep(int index)
     bool rec = false, recOnce = false;
     for (int lane = 0; lane < 2; lane++)
     {
-        const uint16_t word = steps_[index][step][kLaneFx1 + lane].load(std::memory_order_relaxed);
+        const uint16_t word =
+          (t.stepChance & (2 << lane)) != 0
+            ? (uint16_t)lockOf(steps_[index][step][kLaneFx1 + lane].load(std::memory_order_relaxed))
+            : 0;
         const uint8_t type = (uint8_t)(word >> 8), amount = (uint8_t)word;
         if (type == kFxReverse)
         {
@@ -1459,6 +1503,7 @@ void Engine::blendScenes(int a, int b, int position)
             }
         }
         const uint8_t pattern = side.pattern[i].load() % kPatterns;
+        chainTo_[i] = 0xFF;
         if (!running_ || barFrames_ == 0)
         {
             patternNext_[i] = 0xFF;
@@ -1513,6 +1558,7 @@ void Engine::applyScene(int index)
         // The scene names the loop's pattern, and the pattern is played as it is now: what
         // was written on it since the scene was stored is heard, as in a tracker's song.
         patternNext_[i] = 0xFF;
+        chainTo_[i] = 0xFF; // a scene names one pattern a loop
         usePattern(i, scene.pattern[i].load() % kPatterns);
         // The scene's punches go on with it, on the bar line like everything that's a choice.
         // They are on or off, so there is nothing to glide during a morph.
@@ -1948,6 +1994,7 @@ void Engine::resetLoop(int i)
     }
     pattern_[i] = 0;
     patternNext_[i] = 0xFF;
+    chainTo_[i] = 0xFF;
 }
 
 // The same read through four frames instead of two (a Catmull-Rom curve). With the tape off
@@ -2620,6 +2667,15 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         {
             usePattern(i, patternNext_[i]);
             patternNext_[i] = 0xFF;
+        }
+        else if (chainTo_[i] != 0xFF && running_ && barFrames_ != 0 &&
+                 barPosition_ < (uint32_t)kBlock && tracks_[i].length != 0 &&
+                 (tracks_[i].startPhase + clock_) % tracks_[i].length < barFrames_)
+        {
+            // A run of patterns: the next one each time the loop comes round to its start
+            // (a bar line, since loops are whole bars long).
+            const uint8_t at = pattern_[i];
+            usePattern(i, at < chainFrom_[i] || at >= chainTo_[i] ? chainFrom_[i] : at + 1);
         }
     }
     if (morphLeft_ != 0)
@@ -3514,6 +3570,8 @@ void Engine::publish()
         v.closing.store(t.target != 0, std::memory_order_relaxed);
         v.pattern.store(pattern_[i], std::memory_order_relaxed);
         v.patternNext.store(patternNext_[i], std::memory_order_relaxed);
+        v.chainFrom.store(chainFrom_[i], std::memory_order_relaxed);
+        v.chainTo.store(chainTo_[i], std::memory_order_relaxed);
         v.countIn.store(t.state == TrackState::kCountIn ? t.countIn : 0, std::memory_order_relaxed);
         v.armed.store(t.waitSound ? 2 : (t.spotArmed ? 1 : 0), std::memory_order_relaxed);
         if (running_ && t.length > 0 && t.playGain > 0.0f && frameAt(t.tape, (uint32_t)(t.head >> 32)) == nullptr)

@@ -93,6 +93,8 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Two pads of a row, held | A span between two places, where one pad is a place: the part of the loop to play, both loop points, a run of steps, the two ends of a modulator's swing, a pair of scenes, a run of scenes |
 | Screen keys | What the label above them says, for the selected track |
 | Encoder | The value in focus (on Loops: the track's level, or tempo after tapping) |
+| Shift + a row's first pad, on the Loops page | On an empty loop: bounce the other loops into it, as long as the longest of them |
+| Pattern (held) + two pads of a row | That loop steps through the patterns between them, one each time it comes round |
 | Pattern (held) + a pad | That row's loop goes to pattern 1 to 8 on the next bar line; the pad of the pattern it's on goes back to the one before. A tap is still the Loops page |
 | Shift (held) | The pad legend: the whole grid drawn on screen, a word on each pad for what it does on this page, and in amber what it does with Shift |
 | Up / Down | Select a track (pressing any pad of a row selects it too) |
@@ -513,6 +515,10 @@ Why I wanted it on this hardware: **a resampled loop is a loop whose effects cos
 
 The copy lands on exactly the frames it's a copy of. The engine writes a resampling track at the end of each block, from that block's own mix, and a test plays the source and its copy together and checks they add up to twice the level. A block out, at the test's 220 Hz, they'd nearly cancel. With Both, the loops are the part that's placed exactly; the input is placed as if it had no codec delay, so the Latency setting doesn't apply to it.
 
+**The whole of it in one press: Shift + a row's Rec pad, on the Loops page.** On an empty loop that sets Rec from to the other loops, starts the take in step with them, and closes it by itself after as many bars as the longest loop playing, so everything in it has come round once. Then it puts Rec from back to what it was. It's the steps above, which I kept getting wrong live: choosing the source, starting on time, counting bars, closing. The Shift legend shows **Bounce** under the Rec pad of every empty loop.
+
+It doesn't mute what it recorded from: after a bounce both are playing, so it's louder until I mute or clear the sources. That's on purpose. Which of them to drop is a musical choice, and a bounce I don't like is one Clear away while the originals are untouched.
+
 ## Names
 
 **Name** on the Projects page names the project that's open, and **Name** on the loop editor (S.Edit, key 5) names the selected loop. Either opens a keyboard on the pads: four rows of twelve, drawn on screen as it lies under your hands, the way the tracker firmware does it. The bottom row ends with Space, Delete, abc and OK; the encoder rubs out or repeats the last letter.
@@ -627,6 +633,26 @@ Shift + pad only works on the step pages, and the place I want to change pattern
 **The pad of the pattern the loop is already on takes it back to the one before.** That makes a variation a thing I drop into and out of on one pad: hold Pattern, pad 3, and later pad 3 again.
 
 A tap of Pattern is still the Loops page (and again, the loop on its own). The page change happens when the button comes up, and only if no pad was pressed in between; that's the one thing that moved, and it's a few milliseconds.
+
+### A run of patterns: Pattern + two pads
+
+Eight steps is a short phrase. With **Pattern held, two pads of a loop's row held together** make the loop step through the patterns from one to the other, the next each time the loop comes round, and back to the first after the last. It's the pad rule again: one pad is a pattern, two are every pattern between them. The lane's label reads `P3 of 2-4` while it runs, and with Pattern held the pads of the run are lit.
+
+- The run starts from its first pattern on the next bar line. It moves on at the loop's own start, so a two-bar loop spends two bars on each.
+- Picking one pattern by hand ends it. So does launching a scene, since a scene names one pattern a loop.
+- A run is something I play, not something that's saved: the project keeps the patterns and which one each loop is on, not the run. (A song row can't ask for one either. If that turns out to matter it wants a place in the scene.)
+- What I write while a run is going lands on whichever pattern is playing at that moment, which is easy to get wrong. I stop the run to edit.
+- A once-only Rec lock is armed again every time its pattern comes round in a run.
+
+### Chance: a lock that fires some of the time
+
+**Shift + the encoder** on a step page sets how often the lock under the cursor fires: every time, or 88, 75, 63, 50, 38, 25 or 13% of the time. The dice are thrown each time the step is entered, separately for the note and for each of the two effects, so a step can have a certain note and an uncertain reverse. A lock left to chance is drawn greyer with a `?` after it, and the line at the top right gives the percentage. With a run of steps chosen they all get the same chance.
+
+It's the cheapest variation there is: one pattern that doesn't play the same twice, without spending a second pattern on it. It works on a Rec lock too, which makes an overdub that happens on some passes.
+
+How it's stored: in the top three bits of the step's word, which no note or effect reaches. Zero means always, so every project written before this plays as it did.
+
+What moved to make room: Shift + the encoder on these pages used to step through the loop's patterns. Patterns are still Shift + a pad there, and Pattern + a pad anywhere.
 
 ### Rec locks: steps that overdub
 

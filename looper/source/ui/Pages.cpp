@@ -630,21 +630,6 @@ void HomePage::draw(Ui& ui)
             g.colour(colour::kAmber);
             g.text(kFontRegular12, at, y + 64, "M");
         }
-        // Which of its eight patterns the loop is on, once it's off the first, and where
-        // it's going at the bar line.
-        {
-            const uint8_t pattern = view.pattern.load(), next = view.patternNext.load();
-            char which[12];
-            which[0] = 0;
-            if (next != 0xFF)
-                snprintf(which, sizeof(which), "P%d>%d", pattern + 1, next + 1);
-            else if (pattern != 0)
-                snprintf(which, sizeof(which), "P%d", pattern + 1);
-            g.colour(colour::kText);
-            if (length > 0 && which[0] != 0)
-                g.text(kFontRegular12, 100, y + 18, which, kRight);
-        }
-
         // The loop as 64 rounded bars, eight to a step, each as tall as that slice is loud:
         // the pattern editor's sample strip on its side. Red is recording, grey is a loop
         // that's stopped or muted. The head follows the tape, so it shows the direction.
@@ -756,14 +741,40 @@ void HomePage::draw(Ui& ui)
                            3);
             }
         }
-        if (ui.loopName[i][0] != 0)
         {
-            // The loop's name, as a label stuck on the corner of its tape.
-            const int wide = g.textWidth(kFontRegular12, ui.loopName[i]) + 12;
-            g.colour(colour::kBlack);
-            g.rect(kWaveX, y + 2, wide, 18);
-            g.colour(selected ? colour::kWhite : colour::kText);
-            g.text(kFontRegular12, kWaveX + 6, y + 4, ui.loopName[i]);
+            // The loop's name, as a label stuck on the corner of its tape; and after it,
+            // which of its eight patterns it's on once that isn't the first, where it's going
+            // at the bar line, or the run of them it's stepping through.
+            const uint8_t pattern = view.pattern.load(), next = view.patternNext.load();
+            char label[40], which[16];
+            which[0] = 0;
+            if (length == 0)
+                ;
+            else if (view.chainTo.load() != 0xFF)
+                snprintf(which,
+                         sizeof(which),
+                         "P%d of %d-%d",
+                         pattern + 1,
+                         view.chainFrom.load() + 1,
+                         view.chainTo.load() + 1);
+            else if (next != 0xFF)
+                snprintf(which, sizeof(which), "P%d>%d", pattern + 1, next + 1);
+            else if (pattern != 0)
+                snprintf(which, sizeof(which), "P%d", pattern + 1);
+            snprintf(label,
+                     sizeof(label),
+                     "%s%s%s",
+                     ui.loopName[i],
+                     ui.loopName[i][0] != 0 && which[0] != 0 ? "  " : "",
+                     which);
+            if (label[0] != 0)
+            {
+                const int wide = g.textWidth(kFontRegular12, label) + 12;
+                g.colour(colour::kBlack);
+                g.rect(kWaveX, y + 2, wide, 18);
+                g.colour(selected ? colour::kWhite : colour::kText);
+                g.text(kFontRegular12, kWaveX + 6, y + 4, label);
+            }
         }
         // Output meter down the right edge.
         const int meter = view.level.load() * (kLaneStep - 12) / 255;

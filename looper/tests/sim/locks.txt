@@ -50,6 +50,16 @@ wait 100
 release pad10
 release pad9
 press s2
+# Shift + the encoder leaves those locks to chance: four clicks down is a half.
+hold shift
+wait 80
+turn -1
+turn -1
+turn -1
+turn -1
+wait 80
+release shift
+wait 80
 # Rec on a page of steps writes a Rec lock on the chosen steps, in the second effect field
 # when the cursor is on the note: those steps overdub once when they come round.
 press rec

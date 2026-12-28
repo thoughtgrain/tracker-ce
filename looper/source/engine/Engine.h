@@ -58,6 +58,9 @@ struct TrackView
     std::atomic<uint8_t> step{ 0xFF }; // which step the bar clock is in while playing, else 0xFF
     std::atomic<uint8_t> pattern{ 0 }; // which of its patterns the loop is playing
     std::atomic<uint8_t> patternNext{ 0xFF }; // the one waiting for the bar line, else 0xFF
+    // A run of patterns the loop steps through, one each time it comes round; chainTo is
+    // 0xFF when there's none.
+    std::atomic<uint8_t> chainFrom{ 0 }, chainTo{ 0xFF };
     // The four modulators as they are this block, for the pages that draw them: the wave
     // before any depth scales it (-127..127; Follow is 0..127) and how far round its cycle
     // it is (0..255).
@@ -151,6 +154,8 @@ class Engine
         kResetLoop,  // track: the same for one loop. Its knobs, effects, modulators and step
                      // patterns go back to how they start. Scenes are left alone
         kSceneBlend, // a = scene A | scene B << 4, b = 0..100: by hand between two scenes, now
+        kSetChain,   // track, a = first pattern, b = last: one a pass of the loop, round and round
+        kBounce,     // track, a = bars: an empty loop records that many bars from now and closes
     };
 
     // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
@@ -352,6 +357,7 @@ class Engine
         // once-only lock has been spent.
         bool recStep = false, recByLock = false;
         uint8_t recSpent = 0;
+        uint8_t stepChance = 7; // a bit a lane: this step's lock fired when its dice were thrown
         uint8_t punch[kPunchKindCount] = {}; // each effect's value 1..8 from Perform, 0 = off
         uint16_t punched = 0;                // a bit per effect that's on
         uint8_t punchStep = 0xFF; // the step a held Repeat keeps, 0xFF while none is held
@@ -492,6 +498,7 @@ class Engine
     std::atomic<uint16_t> bank_[kTracks][kPatterns][kSteps][kLanes];
     uint8_t pattern_[kTracks] = {};
     uint8_t patternNext_[kTracks] = { 0xFF, 0xFF, 0xFF, 0xFF };
+    uint8_t chainFrom_[kTracks] = {}, chainTo_[kTracks] = { 0xFF, 0xFF, 0xFF, 0xFF };
     void usePattern(int track, int pattern);
     Scene scenes_[kScenes];
     uint8_t pendingScene_ = kNoScene;

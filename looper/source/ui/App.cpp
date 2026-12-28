@@ -548,6 +548,7 @@ void App::handleButton(Button button, bool down)
             patternHeld_ = true;
             patternUsed_ = false;
             patternMs_ = ui_.nowMs;
+            memset(patternPads_, 0, sizeof(patternPads_));
             return;
         }
         const bool tapped = patternHeld_ && !patternUsed_;
@@ -736,17 +737,83 @@ void App::pickPattern(int track, int pattern)
     ui_.say(text);
 }
 
+// Layering in one press. What it saves: choosing Rec from, starting the take on the bar,
+// counting the bars and closing it. The take is as long as the longest loop playing, so
+// everything in it has come round once.
+void App::bounce(int track)
+{
+    const EngineView& all = engine_.view();
+    const uint32_t bar = all.barFrames.load();
+    uint32_t longest = 0;
+    for (int t = 0; t < ui_.trackCount(); t++)
+    {
+        const TrackView& other = engine_.track(t);
+        const TrackState state = other.state.load();
+        if (t != track && (state == TrackState::kPlaying || state == TrackState::kOverdubbing) &&
+            other.length.load() > longest)
+            longest = other.length.load();
+    }
+    if (engine_.track(track).state.load() != TrackState::kEmpty)
+        ui_.say("Bounce needs an empty loop: Shift + its Rec pad");
+    else if (longest == 0 || bar == 0 || !all.running.load())
+        ui_.say("Nothing is playing to bounce");
+    else if (all.freeFrames.load() < longest)
+        ui_.say("Not enough loop memory for that bounce");
+    else
+    {
+        const int bars = (int)((longest + bar - 1) / bar);
+        bounceFrom_[track] = (uint8_t)(ui_.params[track][kRecordFrom] + 1);
+        ui_.setParam(track, kRecordFrom, kFromLoops);
+        engine_.post(Engine::kBounce, (uint8_t)track, bars);
+        char text[56];
+        snprintf(text,
+                 sizeof(text),
+                 "Loop %d: bouncing the others, %d bar%s",
+                 track + 1,
+                 bars,
+                 bars == 1 ? "" : "s");
+        ui_.say(text);
+    }
+}
+
 void App::handlePad(int pad, bool down)
 {
     const int track = pad / kPadColumns, column = pad % kPadColumns;
     if (patternHeld_)
     {
-        if (down)
+        if (column < 4 || track >= ui_.trackCount())
         {
-            patternUsed_ = true;
-            if (column >= 4 && track < ui_.trackCount())
-                pickPattern(track, column - 4);
+            patternUsed_ = patternUsed_ || down;
+            return;
         }
+        const uint8_t bit = (uint8_t)(1 << (column - 4));
+        const uint8_t others = (uint8_t)(patternPads_[track] & ~bit);
+        patternPads_[track] =
+          (uint8_t)(down ? patternPads_[track] | bit : patternPads_[track] & ~bit);
+        if (!down)
+            return;
+        patternUsed_ = true;
+        if (others != 0 && engine_.track(track).length.load() != 0)
+        {
+            // Two pads are a span here as everywhere: the loop steps through the patterns
+            // from one to the other, a pattern each time it comes round.
+            int held = 0;
+            while ((others & (1 << held)) == 0)
+                held++;
+            const int at = column - 4;
+            const int low = held < at ? held : at, high = held < at ? at : held;
+            engine_.post(Engine::kSetChain, (uint8_t)track, low, high);
+            char text[56];
+            snprintf(text,
+                     sizeof(text),
+                     "Loop %d: patterns %d to %d, one a pass",
+                     track + 1,
+                     low + 1,
+                     high + 1);
+            ui_.say(text);
+            return;
+        }
+        pickPattern(track, column - 4);
         return;
     }
     if (page_->pad(ui_, track, column, down))
@@ -788,7 +855,12 @@ void App::handlePad(int pad, bool down)
     const TrackView& view = engine_.track(track);
     switch (column)
     {
-        case 0: home_.recordPressed(ui_, track); break;
+        case 0:
+            if (ui_.shift)
+                bounce(track);
+            else
+                home_.recordPressed(ui_, track);
+            break;
         case 1:
             if (view.length.load() == 0)
                 ui_.say("Nothing recorded on this loop yet");
@@ -809,6 +881,15 @@ void App::handlePad(int pad, bool down)
 // Lit: on. Bright: happening now. Blinking: waiting for the bar.
 void App::updateLeds()
 {
+    for (int t = 0; t < kTracks; t++)
+    {
+        const TrackState state = engine_.track(t).state.load();
+        if (bounceFrom_[t] != 0 && state != TrackState::kRecording && state != TrackState::kEmpty)
+        {
+            ui_.setParam(t, kRecordFrom, bounceFrom_[t] - 1);
+            bounceFrom_[t] = 0;
+        }
+    }
     if (powerOffMs_ != 0)
         return; // switching off: the pads stay dark
     uint8_t want[kPads];
@@ -855,10 +936,15 @@ void App::updateLeds()
             // The pattern the loop is on, and blinking, the one it's going to.
             memset(row, led::kOff, 12);
             const uint8_t next = view.patternNext.load();
+            const uint8_t from = view.chainFrom.load(), to = view.chainTo.load();
             for (int p = 0; p < kPatterns && loop; p++)
-                row[4 + p] = p == view.pattern.load()
-                               ? led::kBright
-                               : (p == next && ui_.blink(160) ? led::kLit : led::kDim);
+            {
+                row[4 + p] = to != 0xFF && p >= from && p <= to ? led::kLit : led::kDim;
+                if (p == next && ui_.blink(160))
+                    row[4 + p] = led::kLit;
+                if (p == view.pattern.load())
+                    row[4 + p] = led::kBright;
+            }
         }
     }
 
@@ -987,11 +1073,14 @@ void App::drawPadLegend()
                 snprintf(names[0][n], sizeof(names[0][n]), "Pat %d", n + 1);
                 if (n == view.pattern.load())
                     level[row][n] = led::kBright;
+                if (view.chainTo.load() != 0xFF && n >= view.chainFrom.load() &&
+                    n <= view.chainTo.load())
+                    snprintf(names[1][n], sizeof(names[1][n]), "run");
                 if (n == view.patternNext.load())
                     snprintf(names[1][n], sizeof(names[1][n]), "next");
             }
             has[1] = true;
-            pair = "The pad of the pattern it's on: back to the one before";
+            pair = "Same pad: back to the one before. Two pads: a run, one a pass";
         }
         if (!has[0])
         {
@@ -1012,8 +1101,11 @@ void App::drawPadLegend()
         {
             const int x = kLeft + c * kCell;
             const char* word = c < 4 ? (own ? lefts[c] : kFixed[c]) : names[0][c - 4];
-            const char* more = c < 4 ? (own && c == 0 && !patternHeld_ ? "Mute" : "")
-                                     : (has[1] ? names[1][c - 4] : "");
+            // (Under a row's first pad: what Shift makes of it. Mute on a page that has the
+            // left four for itself, a bounce where it's Rec on an empty loop.)
+            const bool empty = engine_.track(row).state.load() == TrackState::kEmpty;
+            const char* first = patternHeld_ ? "" : (own ? "Mute" : (empty ? "Bounce" : ""));
+            const char* more = c < 4 ? (c == 0 ? first : "") : (has[1] ? names[1][c - 4] : "");
             const bool lit =
               c >= 4 ? level[row][c - 4] == led::kBright : own && leftLevel[row][c] == led::kBright;
             const bool blank = word[0] == 0 && more[0] == 0;

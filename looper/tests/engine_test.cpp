@@ -1603,6 +1603,106 @@ void testRecLocks()
     CHECK(rig.state(0) != TrackState::kOverdubbing);
 }
 
+void testChanceChainsAndBounce()
+{
+    printf("chance on a lock, a run of patterns, and a bounce in one command\n");
+    const std::vector<int16_t> source = lockSource();
+    Rig rig;
+    loadLockLoop(rig, source);
+    rig.press(Engine::kTransport);
+    rig.run(10);
+    const Engine& e = *rig.engine;
+    const uint32_t length = e.track(0).length.load();
+    const int pass = (int)(length / kBlock);
+    auto toStep = [&](int step)
+    {
+        int waited = 0;
+        while (e.track(0).step.load() != step && waited++ < 2 * pass)
+            rig.run(1);
+    };
+    // A Rec lock left to chance at a half: over many passes it overdubs on some and not on
+    // others. (Always, so the lock isn't spent; the chance bits ride in the same word.)
+    CHECK(lockOf(withChance(fxWord(kFxRec, 2), 4)) == fxWord(kFxRec, 2));
+    CHECK(chanceOf(withChance(noteWord(-24), 7)) == 7 && withChance(0, 5) == 0);
+    rig.press(Engine::kSetStep, 0, 4 * kLanes + kLaneFx1, withChance(fxWord(kFxRec, 2), 4));
+    toStep(6);
+    int fired = 0;
+    const int passes = 48;
+    for (int n = 0; n < passes; n++)
+    {
+        toStep(4);
+        rig.run(3);
+        if (rig.state(0) == TrackState::kOverdubbing)
+            fired++;
+        toStep(6);
+    }
+    CHECK(fired > passes / 5 && fired < passes * 4 / 5);
+    // With no chance on it, every pass.
+    rig.press(Engine::kSetStep, 0, 4 * kLanes + kLaneFx1, fxWord(kFxRec, 2));
+    fired = 0;
+    for (int n = 0; n < 6; n++)
+    {
+        toStep(4);
+        rig.run(3);
+        if (rig.state(0) == TrackState::kOverdubbing)
+            fired++;
+        toStep(6);
+    }
+    CHECK(fired == 6);
+    rig.press(Engine::kSetStep, 0, 4 * kLanes + kLaneFx1, 0);
+    rig.run(40);
+
+    // A run of patterns 2 to 4: the loop goes to 2 on the bar line and then on by one each
+    // time it comes round, and back to 2 after 4.
+    rig.press(Engine::kSetChain, 0, 1, 3);
+    rig.run(1);
+    CHECK(e.track(0).chainFrom.load() == 1 && e.track(0).chainTo.load() == 3);
+    {
+        int seen[6] = {}, count = 0, last = -1;
+        for (int b = 0; b < pass * 6 && count < 6; b++)
+        {
+            rig.run(1);
+            const int now = e.track(0).pattern.load();
+            if (now != last && now != 0)
+                seen[count++] = now;
+            last = now;
+        }
+        CHECK(count == 6);
+        CHECK(seen[0] == 1 && seen[1] == 2 && seen[2] == 3 && seen[3] == 1 && seen[4] == 2);
+    }
+    // A pattern picked by hand ends the run.
+    rig.press(Engine::kSetPattern, 0, 0);
+    rig.run(pass + 4);
+    CHECK(e.track(0).chainTo.load() == 0xFF && e.track(0).pattern.load() == 0);
+    rig.run(2 * pass);
+    CHECK(e.track(0).pattern.load() == 0);
+
+    // A bounce: loop 2, empty, records what loop 1 plays for the bars asked and closes
+    // itself, as long as loop 1 and in step with it.
+    const uint32_t bar = e.view().barFrames.load();
+    CHECK(bar != 0);
+    const int bars = (int)((length + bar - 1) / bar);
+    rig.hz = 0.0;
+    rig.press(Engine::kSetParam, 1, kRecordFrom, kFromLoops);
+    rig.press(Engine::kBounce, 1, bars);
+    rig.run(2);
+    CHECK(rig.state(1) == TrackState::kRecording);
+    rig.run(pass + 40);
+    CHECK(rig.state(1) == TrackState::kPlaying);
+    CHECK(e.track(1).length.load() == (uint32_t)bars * bar);
+    {
+        const std::vector<int16_t> copy = rig.tape(1);
+        int64_t energy = 0;
+        for (size_t i = 0; i < copy.size(); i += 2)
+            energy += (int64_t)copy[i] * copy[i];
+        CHECK(energy > 0);
+    }
+    // On a loop that already has audio it does nothing.
+    rig.press(Engine::kBounce, 1, 1);
+    rig.run(4);
+    CHECK(rig.state(1) == TrackState::kPlaying);
+}
+
 void testClouds()
 {
     printf("clouds: Mutable Instruments' granular processor as the Mod send's effect\n");
@@ -2813,6 +2913,7 @@ int main()
     testOverdubFollowsTheHead();
     testPatterns();
     testRecLocks();
+    testChanceChainsAndBounce();
     testGrainPin();
     testColor();
     testEchoAndMotion();

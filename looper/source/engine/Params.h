@@ -624,6 +624,24 @@ constexpr uint16_t fxWord(StepFx type, int value)
 {
     return (uint16_t)(type << 8 | (value & 0xFF));
 }
+// A lock can be left to chance. The top three bits of a step's word, which no note or effect
+// reaches, say how often it fires: 0 always (so every word written before this is unchanged),
+// then an eighth less likely for each one more. The dice are thrown as the step is entered.
+constexpr int kChanceShift = 13;
+constexpr int kChanceMax = 7;
+constexpr int lockOf(int word)
+{
+    return word & ((1 << kChanceShift) - 1);
+}
+constexpr int chanceOf(int word)
+{
+    return (word >> kChanceShift) & kChanceMax;
+}
+constexpr uint16_t withChance(int word, int chance)
+{
+    return (uint16_t)(lockOf(word) == 0 ? 0 : lockOf(word) | chance << kChanceShift);
+}
+constexpr uint8_t kChancePercent[kChanceMax + 1] = { 100, 88, 75, 63, 50, 38, 25, 13 };
 
 // -- punches ----------------------------------------------------------------------------------
 // What a hand does to a loop from the Perform page: an effect, at one of eight values, for as
