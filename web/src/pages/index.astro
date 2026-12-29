@@ -10,7 +10,7 @@ import loops from "../assets/looper/45-three-loops.png";
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const page = (slug: string) => `${base}loopsie/${slug}`;
-const buildsUrl = `${repoUrl}/actions/workflows/looper.yml`;
+const buildsUrl = `${repoUrl}/actions/workflows/build.yml`;
 
 // Card colours are the Tracker's Note / Instrument / FX1 / FX2 keys; each card also names its group.
 type Group = "note" | "instr" | "fx1" | "fx2";
@@ -96,7 +96,7 @@ const streakV = "linear-gradient(180deg, #8ff0d6, #eef0a0 45%, #dcaaf0)";
           <h2 id="install-title">Install</h2>
           <p>Loopsie is for the <strong>original Tracker only</strong>. There's no build for the Tracker+ or the Mini.</p>
           <ol class="steps">
-            <li><p>Get <code>PolyendTracker_Loopsie.ptf</code> from the newest <strong>Loopsie</strong> build (the <code>tracker-looper-original</code> artifact). Don't give it a longer name: the bootloader can't find one of 32 characters or more.</p></li>
+            <li><p>Get <code>PolyendTracker_Loopsie.ptf</code> from the newest <strong>Loopsie</strong> build (the <code>loopsie-original-tracker</code> artifact). Don't give it a longer name: the bootloader can't find one of 32 characters or more.</p></li>
             <li><p>Copy it into <code>/Firmware/</code> on the SD card.</p></li>
             <li><p>On the Tracker, open <strong>Config › Firmware › Firmware update</strong>, pick the file and confirm.</p></li>
             <li><p>To go back, press <strong>Config</strong> in Loopsie, pick the tracker firmware from the list and press <strong>Flash</strong> twice.</p></li>
@@ -127,7 +127,7 @@ const streakV = "linear-gradient(180deg, #8ff0d6, #eef0a0 45%, #dcaaf0)";
             <a class="tile" href={page("first-song/")}><span class="src">Guide</span><h3>Your first song</h3><p>Thirteen steps from an empty loop to a saved song</p></a>
             <a class="tile" href={page("import/")}><span class="src">Guide</span><h3>Import a tracker project</h3><p>Patterns and sample tracks, rendered into loops</p></a>
             <a class="tile" href={page("buttons/")}><span class="src">Reference</span><h3>Every button</h3><p>One table, every key and pad</p></a>
-            <a class="tile" href={docsUrl("looper/README.md")} rel="noopener"><span class="src">Build</span><h3>How it's made</h3><p>The engine, the tests and the cost estimates</p></a>
+            <a class="tile" href={docsUrl("README.md")} rel="noopener"><span class="src">Build</span><h3>How it's made</h3><p>The engine, the tests and the cost estimates</p></a>
             <a class="tile" href={polyend.downloads.original} rel="noopener"><span class="src">Polyend</span><h3>Tracker downloads</h3><p>The manual and stock firmware, to go back to</p></a>
           </div>
         </section>

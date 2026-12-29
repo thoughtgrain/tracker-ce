@@ -5,7 +5,7 @@ description: A four-loop looper firmware for the original Polyend Tracker, with 
 
 Loopsie is a separate firmware for the **original Polyend Tracker**. While it's flashed it replaces the tracker firmware: instead of patterns and instruments, the Tracker becomes four loops, each with its own tape controls, two effect slots, four modulators and eight steps of locks, plus scenes to move between and a song page to chain them.
 
-It's written from scratch on this repository's hardware layer. The bootloader isn't touched, so you can always flash the tracker firmware back.
+It's written from scratch on the Tracker Community Edition's hardware layer, and lives in [its own repository](https://github.com/thoughtgrain/loopsie). The bootloader isn't touched, so you can always flash the tracker firmware back.
 
 ![The Loops page with three loops playing: a drum break, a plucked line and chords.](../../../assets/looper/45-three-loops.png)
 
@@ -31,7 +31,7 @@ It is for the original Tracker only. There's no build for the Tracker+ or the Mi
 
 ## Getting it onto a Tracker
 
-1. Get `PolyendTracker_Loopsie.ptf` from the **Loopsie** build on the repository's Actions page (the `tracker-looper-original` artifact). Don't rename it to something longer: the bootloader can't find a name of 32 characters or more.
+1. Get `PolyendTracker_Loopsie.ptf` from the newest **Loopsie** build on [the repository's Actions page](https://github.com/thoughtgrain/loopsie/actions/workflows/build.yml) (the `loopsie-original-tracker` artifact). Don't rename it to something longer: the bootloader can't find a name of 32 characters or more.
 2. Put it in `/Firmware` on the SD card.
 3. Flash it from the tracker firmware's Config page, like any firmware.
 

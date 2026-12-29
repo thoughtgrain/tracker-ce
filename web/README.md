@@ -71,7 +71,7 @@ Environment variables, all optional:
 
 | Variable | Default | What it does |
 | :--- | :--- | :--- |
-| `RELEASE_REPO` | `GITHUB_REPOSITORY`, then `thoughtgrain/tracker-ce` | Which repository's releases to list |
+| `RELEASE_REPO` | `thoughtgrain/loopsie` | Which repository the source, build and licence links go to |
 | `GITHUB_TOKEN` | none | Lifts the API rate limit; CI passes it in |
 | `SITE_URL`, `BASE_PATH` | `https://thoughtgrain.github.io`, `/` | Set by the Pages workflow |
 

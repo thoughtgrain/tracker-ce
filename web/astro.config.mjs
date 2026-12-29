@@ -9,7 +9,8 @@ import starlight from "@astrojs/starlight";
 // On GitHub Pages the workflow passes the site's URL and base path (a project site lives under
 // /<repo>/). Locally both default so `npm run dev` just works.
 const base = process.env.BASE_PATH || "/";
-const repo = process.env.RELEASE_REPO || process.env.GITHUB_REPOSITORY || "thoughtgrain/tracker-ce";
+// The source links go to Loopsie's own repo, not the one the site is built in (src/config.ts).
+const repo = process.env.RELEASE_REPO || "thoughtgrain/loopsie";
 const repoUrl = `https://github.com/${repo}`;
 
 // The site is Loopsie's: the looper firmware's own guides (src/content/docs/loopsie). The

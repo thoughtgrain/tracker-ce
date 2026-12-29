@@ -1,9 +1,9 @@
 // Everything a maintainer might want to change in one place.
 
-// Which GitHub repository's releases the page shows. On GitHub Actions this is the repository
-// the site is built in; RELEASE_REPO overrides it (for example polyend/tracker-ce upstream).
-export const releaseRepo: string =
-  process.env.RELEASE_REPO || process.env.GITHUB_REPOSITORY || "thoughtgrain/tracker-ce";
+// Which GitHub repository the page's links go to: the source, the builds, the licence. That's
+// Loopsie's own repo, which is not the one this site is built in, so GITHUB_REPOSITORY is no
+// use here. RELEASE_REPO overrides it.
+export const releaseRepo: string = process.env.RELEASE_REPO || "thoughtgrain/loopsie";
 
 export const repoUrl = `https://github.com/${releaseRepo}`;
 export const releasesUrl = `${repoUrl}/releases`;
